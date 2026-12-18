@@ -16,6 +16,8 @@ import {
   bioOrderSchema,
   bioPageSchema,
   isSafeHref,
+  storedBioBlockPatchSchema,
+  storedBioBlockSchema,
 } from "./validations"
 
 export class BioError extends Error {
@@ -148,9 +150,9 @@ export class BioService {
         where
       )
       if (!rows.length) throw new BioError(404, "Bio block not found")
-      const current = bioBlockPatchSchema.strip().parse(rows[0])
+      const current = storedBioBlockPatchSchema.strip().parse(rows[0])
       const c = columns(
-        bioBlockSchema.parse({
+        storedBioBlockSchema.parse({
           ...current,
           ...bioBlockPatchSchema.parse(patch),
         })
