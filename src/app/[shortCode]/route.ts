@@ -48,24 +48,28 @@ export async function GET(request: Request, { params }: Props) {
   const userAgent = h.get("user-agent") ?? ""
   const country = getCountryFromHeaders(h)
 
-  // Keep the redirect fast and resilient: writes run in parallel after the
-  // response using the already-resolved IDs (no extra code lookups), and a
-  // failure here must never break the redirect. Errors are logged generically
-  // (no IP/User-Agent) to avoid leaking sensitive transient data.
+  // Keep the redirect fast and resilient: writes run after the response using
+  // the already-resolved IDs, and a failure here must never break the
+  // redirect. The counter only credits the captured target if the code still
+  // maps to it; after a concurrent rename/promotion/merge it re-resolves once,
+  // and analytics use whichever target was actually credited. Errors are
+  // logged generically (no IP/User-Agent) to avoid leaking transient data.
   after(async () => {
-    await Promise.all([
-      urlService
-        .incrementClickCountByTarget(target.urlId, target.aliasId)
-        .catch(() => console.error("Failed to increment click count")),
-      // recordClickSafely never throws — a failure here must not break redirects.
-      analyticsService.recordClickSafely({
-        urlId: target.urlId,
-        aliasId: target.aliasId ?? PRIMARY_SCOPE,
-        ip,
-        userAgent,
-        country,
-      }),
-    ])
+    let credited: typeof target | null = target
+    try {
+      credited = await urlService.countClick(shortCode, target)
+    } catch {
+      console.error("Failed to increment click count")
+    }
+    if (!credited) return
+    // recordClickSafely never throws — a failure here must not break redirects.
+    await analyticsService.recordClickSafely({
+      urlId: credited.urlId,
+      aliasId: credited.aliasId ?? PRIMARY_SCOPE,
+      ip,
+      userAgent,
+      country,
+    })
   })
 
   return response

@@ -1,6 +1,10 @@
 import type { Pool } from "pg"
 import { beforeEach, describe, expect, it } from "vitest"
-import { buildPoolConfig, ensureDatabaseInitialized } from "./db"
+import {
+  buildPoolConfig,
+  ensureDatabaseInitialized,
+  initializeDatabaseWithRetry,
+} from "./db"
 import { resetDatabase } from "./test-postgres"
 
 const globalForDb = globalThis as typeof globalThis & {
@@ -81,5 +85,35 @@ describe("DATABASE_BOOTSTRAP_SQL & ensureDatabaseInitialized", () => {
     // Third call reuses the memoized resolved promise
     await ensureDatabaseInitialized(flakyPool)
     expect(calls).toBe(2)
+  })
+
+  it("retries startup initialization a bounded number of times", async () => {
+    let calls = 0
+    const pool = {
+      query: async () => {
+        calls += 1
+        if (calls < 3) throw new Error("still waking up")
+        return { rows: [], rowCount: 0 }
+      },
+    } as unknown as Pool
+    await initializeDatabaseWithRetry({ pool, attempts: 4, baseDelayMs: 0 })
+    expect(calls).toBe(3)
+
+    globalForDb.__vigabDbInitPromise = undefined
+    let failures = 0
+    const downPool = {
+      query: async () => {
+        failures += 1
+        throw new Error("down")
+      },
+    } as unknown as Pool
+    await expect(
+      initializeDatabaseWithRetry({
+        pool: downPool,
+        attempts: 2,
+        baseDelayMs: 0,
+      })
+    ).rejects.toThrow("down")
+    expect(failures).toBe(2)
   })
 })

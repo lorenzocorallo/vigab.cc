@@ -70,14 +70,7 @@ export class UrlService {
           [row.id, tags.map((tag) => tag.trim())]
         )
       }
-      const result = await client.query(
-        `SELECT u.*,
-          ARRAY(SELECT tag_name FROM url_tags WHERE url_id=u.id ORDER BY tag_name) AS tags,
-          ARRAY(SELECT alias_code FROM url_aliases WHERE url_id=u.id ORDER BY created_at,id) AS aliases
-         FROM urls u WHERE id=$1`,
-        [row.id]
-      )
-      const created = this.parseRow(result.rows[0])
+      const created = await this.loadRecordById(client, row.id)
       await client.query("COMMIT")
       return created
     } catch (error) {
@@ -211,7 +204,7 @@ export class UrlService {
     if (customOnly) {
       conditions.push("u.is_starred = TRUE")
     }
-    if (tag) {
+    if (tag !== undefined) {
       filterParams.push(tag)
       const idx = filterParams.length
       conditions.push(
@@ -273,15 +266,13 @@ export class UrlService {
     originalUrl: string
   ): Promise<UrlRecord | null> {
     destinationSchema.parse(originalUrl)
-    const result = await this.pool.query(
+    return this.updateAndLoad(
       `UPDATE urls
        SET original_url = $1, updated_at = CURRENT_TIMESTAMP
        WHERE short_code = $2
-       RETURNING *`,
+       RETURNING id`,
       [originalUrl, shortCode]
     )
-    if (!result.rows[0]) return null
-    return this.attachMetadata(result.rows[0])
   }
 
   /** Partially update a URL — currently only is_starred */
@@ -342,39 +333,60 @@ export class UrlService {
   }
 
   /**
-   * Fast PK-based click counter increment using the already-resolved target
-   * from `resolveClickTarget`, avoiding redundant `short_code`/`alias_code`
-   * lookups on every redirect.
+   * PK-based click counter increment using the already-resolved target from
+   * `resolveClickTarget`. It counts only if `code` still maps to that target
+   * (same URL, same primary/alias role); otherwise nothing is written and it
+   * returns false, so callers can re-resolve after a rename, promotion or
+   * merge instead of crediting the wrong route.
    */
   async incrementClickCountByTarget(
-    urlId: number,
-    aliasId: number | null
-  ): Promise<void> {
-    if (aliasId === null) {
-      await this.pool.query(
+    code: string,
+    target: Pick<ClickTarget, "urlId" | "aliasId">
+  ): Promise<boolean> {
+    if (target.aliasId === null) {
+      const result = await this.pool.query(
         `UPDATE urls
          SET click_count = click_count + 1, last_clicked_at = CURRENT_TIMESTAMP
-         WHERE id = $1`,
-        [urlId]
+         WHERE id = $1 AND short_code = $2`,
+        [target.urlId, code]
       )
-      return
+      return (result.rowCount ?? 0) > 0
     }
 
-    await this.pool.query(
-      `WITH updated AS (
-         UPDATE urls SET click_count = click_count + 1, last_clicked_at = CURRENT_TIMESTAMP
-         WHERE id = $1 RETURNING id
+    const result = await this.pool.query(
+      `WITH alias_hit AS (
+         UPDATE url_aliases
+         SET click_count = click_count + 1, last_clicked_at = CURRENT_TIMESTAMP
+         WHERE id = $2 AND url_id = $1 AND alias_code = $3
+         RETURNING url_id
        )
-       UPDATE url_aliases SET click_count = click_count + 1, last_clicked_at = CURRENT_TIMESTAMP
-       WHERE id = $2 AND url_id IN (SELECT id FROM updated)`,
-      [urlId, aliasId]
+       UPDATE urls SET click_count = click_count + 1, last_clicked_at = CURRENT_TIMESTAMP
+       WHERE id IN (SELECT url_id FROM alias_hit)`,
+      [target.urlId, target.aliasId, code]
     )
+    return (result.rowCount ?? 0) > 0
+  }
+
+  /**
+   * Count a click on `code`, re-resolving it once if the captured target is
+   * stale. Returns the target that was credited, or null if the code is gone.
+   */
+  async countClick(
+    code: string,
+    target: ClickTarget | null
+  ): Promise<ClickTarget | null> {
+    if (target && (await this.incrementClickCountByTarget(code, target))) {
+      return target
+    }
+    const fresh = await this.resolveClickTarget(code)
+    if (fresh && (await this.incrementClickCountByTarget(code, fresh))) {
+      return fresh
+    }
+    return null
   }
 
   async incrementClickCount(shortCode: string): Promise<void> {
-    const target = await this.resolveClickTarget(shortCode)
-    if (!target) return
-    await this.incrementClickCountByTarget(target.urlId, target.aliasId)
+    await this.countClick(shortCode, null)
   }
 
   /** Returns all distinct tag names in use, sorted */
@@ -523,14 +535,24 @@ export class UrlService {
         [oldClickCount, mergedLastClickedAt, urlId]
       )
 
-      // Delete the old URL row (url_tags cascade; aliases already re-parented)
-      await client.query("DELETE FROM urls WHERE id = $1", [oldUrlId])
-
-      // Insert the alias seeded with the direct click history of the old primary code
-      await client.query(
-        "INSERT INTO url_aliases (url_id, alias_code, click_count, last_clicked_at) VALUES ($1, $2, $3, $4)",
+      // Insert the alias seeded with the direct click history of the old
+      // primary code. url_aliases and urls are separate namespaces, so this
+      // can run before the old row is deleted; its id is needed below.
+      const newAliasRes = await client.query(
+        "INSERT INTO url_aliases (url_id, alias_code, click_count, last_clicked_at) VALUES ($1, $2, $3, $4) RETURNING id",
         [urlId, aliasCode, directClicks, oldLastClickedAt]
       )
+      const newAliasId: number = newAliasRes.rows[0].id
+
+      // Move the absorbed URL's analytics before its row cascades away. Its
+      // primary scope (0) becomes the new alias; re-parented aliases keep
+      // their ids; link-wide rows (and any other sentinel scope) add up with
+      // the target's. Unique counts are summed, so a visitor seen on both
+      // links on the same day counts twice in the link-wide scope.
+      await this.moveAnalytics(client, oldUrlId, urlId, newAliasId)
+
+      // Delete the old URL row (url_tags and leftover analytics cascade)
+      await client.query("DELETE FROM urls WHERE id = $1", [oldUrlId])
     } else {
       // Normal alias creation — aliasCode not in use as a primary short_code
       const inAliases = await client.query(
@@ -547,6 +569,44 @@ export class UrlService {
     }
 
     return affectedCodes
+  }
+
+  /**
+   * Re-home every aggregate analytics row of `fromUrlId` onto `toUrlId`,
+   * mapping the primary scope (0) to `primaryAliasId` and summing rows that
+   * collide on the target's unique keys. Transient dedup rows are left to
+   * cascade: their hashes are keyed by the old URL id and expire in a day.
+   */
+  private async moveAnalytics(
+    client: PoolClient,
+    fromUrlId: number,
+    toUrlId: number,
+    primaryAliasId: number
+  ): Promise<void> {
+    await client.query(
+      `INSERT INTO click_analytics_buckets
+         (url_id, alias_id, bucket_type, bucket_start, clicks_count, unique_estimated_count)
+       SELECT $2, CASE WHEN alias_id = 0 THEN $3 ELSE alias_id END,
+              bucket_type, bucket_start, clicks_count, unique_estimated_count
+       FROM click_analytics_buckets WHERE url_id = $1
+       ON CONFLICT (url_id, alias_id, bucket_type, bucket_start) DO UPDATE SET
+         clicks_count = click_analytics_buckets.clicks_count + EXCLUDED.clicks_count,
+         unique_estimated_count = click_analytics_buckets.unique_estimated_count
+           + EXCLUDED.unique_estimated_count,
+         updated_at = CURRENT_TIMESTAMP`,
+      [fromUrlId, toUrlId, primaryAliasId]
+    )
+    await client.query(
+      `INSERT INTO click_country_analytics
+         (url_id, alias_id, bucket_date, country_code, clicks_count)
+       SELECT $2, CASE WHEN alias_id = 0 THEN $3 ELSE alias_id END,
+              bucket_date, country_code, clicks_count
+       FROM click_country_analytics WHERE url_id = $1
+       ON CONFLICT (url_id, alias_id, bucket_date, country_code) DO UPDATE SET
+         clicks_count = click_country_analytics.clicks_count + EXCLUDED.clicks_count,
+         updated_at = CURRENT_TIMESTAMP`,
+      [fromUrlId, toUrlId, primaryAliasId]
+    )
   }
 
   /**
@@ -636,14 +696,17 @@ export class UrlService {
         [aliasCode, urlId]
       )
 
+      // Read the result before COMMIT: if this fails the promotion rolls back,
+      // so callers never miss invalidating codes that actually changed.
+      const promoted = await this.loadRecordById(client, urlId)
       await client.query("COMMIT")
+      return promoted
     } catch (e) {
       await client.query("ROLLBACK")
       throw e
     } finally {
       client.release()
     }
-    return this.getUrlByShortCode(aliasCode)
   }
 
   async removeAlias(urlId: number, aliasCode: string): Promise<boolean> {
@@ -709,12 +772,10 @@ export class UrlService {
           : `"${newCode}" is already used as an alias.`
       )
     }
-    const result = await this.pool.query(
-      "UPDATE urls SET short_code = $1, updated_at = CURRENT_TIMESTAMP WHERE short_code = $2 RETURNING *",
+    return this.updateAndLoad(
+      "UPDATE urls SET short_code = $1, updated_at = CURRENT_TIMESTAMP WHERE short_code = $2 RETURNING id",
       [newCode, oldCode]
     )
-    if (!result.rows[0]) return null
-    return this.attachMetadata(result.rows[0])
   }
 
   async getAliasRow(
@@ -746,6 +807,54 @@ export class UrlService {
 
   private parseRow(row: Record<string, unknown>): UrlRecord {
     return URLRecord.parse(this.normaliseRow(row))
+  }
+
+  /**
+   * Run a single-row `UPDATE ... RETURNING id` and read the full record back
+   * in the same transaction. If the read fails the update rolls back, so a
+   * caller never gets an error for a change that was committed anyway (and
+   * would then skip invalidating the redirect cache for it).
+   */
+  private async updateAndLoad(
+    sql: string,
+    params: unknown[]
+  ): Promise<UrlRecord | null> {
+    const client = await this.pool.connect()
+    try {
+      await client.query("BEGIN")
+      const result = await client.query(sql, params)
+      if (!result.rows[0]) {
+        await client.query("ROLLBACK")
+        return null
+      }
+      const record = await this.loadRecordById(client, result.rows[0].id)
+      await client.query("COMMIT")
+      return record
+    } catch (e) {
+      await client.query("ROLLBACK")
+      throw e
+    } finally {
+      client.release()
+    }
+  }
+
+  /**
+   * Load a full record (tags + aliases) through `db`. Inside a transaction,
+   * pass its client so a failing read rolls the write back instead of
+   * reporting an error for a change that was already committed.
+   */
+  private async loadRecordById(
+    db: Pool | PoolClient,
+    id: number
+  ): Promise<UrlRecord> {
+    const result = await db.query(
+      `SELECT u.*,
+        ARRAY(SELECT tag_name FROM url_tags WHERE url_id=u.id ORDER BY tag_name) AS tags,
+        ARRAY(SELECT alias_code FROM url_aliases WHERE url_id=u.id ORDER BY created_at,id) AS aliases
+       FROM urls u WHERE id=$1`,
+      [id]
+    )
+    return this.parseRow(result.rows[0])
   }
 
   private async attachMetadata(
