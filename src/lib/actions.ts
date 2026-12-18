@@ -3,20 +3,70 @@
 import type { SubmissionResult } from "@conform-to/react"
 import { parseWithZod } from "@conform-to/zod"
 import { z } from "zod"
+import { canReadUrls, canWriteUrls, getAuthContext } from "./auth"
 import { urlService } from "./url-service"
-import { aliasSchema, createUrlSchema, shortCodeValidator } from "./validations"
+import {
+  aliasSchema,
+  createUrlSchema,
+  shortCodeValidator,
+  tagSchema,
+} from "./validations"
+
+const UNAUTHENTICATED_ERROR = "Authentication required"
+const FORBIDDEN_WRITE_ERROR = "You don't have permission to modify URLs"
+const FORBIDDEN_READ_ERROR = "You don't have permission to view URLs"
+
+async function getWriteAuthError(): Promise<string | null> {
+  const ctx = await getAuthContext()
+  if (!ctx.authenticated) return UNAUTHENTICATED_ERROR
+  if (!canWriteUrls(ctx.roles)) return FORBIDDEN_WRITE_ERROR
+  return null
+}
+
+async function assertCanWriteUrls(): Promise<void> {
+  const err = await getWriteAuthError()
+  if (err) throw new Error(err)
+}
+
+async function assertCanReadUrls(): Promise<void> {
+  const ctx = await getAuthContext()
+  if (!ctx.authenticated) throw new Error(UNAUTHENTICATED_ERROR)
+  if (!canReadUrls(ctx.roles)) throw new Error(FORBIDDEN_READ_ERROR)
+}
+
+type FormActionState = {
+  error: string | null
+  lastResult: SubmissionResult<string[]> | null
+}
+
+function withFormError(
+  state: FormActionState,
+  submission: {
+    reply: (options: { formErrors: string[] }) => SubmissionResult<string[]>
+  },
+  error: string
+): FormActionState {
+  return {
+    ...state,
+    error,
+    lastResult: submission.reply({ formErrors: [error] }),
+  }
+}
 
 export async function createUrl(
-  prevState: {
-    error: string | null
-    lastResult: SubmissionResult<string[]> | null
-  },
+  prevState: FormActionState,
   formData: FormData
-) {
+): Promise<FormActionState> {
   const submission = parseWithZod(formData, { schema: createUrlSchema })
-  const result: typeof prevState = {
+  const result: FormActionState = {
     ...prevState,
+    error: null,
     lastResult: submission.reply(),
+  }
+
+  const authError = await getWriteAuthError()
+  if (authError) {
+    return withFormError(result, submission, authError)
   }
 
   // Extract array fields submitted as field[0], field[1], …
@@ -40,33 +90,46 @@ export async function createUrl(
       )
       result.error = null
     } catch (error) {
-      result.error =
+      return withFormError(
+        result,
+        submission,
         error instanceof Error ? error.message : "Failed to create URL"
+      )
     }
   }
   return result
 }
 
 export async function addTag(urlId: number, tagName: string) {
-  await urlService.addTag(urlId, tagName)
+  await assertCanWriteUrls()
+  const id = z.number().int().positive().parse(urlId)
+  const { tagName: parsedTag } = tagSchema.parse({ tagName })
+  await urlService.addTag(id, parsedTag)
 }
 
 export async function removeTag(urlId: number, tagName: string) {
-  await urlService.removeTag(urlId, tagName)
+  await assertCanWriteUrls()
+  const id = z.number().int().positive().parse(urlId)
+  const { tagName: parsedTag } = tagSchema.parse({ tagName })
+  await urlService.removeTag(id, parsedTag)
 }
 
 export async function addAlias(
-  prevState: {
-    error: string | null
-    lastResult: SubmissionResult<string[]> | null
-  },
+  prevState: FormActionState,
   formData: FormData
-) {
+): Promise<FormActionState> {
   const submission = parseWithZod(formData, { schema: aliasSchema })
-  const result: typeof prevState = {
+  const result: FormActionState = {
     ...prevState,
+    error: null,
     lastResult: submission.reply(),
   }
+
+  const authError = await getWriteAuthError()
+  if (authError) {
+    return withFormError(result, submission, authError)
+  }
+
   const urlId = Number(formData.get("urlId"))
 
   if (submission.status === "success" && urlId) {
@@ -74,33 +137,45 @@ export async function addAlias(
       await urlService.addAlias(urlId, submission.value.aliasCode)
       result.error = null
     } catch (error) {
-      result.error =
+      return withFormError(
+        result,
+        submission,
         error instanceof Error ? error.message : "Failed to add alias"
+      )
     }
   }
   return result
 }
 
 export async function removeAlias(urlId: number, aliasCode: string) {
-  await urlService.removeAlias(urlId, aliasCode)
+  await assertCanWriteUrls()
+  const id = z.number().int().positive().parse(urlId)
+  shortCodeValidator.parse(aliasCode)
+  await urlService.removeAlias(id, aliasCode)
 }
 
 export async function addAliasDirect(urlId: number, aliasCode: string) {
-  await urlService.addAlias(urlId, aliasCode)
+  await assertCanWriteUrls()
+  const id = z.number().int().positive().parse(urlId)
+  shortCodeValidator.parse(aliasCode)
+  await urlService.addAlias(id, aliasCode)
 }
 
 export async function getAliasStatsDirect(urlId: number) {
+  await assertCanReadUrls()
   const id = z.number().int().positive().parse(urlId)
   return urlService.getAliasStats(id)
 }
 
 export async function renameShortCodeAction(oldCode: string, newCode: string) {
+  await assertCanWriteUrls()
   shortCodeValidator.parse(oldCode)
   shortCodeValidator.parse(newCode)
   return urlService.renameShortCode(oldCode, newCode)
 }
 
 export async function promoteAliasAction(urlId: number, aliasCode: string) {
+  await assertCanWriteUrls()
   const id = z.number().int().positive().parse(urlId)
   shortCodeValidator.parse(aliasCode)
   return urlService.promoteAlias(id, aliasCode)

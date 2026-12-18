@@ -23,6 +23,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip"
 
 export type UrlRecordRowProps = {
   url: UrlRecord
+  canWrite?: boolean
   onCopy: (url: UrlRecord) => void
   onDelete: (url: UrlRecord) => void
   onEdit: (url: UrlRecord) => void
@@ -62,18 +63,29 @@ function TagBadges({ tags }: { tags: string[] }) {
 
 function StarButton({
   starred,
+  disabled,
   onClick,
 }: {
   starred: boolean
+  disabled?: boolean
   onClick: () => void
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="focus:outline-none transition-transform hover:scale-110 active:scale-95"
+      disabled={disabled}
+      className="focus:outline-none transition-transform hover:scale-110 active:scale-95 disabled:pointer-events-none"
       aria-label={starred ? "Unstar URL" : "Star URL"}
-      title={starred ? "Remove from starred" : "Mark as starred"}
+      title={
+        disabled
+          ? starred
+            ? "Starred"
+            : "Not starred"
+          : starred
+            ? "Remove from starred"
+            : "Mark as starred"
+      }
     >
       <Star
         className="h-4 w-4"
@@ -89,6 +101,7 @@ function StarButton({
 
 export function MobileRow({
   url,
+  canWrite = true,
   onCopy,
   onDelete,
   onEdit,
@@ -103,6 +116,7 @@ export function MobileRow({
       <div className="flex justify-start gap-2 items-center min-w-0">
         <StarButton
           starred={url.is_starred}
+          disabled={!canWrite}
           onClick={() => onToggleStar(url)}
         />
         <a
@@ -182,25 +196,34 @@ export function MobileRow({
           <Button variant="ghost" size="icon" onClick={() => onQrCode(url)}>
             <QrCode />
           </Button>
-          <Button variant="ghost" size="icon" onClick={() => onEdit(url)}>
-            <Edit />
-          </Button>
-          <Button variant="ghost" size="icon" onClick={() => onDelete(url)}>
-            <Trash2 className="stroke-destructive" />
-          </Button>
+          {canWrite && (
+            <>
+              <Button variant="ghost" size="icon" onClick={() => onEdit(url)}>
+                <Edit />
+              </Button>
+              <Button variant="ghost" size="icon" onClick={() => onDelete(url)}>
+                <Trash2 className="stroke-destructive" />
+              </Button>
+            </>
+          )}
         </div>
       </div>
     </div>
   )
 }
 
-export function UrlRecordRow({ url, ...props }: UrlRecordRowProps) {
+export function UrlRecordRow({
+  url,
+  canWrite = true,
+  ...props
+}: UrlRecordRowProps) {
   const shortUrl = makeShortUrl(url)
   return (
     <TableRow key={url.id}>
       <TableCell>
         <StarButton
           starred={url.is_starred}
+          disabled={!canWrite}
           onClick={() => props.onToggleStar(url)}
         />
       </TableCell>
@@ -300,16 +323,24 @@ export function UrlRecordRow({ url, ...props }: UrlRecordRowProps) {
           >
             <QrCode />
           </Button>
-          <Button variant="ghost" size="icon" onClick={() => props.onEdit(url)}>
-            <Edit />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => props.onDelete(url)}
-          >
-            <Trash2 className="stroke-destructive" />
-          </Button>
+          {canWrite && (
+            <>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => props.onEdit(url)}
+              >
+                <Edit />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => props.onDelete(url)}
+              >
+                <Trash2 className="stroke-destructive" />
+              </Button>
+            </>
+          )}
         </div>
       </TableCell>
     </TableRow>

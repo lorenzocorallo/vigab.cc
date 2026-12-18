@@ -1,17 +1,26 @@
 import { createNextHandler } from "@ts-rest/serverless/next"
+import type { NextRequest } from "next/server"
 import { analyticsService } from "@/lib/analytics-service"
+import { authorizeApi, UNAUTHENTICATED_RESPONSE } from "@/lib/api-auth"
+import { canReadUrls, canWriteUrls, getAuthContext } from "@/lib/auth"
 import { contract } from "@/lib/contract"
 import { urlService } from "@/lib/url-service"
 
 const handler = createNextHandler(
   contract,
   {
-    getAllUrls: async ({ query }) => ({
-      status: 200,
-      body: await urlService.getAllUrls(query),
-    }),
+    getAllUrls: async ({ query }) => {
+      const auth = await authorizeApi(canReadUrls)
+      if (!auth.ok) return auth.response
+      return {
+        status: 200,
+        body: await urlService.getAllUrls(query),
+      }
+    },
 
     createUrl: async ({ body }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       try {
         const urlRecord = await urlService.createShortUrl(
           body.url,
@@ -32,35 +41,49 @@ const handler = createNextHandler(
     },
 
     getUrl: async ({ params }) => {
+      const auth = await authorizeApi(canReadUrls)
+      if (!auth.ok) return auth.response
       const urlRecord = await urlService.getUrlByShortCode(params.shortCode)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
       return { status: 200, body: urlRecord }
     },
 
     updateUrl: async ({ params, body }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       const urlRecord = await urlService.updateUrl(params.shortCode, body.url)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
       return { status: 200, body: urlRecord }
     },
 
     patchUrl: async ({ params, body }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       const urlRecord = await urlService.patchUrl(params.shortCode, body)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
       return { status: 200, body: urlRecord }
     },
 
     deleteUrl: async ({ params }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       const deleted = await urlService.deleteUrl(params.shortCode)
       if (!deleted) return { status: 404, body: { error: "URL not found" } }
       return { status: 204, body: undefined }
     },
 
-    getAllTags: async () => ({
-      status: 200,
-      body: await urlService.getAllTags(),
-    }),
+    getAllTags: async () => {
+      const auth = await authorizeApi(canReadUrls)
+      if (!auth.ok) return auth.response
+      return {
+        status: 200,
+        body: await urlService.getAllTags(),
+      }
+    },
 
     addTag: async ({ params, body }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       const urlRecord = await urlService.getUrlByShortCode(params.shortCode)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
       try {
@@ -77,6 +100,8 @@ const handler = createNextHandler(
     },
 
     removeTag: async ({ params }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       const urlRecord = await urlService.getUrlByShortCode(params.shortCode)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
       const deleted = await urlService.removeTag(urlRecord.id, params.tagName)
@@ -85,6 +110,8 @@ const handler = createNextHandler(
     },
 
     addAlias: async ({ params, body }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       const urlRecord = await urlService.getUrlByShortCode(params.shortCode)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
       try {
@@ -111,6 +138,8 @@ const handler = createNextHandler(
     },
 
     removeAlias: async ({ params }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       const urlRecord = await urlService.getUrlByShortCode(params.shortCode)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
       const deleted = await urlService.removeAlias(
@@ -122,6 +151,8 @@ const handler = createNextHandler(
     },
 
     promoteAlias: async ({ params }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       const urlRecord = await urlService.getUrlByShortCode(params.shortCode)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
       try {
@@ -145,6 +176,8 @@ const handler = createNextHandler(
     },
 
     getAnalytics: async ({ params }) => {
+      const auth = await authorizeApi(canReadUrls)
+      if (!auth.ok) return auth.response
       const analytics = await analyticsService.getAnalytics(params.shortCode)
       if (!analytics) return { status: 404, body: { error: "URL not found" } }
       return { status: 200, body: analytics }
@@ -153,11 +186,26 @@ const handler = createNextHandler(
   { handlerType: "app-router", basePath: "/api" }
 )
 
+/**
+ * ts-rest parses and validates the request body before invoking any route
+ * handler. Reject unauthenticated callers up front so anonymous requests
+ * cannot trigger body parsing on mutating methods.
+ */
+async function guardedHandler(request: NextRequest): Promise<Response> {
+  const ctx = await getAuthContext()
+  if (!ctx.authenticated) {
+    return Response.json(UNAUTHENTICATED_RESPONSE.body, {
+      status: UNAUTHENTICATED_RESPONSE.status,
+    })
+  }
+  return handler(request)
+}
+
 export {
+  guardedHandler as DELETE,
   handler as GET,
-  handler as POST,
-  handler as PUT,
-  handler as PATCH,
-  handler as DELETE,
   handler as OPTIONS,
+  guardedHandler as PATCH,
+  guardedHandler as POST,
+  guardedHandler as PUT,
 }

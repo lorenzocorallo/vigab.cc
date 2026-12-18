@@ -118,10 +118,25 @@ export class AnalyticsService {
 
   constructor(opts?: { pool?: Pool; secret?: string }) {
     this.pool = opts?.pool ?? getPool()
-    // Fall back to NEXTAUTH_SECRET (always server-side, never hardcoded) so the
-    // feature works out of the box; a dedicated ANALYTICS_HASH_SECRET is better.
-    this.secret =
-      opts?.secret ?? env.ANALYTICS_HASH_SECRET ?? env.NEXTAUTH_SECRET
+    // Fall back to SESSION_SECRET (always server-side, never hardcoded in prod)
+    // so analytics works out of the box; a dedicated ANALYTICS_HASH_SECRET is
+    // better. An ephemeral dev fallback is only used when env validation is
+    // skipped (builds/tests) or in anonymous local development mode.
+    const resolvedSecret =
+      opts?.secret ?? env.ANALYTICS_HASH_SECRET ?? env.SESSION_SECRET
+    if (!resolvedSecret) {
+      if (
+        process.env.NODE_ENV === "production" &&
+        !process.env.SKIP_ENV_VALIDATION
+      ) {
+        throw new Error(
+          "ANALYTICS_HASH_SECRET or SESSION_SECRET must be configured in production"
+        )
+      }
+      this.secret = "dev-only-unconfigured-analytics-secret"
+    } else {
+      this.secret = resolvedSecret
+    }
   }
 
   /**

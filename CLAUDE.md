@@ -28,8 +28,11 @@ CI runs `pnpm exec biome ci .` and `pnpm run build` with `SKIP_ENV_VALIDATION=tr
 ```text
 src/app/[shortCode]/page.tsx          lookup, click recording, redirect
 src/app/admin/page.tsx                session-gated dashboard
-src/app/api/[...ts-rest]/route.ts     REST implementation, base path /api
-src/app/api/auth/[...nextauth]/       NextAuth handlers
+src/app/api/[...ts-rest]/route.ts     authenticated REST implementation, base path /api
+src/app/auth/login/route.ts           OIDC PKCE S256 login redirect
+src/app/auth/openiddict/route.ts      OIDC callback (also aliased at /auth/callback)
+src/app/auth/logout/route.ts          session logout
+src/app/session/route.ts              session inspection endpoint
 src/app/api/route.tsx                 Scalar API docs at /api
 src/app/openapi.json/route.ts         OpenAPI doc generated from contract
 ```
@@ -43,7 +46,8 @@ src/lib/analytics-service.ts click recording + aggregated analytics queries
 src/lib/analytics-schema.ts  Zod schemas for analytics tables
 src/lib/geo.ts               country detection from request IP
 src/lib/db.ts                pg.Pool singleton; schema init + idempotent migrations
-src/lib/auth.ts              Google OAuth; single-email allow-list via ALLOWED_EMAIL
+src/lib/auth.ts              OIDC (openid-client v6 + iron-session v9) and role/permission mapping
+src/lib/api-auth.ts          REST API session/role authorization helper
 src/lib/schemas.ts           Zod types for DB rows and API responses
 src/lib/validations.ts       Zod input schemas (create, patch, tags)
 src/lib/qr-config.ts         QR option source of truth
@@ -72,11 +76,9 @@ Schema changes go in `initDatabase()` / `migrateDatabase()` in `db.ts` as idempo
 
 ## Authentication and authorization
 
-NextAuth with Google only (`src/lib/auth.ts`). Sign-in requires `ALLOWED_EMAIL`. `/admin` redirects unauthenticated users to `/api/auth/signin?callbackUrl=/admin`.
+OIDC with PKCE `S256` (`openid-client` v6) and encrypted cookies (`iron-session` v9, default TTL 14 days via `SESSION_TTL_DAYS`) in `src/lib/auth.ts`. Supports both public and confidential clients (`OIDC_CLIENT_SECRET` optional), and maps `ROLES_CLAIM` (default `groups`) onto `admin`, `urls`, `bio`, and `viewer` roles (defaulting authenticated users to `admin` when no `ROLE_*` variables are set).
 
-For local dashboard work without OAuth, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` while `NODE_ENV=development`. Both conditions are required; this server-only opt-in renders `/admin` without a session and skips OAuth initialization. Do not set it in deployed environments.
-
-**The ts-rest handlers contain no session checks.** `/api/urls` and mutations are not protected at the application layer — security must be enforced externally (e.g. Cloudflare Access). The OpenAPI doc declares CF Access header schemes but the handlers do not validate them.
+For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` while `NODE_ENV=development`. Both conditions are required; in production `/admin`, Server Actions (`src/lib/actions.ts`), and `/api/*` (`src/app/api/[...ts-rest]/route.ts`) always require an authenticated session with the appropriate `urls:read` / `urls:write` permissions and fail closed if OIDC is unconfigured.
 
 ## Routing and URL behaviour
 
@@ -90,16 +92,17 @@ For local dashboard work without OAuth, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` w
 
 ## Analytics
 
-`AnalyticsService` (singleton `analyticsService`) is the only path for recording and querying clicks. It uses HMAC-SHA256 keyed with `ANALYTICS_HASH_SECRET` (falls back to `NEXTAUTH_SECRET`) to produce a daily rotating visitor hash — no cookies, no fingerprinting. `geo.ts` extracts the country from `CF-IPCountry` (or similar headers).
+`AnalyticsService` (singleton `analyticsService`) is the only path for recording and querying clicks. It uses HMAC-SHA256 keyed with `ANALYTICS_HASH_SECRET` (falls back to `SESSION_SECRET`) to produce a daily rotating visitor hash — no cookies, no fingerprinting. `geo.ts` extracts the country from `CF-IPCountry` (or similar headers).
 
 Tests for pure helpers (hash, bucket truncation) are in `src/lib/analytics-service.test.ts` and `src/lib/geo.test.ts`, using `pg-mem` for DB-backed paths.
 
 ## Environment
 
-- Required: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `NEXTAUTH_SECRET`.
-- Domain/port: `DOMAIN` (default `vigab.cc`), `PORT` (default `6111`), optional `NEXTAUTH_URL`.
+- Required (unless local anonymous dev bypass is active): `OIDC_URL`, `OIDC_CLIENT_ID`, `SESSION_SECRET` (min 32 chars).
+- Optional OIDC/roles: `OIDC_CLIENT_SECRET`, `OIDC_SCOPE` (default `openid profile email`), `OIDC_REDIRECT_URI`, `SESSION_TTL_DAYS` (default `14`), `ROLES_CLAIM` (default `groups`), `ROLE_ADMIN`, `ROLE_URLS`, `ROLE_BIO`, `ROLE_VIEWER`.
+- Domain/port: `DOMAIN` (default `vigab.cc`), `PORT` (default `6111`).
 - Database: `DB_URL` or `DATABASE_URL`; or component vars (default `DB_PORT=5432`).
-- Optional: `ANALYTICS_HASH_SECRET` (preferred over reusing `NEXTAUTH_SECRET`), `GITHUB_ID`, `GITHUB_SECRET`.
+- Optional: `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `GEO_COUNTRY_HEADER`.
 
 ## Conventions
 

@@ -14,9 +14,9 @@ documentation.
   React 19, and Turbopack.
 - PostgreSQL through `pg` and raw SQL; there is no ORM or external migration
   tool.
-- `next-auth` v4 with Google OAuth, `@ts-rest/*` for the API contract/handler,
-  Zod for validation, TanStack Query for dashboard fetching, and
-  Tailwind CSS 4 + shadcn/Radix UI.
+- `openid-client` v6 + `iron-session` v9 for OIDC PKCE authentication,
+  `@ts-rest/*` for the API contract/handler, Zod for validation, TanStack Query
+  for dashboard fetching, and Tailwind CSS 4 + shadcn/Radix UI.
 - pnpm is required: the pinned package manager is `pnpm@10.18.1`; keep
   `pnpm-lock.yaml` in sync with dependency changes.
 
@@ -42,8 +42,11 @@ There is no dedicated unit/integration test script or test directory. CI runs
 src/app/                         Next routes and root layout
   [shortCode]/page.tsx            lookup, click count, redirect
   admin/page.tsx                  session-gated dashboard page
-  api/[...ts-rest]/route.ts       REST implementation, base path /api
-  api/auth/[...nextauth]/route.ts NextAuth handlers
+  api/[...ts-rest]/route.ts       authenticated REST implementation, base path /api
+  auth/login/route.ts             OIDC PKCE S256 login redirect
+  auth/openiddict/route.ts        OIDC callback (also aliased at /auth/callback)
+  auth/logout/route.ts            session logout
+  session/route.ts                current session inspection endpoint
   api/route.tsx                   Scalar API reference at /api
   openapi.json/route.ts           generated-at-request OpenAPI document
 src/lib/
@@ -51,7 +54,8 @@ src/lib/
   validations.ts, schemas.ts      Zod input and database/API shapes
   url-service.ts                  URL business logic and SQL operations
   db.ts                           Pool, schema initialization, startup migrations
-  auth.ts                         Google provider and email allow-list
+  auth.ts                         OIDC client, iron-session, and role/permission mapping
+  api-auth.ts                     REST API session/role authorization helper
   qr-config.ts                    QR option source of truth
 src/components/                  dashboard and feature components
 src/components/ui/               shadcn-style primitive components
@@ -98,16 +102,22 @@ runtime database.
 
 ## Authentication and authorization
 
-NextAuth is configured only with Google in `src/lib/auth.ts`. Sign-in succeeds
-only when Google reports the one hard-coded `ALLOWED_EMAIL` in that file.
-`/admin` calls `getServerSession(authOptions)` and sends unauthenticated users
-to `/api/auth/signin?callbackUrl=/admin`.
+Authentication uses OpenID Connect (`openid-client` v6 with PKCE `S256`) and
+encrypted HTTP-only cookies (`iron-session` v9, `vigab_cc_session`, default TTL
+14 days via `SESSION_TTL_DAYS`) in `src/lib/auth.ts`. Both public PKCE clients
+(`OIDC_CLIENT_SECRET` omitted) and confidential PKCE clients
+(`OIDC_CLIENT_SECRET` set) are supported.
 
-Important: the ts-rest handlers and server actions contain no session/role
-checks. Therefore the application code itself does **not** protect `/api/urls`,
-`/api/tags`, or mutations there. The OpenAPI document declares Cloudflare Access
-header schemes, but the handlers do not validate those headers. Do not assume
-API authorization exists unless it is implemented here or enforced externally.
+Role mapping from `ROLES_CLAIM` (default `groups`) supports `admin`, `urls`,
+`bio`, and `viewer` via `ROLE_ADMIN`, `ROLE_URLS`, `ROLE_BIO`, and
+`ROLE_VIEWER`. When no `ROLE_*` variables are configured (e.g. single-user
+Pocket ID where group membership is already enforced on the OIDC client),
+authenticated users receive `admin`.
+
+In production, `/admin`, all Server Actions in `src/lib/actions.ts`, and all
+`/api/*` handlers in `src/app/api/[...ts-rest]/route.ts` fail closed if OIDC or
+`SESSION_SECRET` is missing. For local development without an IdP, set
+`ALLOW_ANONYMOUS_LOCAL_ADMIN=true` with `NODE_ENV=development`.
 
 ## Routing, domains, aliases, clicks, and QR codes
 
@@ -144,13 +154,18 @@ Use `.env.local` locally; it is ignored. `.env.example` documents only a subset
 of database/port variables and must not be treated as a complete runnable
 configuration. `src/env.ts` verifies the actual names and defaults:
 
-- Required: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `NEXTAUTH_SECRET`.
+- Required (unless `NODE_ENV=development` + `ALLOW_ANONYMOUS_LOCAL_ADMIN=true`):
+  `OIDC_URL`, `OIDC_CLIENT_ID`, `SESSION_SECRET` (min 32 chars).
+- Optional OIDC / session: `OIDC_CLIENT_SECRET`, `OIDC_SCOPE` (default
+  `openid profile email`), `OIDC_REDIRECT_URI`, `SESSION_TTL_DAYS` (default
+  `14`), `ROLES_CLAIM` (default `groups`), `ROLE_ADMIN`, `ROLE_URLS`,
+  `ROLE_BIO`, `ROLE_VIEWER`.
 - Domain/port: `DOMAIN` (default `vigab.cc`), `PORT` (default `6111`),
-  `NODE_ENV` (`development` or `production`), optional `NEXTAUTH_URL`.
+  `NODE_ENV` (`development` or `production`).
 - Database: `DB_URL` or `DATABASE_URL`; alternatively the optional component
   variables above (`DB_PORT` defaults to `5432`).
-- Optional, currently declared but not used by the auth provider: `GITHUB_ID`
-  and `GITHUB_SECRET`.
+- Analytics / geo: `ANALYTICS_HASH_SECRET` (falls back to `SESSION_SECRET`),
+  `GEO_COUNTRY_HEADER`.
 
 Never commit `.env`, `.env.local`, credentials, OAuth secrets, or database URLs.
 
