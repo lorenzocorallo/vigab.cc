@@ -1,5 +1,6 @@
 import { initContract } from "@ts-rest/core"
 import z from "zod"
+import { bioContract } from "./bio-contract"
 import {
   AliasRecord,
   AnalyticsResult,
@@ -106,6 +107,7 @@ export const contract = c.router(
       responses: { 200: AnalyticsResult, 404: APIError },
       summary: "Get privacy-preserving aggregated click analytics for a URL",
     },
+    bio: bioContract,
   },
   {
     commonResponses: {

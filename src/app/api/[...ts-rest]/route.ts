@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server"
 import { analyticsService } from "@/lib/analytics-service"
 import { authorizeApi, UNAUTHENTICATED_RESPONSE } from "@/lib/api-auth"
 import { canReadUrls, canWriteUrls, getAuthContext } from "@/lib/auth"
+import { bioHandlers } from "@/lib/bio-handlers"
 import { contract } from "@/lib/contract"
 import { revalidateUrlCodes } from "@/lib/url-cache"
 import { urlService } from "@/lib/url-service"
@@ -193,6 +194,8 @@ const handler = createNextHandler(
       if (!analytics) return { status: 404, body: { error: "URL not found" } }
       return { status: 200, body: analytics }
     },
+
+    bio: bioHandlers,
   },
   { handlerType: "app-router", basePath: "/api" }
 )
