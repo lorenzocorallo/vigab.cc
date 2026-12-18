@@ -4,6 +4,8 @@ import type { SubmissionResult } from "@conform-to/react"
 import { parseWithZod } from "@conform-to/zod"
 import { z } from "zod"
 import { canReadUrls, canWriteUrls, getAuthContext } from "./auth"
+import { revalidateBio } from "./bio-cache"
+import { BioError } from "./bio-service"
 import { revalidateUrlCodes } from "./url-cache"
 import { urlService } from "./url-service"
 import {
@@ -84,13 +86,15 @@ export async function createUrl(
 
   if (submission.status === "success") {
     try {
+      const aliases = extractArray("aliases")
       const created = await urlService.createShortUrl(
         submission.value.url,
         submission.value.shortCode,
-        extractArray("aliases"),
+        aliases,
         extractArray("tags")
       )
       revalidateUrlCodes([created.short_code, ...created.aliases])
+      if (aliases.length) revalidateBio()
       result.error = null
     } catch (error) {
       return withFormError(
@@ -101,6 +105,25 @@ export async function createUrl(
     }
   }
   return result
+}
+
+export async function deleteUrlAction(
+  shortCode: string
+): Promise<{ error: string | null }> {
+  const authError = await getWriteAuthError()
+  if (authError) return { error: authError }
+  const code = shortCodeValidator.safeParse(shortCode)
+  if (!code.success) return { error: code.error.issues[0].message }
+  try {
+    const deletedCodes = await urlService.deleteUrlWithCodes(code.data)
+    if (!deletedCodes) return { error: "URL not found" }
+    revalidateUrlCodes(deletedCodes)
+    return { error: null }
+  } catch (error) {
+    if (error instanceof BioError && error.status === 409)
+      return { error: error.message }
+    throw error
+  }
 }
 
 export async function addTag(urlId: number, tagName: string) {
@@ -142,6 +165,7 @@ export async function addAlias(
         submission.value.aliasCode
       )
       revalidateUrlCodes(affectedCodes)
+      revalidateBio()
       result.error = null
     } catch (error) {
       return withFormError(
@@ -168,6 +192,7 @@ export async function addAliasDirect(urlId: number, aliasCode: string) {
   newShortCodeValidator.parse(aliasCode)
   const affectedCodes = await urlService.addAlias(id, aliasCode)
   revalidateUrlCodes(affectedCodes)
+  revalidateBio()
 }
 
 export async function getAliasStatsDirect(urlId: number) {
@@ -181,7 +206,10 @@ export async function renameShortCodeAction(oldCode: string, newCode: string) {
   shortCodeValidator.parse(oldCode)
   newShortCodeValidator.parse(newCode)
   const updated = await urlService.renameShortCode(oldCode, newCode)
-  if (updated) revalidateUrlCodes([oldCode, newCode])
+  if (updated) {
+    revalidateUrlCodes([oldCode, newCode])
+    revalidateBio()
+  }
   return updated
 }
 
@@ -190,6 +218,9 @@ export async function promoteAliasAction(urlId: number, aliasCode: string) {
   const id = z.number().int().positive().parse(urlId)
   shortCodeValidator.parse(aliasCode)
   const updated = await urlService.promoteAlias(id, aliasCode)
-  if (updated) revalidateUrlCodes([updated.short_code, ...updated.aliases])
+  if (updated) {
+    revalidateUrlCodes([updated.short_code, ...updated.aliases])
+    revalidateBio()
+  }
   return updated
 }

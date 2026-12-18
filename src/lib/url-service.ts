@@ -1,5 +1,6 @@
 import { nanoid } from "nanoid"
 import type { Pool, PoolClient } from "pg"
+import { toBioError } from "./bio-service"
 import { getPool } from "./db"
 import {
   AliasStatsResult,
@@ -322,7 +323,7 @@ export class UrlService {
       ]
     } catch (e) {
       await client.query("ROLLBACK")
-      throw e
+      throw toBioError(e, "deleteUrl")
     } finally {
       client.release()
     }
@@ -550,6 +551,11 @@ export class UrlService {
       // the target's. Unique counts are summed, so a visitor seen on both
       // links on the same day counts twice in the link-wide scope.
       await this.moveAnalytics(client, oldUrlId, urlId, newAliasId)
+
+      await client.query(
+        "UPDATE bio_blocks SET url_id = $1, updated_at = CURRENT_TIMESTAMP WHERE url_id = $2",
+        [urlId, oldUrlId]
+      )
 
       // Delete the old URL row (url_tags and leftover analytics cascade)
       await client.query("DELETE FROM urls WHERE id = $1", [oldUrlId])

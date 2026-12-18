@@ -47,6 +47,7 @@ export async function GET(request: Request, { params }: Props) {
   const ip = extractIp(h)
   const userAgent = h.get("user-agent") ?? ""
   const country = getCountryFromHeaders(h)
+  const fromBio = new URL(request.url).searchParams.get("src") === "bio"
 
   // Keep the redirect fast and resilient: writes run after the response using
   // the already-resolved IDs, and a failure here must never break the
@@ -55,20 +56,23 @@ export async function GET(request: Request, { params }: Props) {
   // and analytics use whichever target was actually credited. Errors are
   // logged generically (no IP/User-Agent) to avoid leaking transient data.
   after(async () => {
-    let credited: typeof target | null = target
-    try {
-      credited = await urlService.countClick(shortCode, target)
-    } catch {
-      console.error("Failed to increment click count")
-    }
-    if (!credited) return
+    const credited = await urlService
+      .countClick(shortCode, target)
+      .catch(() => {
+        console.error("Failed to increment click count")
+        return undefined
+      })
+    // On counter failure, keep the route/link analytics fallback only.
+    const analyticsTarget = credited === undefined ? target : credited
+    if (!analyticsTarget) return
     // recordClickSafely never throws — a failure here must not break redirects.
     await analyticsService.recordClickSafely({
-      urlId: credited.urlId,
-      aliasId: credited.aliasId ?? PRIMARY_SCOPE,
+      urlId: analyticsTarget.urlId,
+      aliasId: analyticsTarget.aliasId ?? PRIMARY_SCOPE,
       ip,
       userAgent,
       country,
+      fromBio: fromBio && credited !== undefined,
     })
   })
 

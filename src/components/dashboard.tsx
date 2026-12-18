@@ -148,7 +148,11 @@ export function Dashboard({
         toast.success("URL deleted successfully")
         refetch()
       } else {
-        toast.error("Failed to delete URL")
+        // 409: the link is used by a bio block; show the server's reason.
+        const body = (await response.json().catch(() => null)) as {
+          error?: string
+        } | null
+        toast.error(body?.error ?? "Failed to delete URL")
       }
     } catch (error) {
       console.error("Error deleting URL:", error)
