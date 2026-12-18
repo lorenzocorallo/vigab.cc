@@ -1,4 +1,5 @@
 import { ANALYTICS_SCHEMA_SQL } from "./analytics-schema"
+import { BIO_SCHEMA_SQL } from "./bio-schema"
 
 /**
  * Consolidated, idempotent database bootstrap DDL.
@@ -22,6 +23,8 @@ export const DATABASE_BOOTSTRAP_SQL = `
     tag VARCHAR(50) DEFAULT NULL,
     last_clicked_at TIMESTAMP WITH TIME ZONE DEFAULT NULL
   );
+
+  ${BIO_SCHEMA_SQL}
 
   -- Compatibility additions for databases created before these columns existed
   ALTER TABLE urls ADD COLUMN IF NOT EXISTS is_starred BOOLEAN NOT NULL DEFAULT FALSE;
