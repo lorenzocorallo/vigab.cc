@@ -29,10 +29,39 @@ export const newShortCodeValidator = shortCodeValidator.refine(
   "This short code is reserved"
 )
 
+const LOOKUPABLE_SHORT_CODE_RE = /^[a-zA-Z0-9_-]{1,25}$/
+
+/**
+ * Fast syntactic pre-check for redirect lookups: rejects scanner/asset paths
+ * (e.g. `wp-login.php`, `robots.txt`, `.env`, oversized strings) before they
+ * hit the cache or wake up Postgres. Allows 1-char legacy codes just in case.
+ */
+export function isLookupableShortCode(code: string): boolean {
+  return LOOKUPABLE_SHORT_CODE_RE.test(code)
+}
+
+/**
+ * Ensure a redirect destination is a syntactically valid `http:` or `https:`
+ * URL (blocks `javascript:`, `data:`, `file:`, or malformed rows).
+ */
+export function isSafeHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+  } catch {
+    return false
+  }
+}
+
 const tagValidator = z.string().min(1).max(50).trim()
 
+export const destinationSchema = z
+  .string()
+  .url("Invalid URL format")
+  .refine(isSafeHttpUrl, "Use an HTTP or HTTPS URL")
+
 export const createUrlSchema = z.object({
-  url: z.string().url("Invalid URL format"),
+  url: destinationSchema,
   shortCode: newShortCodeValidator.optional(),
   aliases: z.array(newShortCodeValidator).optional(),
   tags: z.array(tagValidator).optional(),

@@ -4,6 +4,7 @@ import type { SubmissionResult } from "@conform-to/react"
 import { parseWithZod } from "@conform-to/zod"
 import { z } from "zod"
 import { canReadUrls, canWriteUrls, getAuthContext } from "./auth"
+import { revalidateUrlCodes } from "./url-cache"
 import { urlService } from "./url-service"
 import {
   aliasSchema,
@@ -83,12 +84,13 @@ export async function createUrl(
 
   if (submission.status === "success") {
     try {
-      await urlService.createShortUrl(
+      const created = await urlService.createShortUrl(
         submission.value.url,
         submission.value.shortCode,
         extractArray("aliases"),
         extractArray("tags")
       )
+      revalidateUrlCodes([created.short_code, ...created.aliases])
       result.error = null
     } catch (error) {
       return withFormError(
@@ -135,7 +137,11 @@ export async function addAlias(
 
   if (submission.status === "success" && urlId) {
     try {
-      await urlService.addAlias(urlId, submission.value.aliasCode)
+      const affectedCodes = await urlService.addAlias(
+        urlId,
+        submission.value.aliasCode
+      )
+      revalidateUrlCodes(affectedCodes)
       result.error = null
     } catch (error) {
       return withFormError(
@@ -152,14 +158,16 @@ export async function removeAlias(urlId: number, aliasCode: string) {
   await assertCanWriteUrls()
   const id = z.number().int().positive().parse(urlId)
   shortCodeValidator.parse(aliasCode)
-  await urlService.removeAlias(id, aliasCode)
+  const removed = await urlService.removeAlias(id, aliasCode)
+  if (removed) revalidateUrlCodes([aliasCode])
 }
 
 export async function addAliasDirect(urlId: number, aliasCode: string) {
   await assertCanWriteUrls()
   const id = z.number().int().positive().parse(urlId)
   newShortCodeValidator.parse(aliasCode)
-  await urlService.addAlias(id, aliasCode)
+  const affectedCodes = await urlService.addAlias(id, aliasCode)
+  revalidateUrlCodes(affectedCodes)
 }
 
 export async function getAliasStatsDirect(urlId: number) {
@@ -172,12 +180,16 @@ export async function renameShortCodeAction(oldCode: string, newCode: string) {
   await assertCanWriteUrls()
   shortCodeValidator.parse(oldCode)
   newShortCodeValidator.parse(newCode)
-  return urlService.renameShortCode(oldCode, newCode)
+  const updated = await urlService.renameShortCode(oldCode, newCode)
+  if (updated) revalidateUrlCodes([oldCode, newCode])
+  return updated
 }
 
 export async function promoteAliasAction(urlId: number, aliasCode: string) {
   await assertCanWriteUrls()
   const id = z.number().int().positive().parse(urlId)
   shortCodeValidator.parse(aliasCode)
-  return urlService.promoteAlias(id, aliasCode)
+  const updated = await urlService.promoteAlias(id, aliasCode)
+  if (updated) revalidateUrlCodes([updated.short_code, ...updated.aliases])
+  return updated
 }

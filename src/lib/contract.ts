@@ -10,6 +10,7 @@ import {
 import {
   aliasSchema,
   createUrlSchema,
+  destinationSchema,
   patchUrlSchema,
   tagSchema,
 } from "./validations"
@@ -43,7 +44,7 @@ export const contract = c.router(
     updateUrl: {
       method: "PUT",
       path: "/urls/:shortCode",
-      body: z.object({ url: z.string().url() }),
+      body: z.object({ url: destinationSchema }),
       responses: { 200: URLRecord, 404: APIError },
       summary: "Update a short URL destination",
     },
