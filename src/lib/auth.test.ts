@@ -74,6 +74,7 @@ async function importWithEnv(vars: Record<string, string | undefined>) {
     "OIDC_CLIENT_SECRET",
     "OIDC_SCOPE",
     "OIDC_REDIRECT_URI",
+    "ALLOWED_EMAILS",
     "ROLES_CLAIM",
     "ROLE_ADMIN",
     "ROLE_URLS",
@@ -99,14 +100,42 @@ afterEach(() => {
 })
 
 describe("resolveRoles & resolveRole", () => {
-  it("grants admin to every authenticated user when no ROLE_* mapping is configured (Pocket ID single-user/client-group mode)", async () => {
+  it("grants no role when neither ALLOWED_EMAILS nor ROLE_* is configured (fail closed)", async () => {
     const auth = await importWithEnv({
       NODE_ENV: "production",
     })
     expect(auth.isRoleMappingEnabled()).toBe(false)
-    expect(auth.resolveRoles({})).toEqual(["admin"])
-    expect(auth.resolveRole({})).toBe("admin")
-    expect(auth.resolveRole({ groups: ["vigab-cc"] })).toBe("admin")
+    expect(auth.isAccessPolicyConfigured()).toBe(false)
+    expect(auth.resolveRoles({ email: "anyone@example.com" })).toEqual([])
+    expect(auth.resolveRole({ groups: ["vigab-cc"] })).toBeNull()
+  })
+
+  it("grants admin only to ALLOWED_EMAILS (case-insensitive) when no ROLE_* mapping is configured", async () => {
+    const auth = await importWithEnv({
+      NODE_ENV: "production",
+      ALLOWED_EMAILS: "Owner@Example.com, second@example.com",
+    })
+    expect(auth.isAccessPolicyConfigured()).toBe(true)
+    expect(auth.resolveRoles({ email: "owner@example.com" })).toEqual(["admin"])
+    expect(auth.resolveRole({ email: " SECOND@example.com " })).toBe("admin")
+    expect(auth.resolveRoles({ email: "stranger@example.com" })).toEqual([])
+    expect(auth.resolveRoles({})).toEqual([])
+  })
+
+  it("combines ALLOWED_EMAILS with ROLE_* mapping: both must match", async () => {
+    const auth = await importWithEnv({
+      ALLOWED_EMAILS: "owner@example.com",
+      ROLE_ADMIN: "vigab-admin",
+    })
+    expect(
+      auth.resolveRoles({ email: "owner@example.com", groups: ["vigab-admin"] })
+    ).toEqual(["admin"])
+    expect(
+      auth.resolveRoles({ email: "other@example.com", groups: ["vigab-admin"] })
+    ).toEqual([])
+    expect(
+      auth.resolveRoles({ email: "owner@example.com", groups: ["others"] })
+    ).toEqual([])
   })
 
   it("maps Pocket ID default `groups` claim onto admin, urls, bio, and viewer roles", async () => {
@@ -282,14 +311,14 @@ describe("production fail-closed security & local dev bypass", () => {
     expect(await auth.getRole()).toBe("admin")
   })
 
-  it("configures iron-session with 14-day default TTL, custom TTL override, and secure flag in production", async () => {
+  it("configures iron-session with 1-day default TTL, custom TTL override, and secure flag in production", async () => {
     const prodAuth = await importWithEnv({
       NODE_ENV: "production",
       SESSION_SECRET: VALID_SECRET,
     })
     const prodOpts = prodAuth.getSessionOptions()
     expect(prodOpts.cookieName).toBe("vigab_cc_session")
-    expect(prodOpts.ttl).toBe(14 * 24 * 60 * 60)
+    expect(prodOpts.ttl).toBe(24 * 60 * 60)
     expect(prodOpts.cookieOptions).toMatchObject({
       httpOnly: true,
       sameSite: "lax",
@@ -367,6 +396,7 @@ describe("OIDC discovery, PKCE S256 login, callback, and logout flow", () => {
       OIDC_CLIENT_ID: "vigab-client",
       OIDC_CLIENT_SECRET: "client-secret",
       SESSION_SECRET: VALID_SECRET,
+      ALLOWED_EMAILS: "gabriele@vigab.cc",
     })
 
     discoveryMock.mockResolvedValue({

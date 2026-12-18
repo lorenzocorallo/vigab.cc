@@ -104,15 +104,17 @@ runtime database.
 
 Authentication uses OpenID Connect (`openid-client` v6 with PKCE `S256`) and
 encrypted HTTP-only cookies (`iron-session` v9, `vigab_cc_session`, default TTL
-14 days via `SESSION_TTL_DAYS`) in `src/lib/auth.ts`. Both public PKCE clients
+1 day via `SESSION_TTL_DAYS`) in `src/lib/auth.ts`. Both public PKCE clients
 (`OIDC_CLIENT_SECRET` omitted) and confidential PKCE clients
 (`OIDC_CLIENT_SECRET` set) are supported.
 
 Role mapping from `ROLES_CLAIM` (default `groups`) supports `admin`, `urls`,
 `bio`, and `viewer` via `ROLE_ADMIN`, `ROLE_URLS`, `ROLE_BIO`, and
-`ROLE_VIEWER`. When no `ROLE_*` variables are configured (e.g. single-user
-Pocket ID where group membership is already enforced on the OIDC client),
-authenticated users receive `admin`.
+`ROLE_VIEWER`. `ALLOWED_EMAILS` (comma-separated, case-insensitive) restricts
+which accounts can receive any role; without `ROLE_*` variables those accounts
+receive `admin`. With neither configured, signed-in users receive no role
+(fail closed). Roles are stored in the session at sign-in, so the session TTL
+bounds how long a role revoked in the IdP keeps working.
 
 In production, `/admin`, all Server Actions in `src/lib/actions.ts`, and all
 `/api/*` handlers in `src/app/api/[...ts-rest]/route.ts` fail closed if OIDC or
@@ -163,8 +165,10 @@ configuration. `src/env.ts` verifies the actual names and defaults:
   Server Actions fail closed at runtime when any is missing.
 - Optional OIDC / session: `OIDC_CLIENT_SECRET`, `OIDC_SCOPE` (default
   `openid profile email`), `OIDC_REDIRECT_URI`, `SESSION_TTL_DAYS` (default
-  `14`), `ROLES_CLAIM` (default `groups`), `ROLE_ADMIN`, `ROLE_URLS`,
+  `1`), `ROLES_CLAIM` (default `groups`), `ROLE_ADMIN`, `ROLE_URLS`,
   `ROLE_BIO`, `ROLE_VIEWER`.
+- Access policy (at least one required to sign in): `ALLOWED_EMAILS`,
+  `ROLE_*`.
 - Domain/port: `DOMAIN` (default `vigab.cc`), `PORT` (default `6111`),
   `NODE_ENV` (`development` or `production`).
 - Database: `DB_URL` or `DATABASE_URL`; alternatively the optional component

@@ -9,7 +9,7 @@ import { env } from "@/env"
 
 const DEFAULT_SCOPE = "openid profile email"
 const DEFAULT_ROLES_CLAIM = "groups"
-const DEFAULT_SESSION_TTL_DAYS = 14
+const DEFAULT_SESSION_TTL_DAYS = 1
 const MIN_SESSION_SECRET_LENGTH = 32
 
 /**
@@ -131,9 +131,8 @@ function parseConfiguredValues(raw: string | undefined): string[] {
 
 /**
  * Returns the active OIDC claim -> role mapping when at least one `ROLE_*`
- * variable is configured. When none are set (e.g. single-user Pocket ID where
- * group access is already enforced on the OIDC client), returns `undefined`
- * and every authenticated user receives `admin`.
+ * variable is configured. When none are set, returns `undefined`: users listed
+ * in `ALLOWED_EMAILS` receive `admin` and everyone else gets no role.
  */
 export function getRolesConfig(): RolesConfig | undefined {
   const admin = parseConfiguredValues(env.ROLE_ADMIN)
@@ -161,6 +160,28 @@ export function getRolesConfig(): RolesConfig | undefined {
 
 export function isRoleMappingEnabled(): boolean {
   return Boolean(getRolesConfig())
+}
+
+/** Lower-cased `ALLOWED_EMAILS` entries, or `undefined` when unset. */
+export function getAllowedEmails(): ReadonlySet<string> | undefined {
+  const emails = parseConfiguredValues(env.ALLOWED_EMAILS).map((email) =>
+    email.toLowerCase()
+  )
+  return emails.length > 0 ? new Set(emails) : undefined
+}
+
+/**
+ * True when at least one access rule is configured. Without `ALLOWED_EMAILS`
+ * or `ROLE_*` variables, signing in grants no role at all (fail closed).
+ */
+export function isAccessPolicyConfigured(): boolean {
+  return Boolean(getAllowedEmails() || getRolesConfig())
+}
+
+function emailFromClaims(claims: Record<string, unknown>): string {
+  return typeof claims.email === "string"
+    ? claims.email.trim().toLowerCase()
+    : ""
 }
 
 export interface SessionUserInfo {
@@ -280,12 +301,19 @@ export function claimToRoleNames(value: unknown): string[] {
 
 /**
  * Resolves all internal roles matched by a user's OIDC claims.
- * When role mapping is not configured, every authenticated user gets `["admin"]`.
+ * - `ALLOWED_EMAILS`, when set, must contain the user's email for any role.
+ * - Without `ROLE_*` mapping, allowed emails receive `["admin"]`.
+ * - With neither configured, nobody receives a role (fail closed): an IdP
+ *   that lets other accounts authenticate must never grant admin by default.
  */
 export function resolveRoles(claims: Record<string, unknown>): Role[] {
+  const allowedEmails = getAllowedEmails()
+  if (allowedEmails && !allowedEmails.has(emailFromClaims(claims))) {
+    return []
+  }
   const config = getRolesConfig()
   if (!config) {
-    return ["admin"]
+    return allowedEmails ? ["admin"] : []
   }
   const claimValues = new Set(claimToRoleNames(claims[config.claim]))
   const matchesAny = (targets: string[]) =>

@@ -7,7 +7,7 @@ import {
 } from "./validations"
 
 describe("reserved short codes", () => {
-  it.each(["admin", "api", "auth", "session", "_next"])(
+  it.each(["admin", "api", "auth", "privacy", "session", "_next"])(
     "rejects %s for new codes and aliases",
     (code) => {
       expect(newShortCodeValidator.safeParse(code).success).toBe(false)

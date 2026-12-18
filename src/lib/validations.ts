@@ -19,6 +19,7 @@ export const RESERVED_SHORT_CODES: ReadonlySet<string> = new Set([
   "admin",
   "api",
   "auth",
+  "privacy",
   "session",
 ])
 

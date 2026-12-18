@@ -95,7 +95,7 @@ OIDC_CLIENT_ID=...
 # Optional: omit for public PKCE clients, set for confidential clients
 OIDC_CLIENT_SECRET=...
 SESSION_SECRET=replace-with-at-least-32-random-characters
-SESSION_TTL_DAYS=14
+SESSION_TTL_DAYS=1
 ANALYTICS_HASH_SECRET=replace-with-a-different-long-random-secret
 ```
 
@@ -118,10 +118,13 @@ setting `NEXT_PUBLIC_DOMAIN` by itself is not sufficient in this project.
 The `/admin` dashboard, Server Actions, and `/api` routes authenticate via OpenID
 Connect (`openid-client` with PKCE `S256` and `iron-session` encrypted cookies).
 Callback URLs default to `https://<DOMAIN>/auth/openiddict` (or
-`http://localhost:6111/auth/openiddict` locally). When optional `ROLE_*`
-variables (`ROLE_ADMIN`, `ROLE_URLS`, `ROLE_BIO`, `ROLE_VIEWER` read from
-`ROLES_CLAIM`, default `groups`) are omitted, authenticated users receive the
-`admin` role.
+`http://localhost:6111/auth/openiddict` locally). Access is granted only by
+an explicit policy: `ALLOWED_EMAILS` (comma-separated; these accounts receive
+`admin` when no `ROLE_*` variables are set) and/or `ROLE_*` variables
+(`ROLE_ADMIN`, `ROLE_URLS`, `ROLE_BIO`, `ROLE_VIEWER` read from `ROLES_CLAIM`,
+default `groups`). With neither, signed-in users receive no role. Roles are
+resolved at sign-in, so a role removed in the IdP stops working when the
+session expires (`SESSION_TTL_DAYS`, default 1).
 
 For local dashboard work without an IdP, set both `NODE_ENV=development` and
 `ALLOW_ANONYMOUS_LOCAL_ADMIN=true`. This development-only opt-in bypasses the

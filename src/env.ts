@@ -40,7 +40,9 @@ export const env = createEnv({
     // runtime instead: `/admin`, `/api`, and Server Actions fail closed
     // (see `isOIDCConfigured()` in `src/lib/auth.ts`).
     SESSION_SECRET: z.string().min(32).optional(),
-    SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(14),
+    // Roles are resolved at sign-in and stored in the session, so this is also
+    // the longest time a role removed in the IdP can keep working.
+    SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(1),
     OIDC_URL: z.string().url().optional(),
     OIDC_CLIENT_ID: z.string().min(1).optional(),
     // Optional: omit for public PKCE clients; set for confidential clients.
@@ -48,10 +50,12 @@ export const env = createEnv({
     OIDC_SCOPE: z.string().default("openid profile email"),
     OIDC_REDIRECT_URI: z.string().url().optional(),
 
+    // Access policy. At least one of ALLOWED_EMAILS or ROLE_* must be set,
+    // otherwise signed-in users receive no role (fail closed).
+    // ALLOWED_EMAILS: comma-separated, case-insensitive. When set, only these
+    // emails can receive a role; without ROLE_* they receive `admin`.
+    ALLOWED_EMAILS: z.string().min(1).optional(),
     // Optional OIDC claim -> role mapping (ready for URLs + Bio Pages).
-    // When no ROLE_* variables are set (typical single-user Pocket ID setup
-    // where group filtering happens on the OIDC client), authenticated users
-    // receive the `admin` role.
     ROLES_CLAIM: z.string().min(1).default("groups"),
     ROLE_ADMIN: z.string().min(1).optional(),
     ROLE_URLS: z.string().min(1).optional(),
@@ -90,6 +94,7 @@ export const env = createEnv({
     OIDC_CLIENT_SECRET: process.env.OIDC_CLIENT_SECRET,
     OIDC_SCOPE: process.env.OIDC_SCOPE,
     OIDC_REDIRECT_URI: process.env.OIDC_REDIRECT_URI,
+    ALLOWED_EMAILS: process.env.ALLOWED_EMAILS,
     ROLES_CLAIM: process.env.ROLES_CLAIM,
     ROLE_ADMIN: process.env.ROLE_ADMIN,
     ROLE_URLS: process.env.ROLE_URLS,
