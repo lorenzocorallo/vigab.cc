@@ -27,6 +27,30 @@ describe("UrlService (PostgreSQL)", () => {
     expect(await ctx.service.resolveClickTarget("fresh")).toBeNull()
   })
 
+  it("draws a new generated code when the first one is already used", async () => {
+    await ctx.service.createShortUrl("https://example.org", "taken1")
+    await ctx.service.createShortUrl("https://example.net", "fresh", ["taken2"])
+    const codes = ["taken1", "taken2", "unused1"]
+    const service = new UrlService({
+      pool: ctx.pool,
+      generateCode: () => codes.shift() ?? "never",
+    })
+    const created = await service.createShortUrl("https://example.com")
+    expect(created.short_code).toBe("unused1")
+    expect(created.is_custom).toBe(false)
+  })
+
+  it("gives up after repeated generated-code collisions", async () => {
+    await ctx.service.createShortUrl("https://example.org", "always")
+    const service = new UrlService({
+      pool: ctx.pool,
+      generateCode: () => "always",
+    })
+    await expect(service.createShortUrl("https://example.com")).rejects.toThrow(
+      /unique short code/
+    )
+  })
+
   it("rejects a self-alias without deleting the original", async () => {
     const row = await ctx.service.createShortUrl("https://example.org", "same")
     await expect(ctx.service.addAlias(row.id, "same")).rejects.toThrow(

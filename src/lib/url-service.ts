@@ -18,11 +18,16 @@ export interface ClickTarget {
   originalUrl: string
 }
 
+/** Attempts at drawing an unused generated code before giving up. */
+const GENERATED_CODE_ATTEMPTS = 5
+
 export class UrlService {
   private pool: Pool
+  private generateCode: () => string
 
-  constructor(opts?: { pool?: Pool }) {
+  constructor(opts?: { pool?: Pool; generateCode?: () => string }) {
     this.pool = opts?.pool ?? getPool()
+    this.generateCode = opts?.generateCode ?? (() => nanoid(8))
   }
 
   async createShortUrl(
@@ -32,13 +37,16 @@ export class UrlService {
     tags?: string[]
   ): Promise<UrlRecord> {
     destinationSchema.parse(originalUrl)
-    const shortCode = customShortCode
-      ? shortCodeValidator.parse(customShortCode)
-      : nanoid(8)
-    if (await this.codeExists(shortCode)) {
-      throw new Error(
-        "Short code already exists. Please choose a different one."
-      )
+    let shortCode: string
+    if (customShortCode) {
+      shortCode = shortCodeValidator.parse(customShortCode)
+      if (await this.codeExists(shortCode)) {
+        throw new Error(
+          "Short code already exists. Please choose a different one."
+        )
+      }
+    } else {
+      shortCode = await this.drawUnusedCode()
     }
     const sql = `INSERT INTO urls (original_url, short_code, is_custom)
        VALUES ($1, $2, $3) RETURNING *`
@@ -78,6 +86,15 @@ export class UrlService {
     } finally {
       client.release()
     }
+  }
+
+  /** Draw generated codes until one is free in both urls and url_aliases. */
+  private async drawUnusedCode(): Promise<string> {
+    for (let attempt = 0; attempt < GENERATED_CODE_ATTEMPTS; attempt++) {
+      const code = this.generateCode()
+      if (!(await this.codeExists(code))) return code
+    }
+    throw new Error("Could not generate a unique short code. Please retry.")
   }
 
   /** Lightweight existence check across both primary codes and aliases. */
