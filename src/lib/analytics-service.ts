@@ -143,76 +143,113 @@ export class AnalyticsService {
     ] as const
 
     // Two scopes per click: the specific route, and the whole link.
+    // Derive the (non-reversible) per-scope daily hashes up front so raw
+    // ip/userAgent are never referenced inside SQL or logs.
     const scopes = [
       { aliasId: input.aliasId, token: `${input.urlId}:${input.aliasId}` },
       { aliasId: LINK_SCOPE, token: `${input.urlId}:link` },
-    ]
+    ].map((s) => ({
+      aliasId: s.aliasId,
+      hash: computeDailyVisitorHash(this.secret, {
+        scopeToken: s.token,
+        dateStr,
+        ip: input.ip,
+        userAgent: input.userAgent,
+      }),
+    }))
+    const [routeScope, linkScope] = scopes
 
-    // All writes for a click run in ONE transaction so the dedup row and the
+    // All writes for a click run in ONE transaction so the dedup rows and the
     // aggregate increments succeed or fail together — no partial writes, and no
     // "already deduped but not counted" undercount on a mid-write failure.
+    // Queries are batched across both scopes & all 3 bucket granularities to
+    // cut remote Postgres round-trips from 14 down to 5–6 per click.
     const client = await this.pool.connect()
     try {
       await client.query("BEGIN")
 
-      for (const s of scopes) {
-        // Derive the (non-reversible) per-scope daily hash. After this the raw
-        // ip/userAgent are not referenced by anything we persist.
-        const hash = computeDailyVisitorHash(this.secret, {
-          scopeToken: s.token,
+      // 1. Check both scopes' daily dedup state in one query. (We check before
+      // inserting rather than relying on `ON CONFLICT DO NOTHING RETURNING` so
+      // `pg-mem` tests behave identically to PostgreSQL; the unique constraint
+      // + ON CONFLICT DO NOTHING remains the concurrency backstop.)
+      const existing = await client.query(
+        `SELECT alias_id FROM daily_unique_click_dedup
+         WHERE url_id = $1 AND bucket_date = $2
+           AND (
+             (alias_id = $3 AND daily_visitor_hash = $4)
+             OR (alias_id = $5 AND daily_visitor_hash = $6)
+           )`,
+        [
+          input.urlId,
           dateStr,
-          ip: input.ip,
-          userAgent: input.userAgent,
-        })
+          routeScope.aliasId,
+          routeScope.hash,
+          linkScope.aliasId,
+          linkScope.hash,
+        ]
+      )
+      const seenScopes = new Set(
+        existing.rows.map((r: { alias_id: number }) => Number(r.alias_id))
+      )
 
-        // First sighting of this visitor today (for this scope) → count a
-        // unique. We check-then-insert inside the transaction; the unique
-        // constraint + ON CONFLICT DO NOTHING is the concurrency backstop.
-        const existing = await client.query(
-          `SELECT 1 FROM daily_unique_click_dedup
-           WHERE url_id = $1 AND alias_id = $2 AND bucket_date = $3
-             AND daily_visitor_hash = $4
-           LIMIT 1`,
-          [input.urlId, s.aliasId, dateStr, hash]
-        )
-        const uniqueDelta = existing.rows.length === 0 ? 1 : 0
-        if (uniqueDelta === 1) {
-          await client.query(
-            `INSERT INTO daily_unique_click_dedup
-               (url_id, alias_id, bucket_date, daily_visitor_hash)
-             VALUES ($1, $2, $3, $4)
-             ON CONFLICT (url_id, alias_id, bucket_date, daily_visitor_hash)
-             DO NOTHING`,
-            [input.urlId, s.aliasId, dateStr, hash]
-          )
+      const newScopes = scopes.filter((s) => !seenScopes.has(s.aliasId))
+      if (newScopes.length > 0) {
+        const dedupValues: string[] = []
+        const dedupParams: unknown[] = [input.urlId, dateStr]
+        for (const s of newScopes) {
+          const aliasIdx = dedupParams.push(s.aliasId)
+          const hashIdx = dedupParams.push(s.hash)
+          dedupValues.push(`($1, $${aliasIdx}, $2, $${hashIdx})`)
         }
-
-        for (const [type, start] of buckets) {
-          await client.query(
-            `INSERT INTO click_analytics_buckets
-               (url_id, alias_id, bucket_type, bucket_start, clicks_count, unique_estimated_count)
-             VALUES ($1, $2, $3, $4, 1, $5)
-             ON CONFLICT (url_id, alias_id, bucket_type, bucket_start)
-             DO UPDATE SET
-               clicks_count = click_analytics_buckets.clicks_count + 1,
-               unique_estimated_count =
-                 click_analytics_buckets.unique_estimated_count + $5,
-               updated_at = CURRENT_TIMESTAMP`,
-            [input.urlId, s.aliasId, type, start, uniqueDelta]
-          )
-        }
-
         await client.query(
-          `INSERT INTO click_country_analytics
-             (url_id, alias_id, bucket_date, country_code, clicks_count)
-           VALUES ($1, $2, $3, $4, 1)
-           ON CONFLICT (url_id, alias_id, bucket_date, country_code)
-           DO UPDATE SET
-             clicks_count = click_country_analytics.clicks_count + 1,
-             updated_at = CURRENT_TIMESTAMP`,
-          [input.urlId, s.aliasId, dateStr, country]
+          `INSERT INTO daily_unique_click_dedup
+             (url_id, alias_id, bucket_date, daily_visitor_hash)
+           VALUES ${dedupValues.join(", ")}
+           ON CONFLICT (url_id, alias_id, bucket_date, daily_visitor_hash)
+           DO NOTHING`,
+          dedupParams
         )
       }
+
+      // 2. Upsert all 6 time buckets (hour/day/month × 2 scopes) in one query.
+      const bucketValues: string[] = []
+      const bucketParams: unknown[] = [input.urlId]
+      for (const s of scopes) {
+        const uniqueDelta = seenScopes.has(s.aliasId) ? 0 : 1
+        const aliasIdx = bucketParams.push(s.aliasId)
+        const deltaIdx = bucketParams.push(uniqueDelta)
+        for (const [type, start] of buckets) {
+          const typeIdx = bucketParams.push(type)
+          const startIdx = bucketParams.push(start)
+          bucketValues.push(
+            `($1, $${aliasIdx}, $${typeIdx}, $${startIdx}, 1, $${deltaIdx})`
+          )
+        }
+      }
+      await client.query(
+        `INSERT INTO click_analytics_buckets
+           (url_id, alias_id, bucket_type, bucket_start, clicks_count, unique_estimated_count)
+         VALUES ${bucketValues.join(", ")}
+         ON CONFLICT (url_id, alias_id, bucket_type, bucket_start)
+         DO UPDATE SET
+           clicks_count = click_analytics_buckets.clicks_count + EXCLUDED.clicks_count,
+           unique_estimated_count =
+             click_analytics_buckets.unique_estimated_count + EXCLUDED.unique_estimated_count,
+           updated_at = CURRENT_TIMESTAMP`,
+        bucketParams
+      )
+
+      // 3. Upsert country aggregates for both scopes in one query.
+      await client.query(
+        `INSERT INTO click_country_analytics
+           (url_id, alias_id, bucket_date, country_code, clicks_count)
+         VALUES ($1, $2, $3, $4, 1), ($1, $5, $3, $4, 1)
+         ON CONFLICT (url_id, alias_id, bucket_date, country_code)
+         DO UPDATE SET
+           clicks_count = click_country_analytics.clicks_count + 1,
+           updated_at = CURRENT_TIMESTAMP`,
+        [input.urlId, routeScope.aliasId, dateStr, country, linkScope.aliasId]
+      )
 
       await client.query("COMMIT")
     } catch (e) {
@@ -275,15 +312,21 @@ export class AnalyticsService {
     const now = at ?? new Date()
 
     const urlRes = await this.pool.query(
-      `SELECT id, short_code FROM urls u
-       WHERE u.short_code = $1
-          OR u.id = (SELECT url_id FROM url_aliases WHERE alias_code = $1 LIMIT 1)
+      `SELECT id, short_code FROM urls WHERE short_code = $1
+       UNION ALL
+       SELECT u.id, u.short_code FROM url_aliases a
+       INNER JOIN urls u ON u.id = a.url_id
+       WHERE a.alias_code = $1
        LIMIT 1`,
       [shortCode]
     )
     if (!urlRes.rows[0]) return null
     const urlId: number = urlRes.rows[0].id
     const primaryCode: string = urlRes.rows[0].short_code
+
+    // Windows keep the payload small; charts only need recent history.
+    const hourFloor = now.getTime() - 48 * 3_600_000
+    const dayFloor = now.getTime() - 90 * 86_400_000
 
     const [aliasRes, bucketRes, countryRes] = await Promise.all([
       this.pool.query(
@@ -292,8 +335,10 @@ export class AnalyticsService {
       ),
       this.pool.query(
         `SELECT alias_id, bucket_type, bucket_start, clicks_count, unique_estimated_count
-         FROM click_analytics_buckets WHERE url_id = $1`,
-        [urlId]
+         FROM click_analytics_buckets
+         WHERE url_id = $1
+           AND (bucket_type <> 'hour' OR bucket_start >= $2)`,
+        [urlId, new Date(hourFloor)]
       ),
       this.pool.query(
         `SELECT alias_id, country_code, SUM(clicks_count)::int AS clicks
@@ -317,9 +362,6 @@ export class AnalyticsService {
     ]
 
     const todayStr = utcDateString(now)
-    // Windows keep the payload small; charts only need recent history.
-    const hourFloor = now.getTime() - 48 * 3_600_000
-    const dayFloor = now.getTime() - 90 * 86_400_000
 
     const scopes = scopeDefs.map((def) => {
       const mine = buckets.filter((b) => b.alias_id === def.aliasId)

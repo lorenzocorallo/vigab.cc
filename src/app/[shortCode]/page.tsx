@@ -3,7 +3,9 @@ import { notFound, RedirectType, redirect } from "next/navigation"
 import { after } from "next/server"
 import { analyticsService, PRIMARY_SCOPE } from "@/lib/analytics-service"
 import { getCountryFromHeaders } from "@/lib/geo"
+import { resolveClickTargetCached } from "@/lib/url-cache"
 import { urlService } from "@/lib/url-service"
+import { isLookupableShortCode, isSafeHttpUrl } from "@/lib/validations"
 
 interface Props {
   params: Promise<{
@@ -21,8 +23,14 @@ function extractIp(h: Headers): string {
 export default async function RedirectPage({ params }: Props) {
   const { shortCode } = await params
 
-  const target = await urlService.resolveClickTarget(shortCode)
-  if (!target) {
+  // Reject impossible codes (e.g. scanner probes like /wp-login.php or /robots.txt)
+  // before hitting the cache or waking up Postgres.
+  if (!isLookupableShortCode(shortCode)) {
+    notFound()
+  }
+
+  const target = await resolveClickTargetCached(shortCode)
+  if (!target || !isSafeHttpUrl(target.originalUrl)) {
     notFound()
   }
 
@@ -34,21 +42,24 @@ export default async function RedirectPage({ params }: Props) {
   const userAgent = h.get("user-agent") ?? ""
   const country = getCountryFromHeaders(h)
 
-  // Keep the redirect fast and resilient: analytics run after the response and
-  // a failure here must never break the redirect. Errors are logged generically
+  // Keep the redirect fast and resilient: writes run in parallel after the
+  // response using the already-resolved IDs (no extra code lookups), and a
+  // failure here must never break the redirect. Errors are logged generically
   // (no IP/User-Agent) to avoid leaking sensitive transient data.
   after(async () => {
-    await urlService
-      .incrementClickCount(shortCode)
-      .catch(() => console.error("Failed to increment click count"))
-    // recordClickSafely never throws — a failure here must not break redirects.
-    await analyticsService.recordClickSafely({
-      urlId: target.urlId,
-      aliasId: target.aliasId ?? PRIMARY_SCOPE,
-      ip,
-      userAgent,
-      country,
-    })
+    await Promise.all([
+      urlService
+        .incrementClickCountByTarget(target.urlId, target.aliasId)
+        .catch(() => console.error("Failed to increment click count")),
+      // recordClickSafely never throws — a failure here must not break redirects.
+      analyticsService.recordClickSafely({
+        urlId: target.urlId,
+        aliasId: target.aliasId ?? PRIMARY_SCOPE,
+        ip,
+        userAgent,
+        country,
+      }),
+    ])
   })
 
   redirect(target.originalUrl, RedirectType.push)
