@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest"
+import { AnalyticsService } from "./analytics-service"
 import { resetDatabase } from "./test-postgres"
 import { UrlService } from "./url-service"
 
@@ -106,14 +107,12 @@ describe("UrlService (PostgreSQL)", () => {
     const aliasTarget = await ctx.service.resolveClickTarget("al1")
     if (!primaryTarget || !aliasTarget) throw new Error("expected targets")
 
-    await ctx.service.incrementClickCountByTarget(
-      primaryTarget.urlId,
-      primaryTarget.aliasId
-    )
-    await ctx.service.incrementClickCountByTarget(
-      aliasTarget.urlId,
-      aliasTarget.aliasId
-    )
+    expect(
+      await ctx.service.incrementClickCountByTarget("main", primaryTarget)
+    ).toBe(true)
+    expect(
+      await ctx.service.incrementClickCountByTarget("al1", aliasTarget)
+    ).toBe(true)
 
     const stats = await ctx.service.getAliasStats(created.id)
     expect(stats.urlClickCount).toBe(2)
@@ -168,6 +167,45 @@ describe("UrlService (PostgreSQL)", () => {
 
     const byTag = await ctx.service.getAllUrls({ tag: "infra" })
     expect(byTag.urls.map((u) => u.short_code)).toEqual(["alpha"])
+
+    // An explicit empty tag filters (and matches nothing); omitting it does not
+    const emptyTag = await ctx.service.getAllUrls({ tag: "" })
+    expect(emptyTag.urls).toEqual([])
+    expect(emptyTag.pagination.total).toBe(0)
+  })
+
+  it("does not credit a stale target after promotion and re-resolves the code", async () => {
+    const created = await ctx.service.createShortUrl(
+      "https://example.com",
+      "first",
+      ["second"]
+    )
+    const staleAlias = await ctx.service.resolveClickTarget("second")
+    const stalePrimary = await ctx.service.resolveClickTarget("first")
+    if (!staleAlias || !stalePrimary) throw new Error("expected targets")
+
+    await ctx.service.promoteAlias(created.id, "second")
+
+    // Captured IDs no longer match the codes' roles: nothing is written
+    expect(
+      await ctx.service.incrementClickCountByTarget("second", staleAlias)
+    ).toBe(false)
+    expect(
+      await ctx.service.incrementClickCountByTarget("first", stalePrimary)
+    ).toBe(false)
+    expect((await ctx.service.getAliasStats(created.id)).urlClickCount).toBe(0)
+
+    // countClick re-resolves and credits the code's current route
+    const credited = await ctx.service.countClick("first", stalePrimary)
+    expect(credited?.aliasId).toBeGreaterThan(0)
+    const stats = await ctx.service.getAliasStats(created.id)
+    expect(stats.urlClickCount).toBe(1)
+    expect(
+      stats.aliases.find((a) => a.alias_code === "first")?.click_count
+    ).toBe(1)
+
+    await ctx.service.deleteUrlWithCodes("second")
+    expect(await ctx.service.countClick("first", credited)).toBeNull()
   })
 
   it("deletes a URL with deleteUrlWithCodes returning primary and cascaded aliases", async () => {
@@ -197,6 +235,114 @@ describe("UrlService (PostgreSQL)", () => {
 
     const mergedTarget = await ctx.service.resolveClickTarget("child-alias")
     expect(mergedTarget?.urlId).toBe(target.id)
+  })
+
+  it("keeps the absorbed URL's analytics history when addAlias merges it", async () => {
+    const analytics = new AnalyticsService({
+      pool: ctx.pool,
+      secret: "test-secret-0123456789",
+    })
+    const at = new Date("2026-07-18T10:30:00Z")
+    const visit = (ip: string) => ({ ip, userAgent: "ua", country: "IT", at })
+
+    const keep = await ctx.service.createShortUrl(
+      "https://same.example",
+      "keep"
+    )
+    const absorbed = await ctx.service.createShortUrl(
+      "https://same.example",
+      "absorbed",
+      ["kid"]
+    )
+    const kidId = (await ctx.service.getAliasRow(absorbed.id, "kid"))?.id
+    await analytics.recordClick({
+      urlId: keep.id,
+      aliasId: 0,
+      ...visit("1.1.1.1"),
+    })
+    await analytics.recordClick({
+      urlId: absorbed.id,
+      aliasId: 0,
+      ...visit("2.2.2.2"),
+    })
+    await analytics.recordClick({
+      urlId: absorbed.id,
+      aliasId: kidId ?? -99,
+      ...visit("3.3.3.3"),
+    })
+
+    await ctx.service.addAlias(keep.id, "absorbed")
+    const newAliasId = (await ctx.service.getAliasRow(keep.id, "absorbed"))?.id
+
+    const day = async (aliasId: number) =>
+      (
+        await ctx.pool.query(
+          `SELECT clicks_count, unique_estimated_count FROM click_analytics_buckets
+           WHERE url_id = $1 AND alias_id = $2 AND bucket_type = 'day'`,
+          [keep.id, aliasId]
+        )
+      ).rows[0]
+    // Link-wide scope sums both links; each route keeps its own history
+    expect(await day(-1)).toEqual({
+      clicks_count: 3,
+      unique_estimated_count: 3,
+    })
+    expect(await day(0)).toEqual({ clicks_count: 1, unique_estimated_count: 1 })
+    expect(await day(newAliasId ?? -99)).toEqual({
+      clicks_count: 1,
+      unique_estimated_count: 1,
+    })
+    expect(await day(kidId ?? -99)).toEqual({
+      clicks_count: 1,
+      unique_estimated_count: 1,
+    })
+    const countries = await ctx.pool.query(
+      `SELECT SUM(clicks_count)::int AS total FROM click_country_analytics
+       WHERE url_id = $1 AND alias_id = -1`,
+      [keep.id]
+    )
+    expect(countries.rows[0].total).toBe(3)
+  })
+
+  it("rolls back rename, promotion and destination changes if the read-back fails", async () => {
+    const created = await ctx.service.createShortUrl(
+      "https://example.com",
+      "orig",
+      ["alt"]
+    )
+    // Same database, but the post-update record read fails inside the transaction
+    const client = await ctx.pool.connect()
+    const failingClient = {
+      ...client,
+      query: async (sql: string, params?: unknown[]) => {
+        if (sql.includes("ARRAY(SELECT tag_name"))
+          throw new Error("read failed")
+        return client.query(sql, params)
+      },
+      release: () => client.release(),
+    }
+    const failing = new UrlService({
+      pool: {
+        ...ctx.pool,
+        query: ctx.pool.query.bind(ctx.pool),
+        connect: async () => failingClient,
+      } as unknown as typeof ctx.pool,
+    })
+
+    await expect(failing.renameShortCode("orig", "renamed")).rejects.toThrow(
+      "read failed"
+    )
+    await expect(failing.promoteAlias(created.id, "alt")).rejects.toThrow(
+      "read failed"
+    )
+    await expect(
+      failing.updateUrl("orig", "https://changed.example.com")
+    ).rejects.toThrow("read failed")
+
+    const unchanged = await ctx.service.getUrlByShortCode("orig")
+    expect(unchanged?.short_code).toBe("orig")
+    expect(unchanged?.aliases).toEqual(["alt"])
+    expect(unchanged?.original_url).toBe("https://example.com")
   })
 
   it("renames primary short codes and promotes aliases cleanly", async () => {

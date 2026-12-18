@@ -87,3 +87,34 @@ export async function ensureDatabaseInitialized(
   }
   return globalForDb.__vigabDbInitPromise
 }
+
+/**
+ * Startup bootstrap with a bounded retry, so a transient failure (e.g. a
+ * scale-to-zero Postgres still waking up) is not accepted as a finished
+ * startup that leaves a legacy schema without its compatibility columns.
+ * Throws the last error once every attempt has failed.
+ */
+export async function initializeDatabaseWithRetry({
+  pool = getPool(),
+  attempts = 4,
+  baseDelayMs = 1_000,
+}: {
+  pool?: Pool
+  attempts?: number
+  baseDelayMs?: number
+} = {}): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await ensureDatabaseInitialized(pool)
+      return
+    } catch (error) {
+      if (attempt >= attempts) throw error
+      console.error(
+        `Database initialization failed (attempt ${attempt}/${attempts}), retrying`
+      )
+      await new Promise((resolve) =>
+        setTimeout(resolve, baseDelayMs * 2 ** (attempt - 1))
+      )
+    }
+  }
+}
