@@ -71,7 +71,7 @@ Tables and their cascade behaviour:
 - `urls` — primary records; `url_aliases.url_id` and `url_tags.url_id` cascade on delete.
 - `url_aliases` — alias codes pointing to a `urls` row.
 - `url_tags` — tags per URL.
-- `click_analytics_buckets` — aggregated click + unique-visitor counts per (url_id, alias_id, bucket_type, bucket_start). `alias_id = -1` is the link-wide scope, `0` is the primary code, `>0` is a specific alias id.
+- `click_analytics_buckets` — aggregated click + unique-visitor counts per (url_id, alias_id, bucket_type, bucket_start). `alias_id = -2` tracks clicks from the bio page, `-1` is the link-wide scope, `0` is the primary code, and `>0` is a specific alias id.
 - `click_country_analytics` — per-day country breakdown (no PII stored).
 - `daily_unique_click_dedup` — transient HMAC hashes used for same-day unique dedup; purged after `DEDUP_RETENTION_DAYS` (1 day). IPs and User-Agents are **never written to any table**.
 

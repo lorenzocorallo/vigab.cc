@@ -64,9 +64,9 @@ export const AnalyticsCountryPoint = z.object({
 })
 
 export const AnalyticsScope = z.object({
-  // "link" (whole link), "primary" (short_code route), or an alias code
+  // "link" (whole link), "primary" (short_code route), "source:bio", or an alias code
   key: z.string(),
-  // -1 = link, 0 = primary short_code, >0 = url_aliases.id
+  // -2 = bio source, -1 = link, 0 = primary short_code, >0 = url_aliases.id
   aliasId: z.number().int(),
   label: z.string(),
   totalClicks: z.number().int().nonnegative(),

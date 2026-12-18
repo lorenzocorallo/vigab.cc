@@ -3,6 +3,8 @@ import type { NextRequest } from "next/server"
 import { analyticsService } from "@/lib/analytics-service"
 import { authorizeApi, UNAUTHENTICATED_RESPONSE } from "@/lib/api-auth"
 import { canReadUrls, canWriteUrls, getAuthContext } from "@/lib/auth"
+import { revalidateBio } from "@/lib/bio-cache"
+import { BioError } from "@/lib/bio-service"
 import { contract } from "@/lib/contract"
 import { revalidateUrlCodes } from "@/lib/url-cache"
 import { urlService } from "@/lib/url-service"
@@ -30,6 +32,7 @@ const handler = createNextHandler(
           body.tags
         )
         revalidateUrlCodes([urlRecord.short_code, ...urlRecord.aliases])
+        if (body.aliases?.length) revalidateBio()
         return { status: 201, body: urlRecord }
       } catch (error) {
         return {
@@ -70,11 +73,19 @@ const handler = createNextHandler(
     deleteUrl: async ({ params }) => {
       const auth = await authorizeApi(canWriteUrls)
       if (!auth.ok) return auth.response
-      const deletedCodes = await urlService.deleteUrlWithCodes(params.shortCode)
-      if (!deletedCodes)
-        return { status: 404, body: { error: "URL not found" } }
-      revalidateUrlCodes(deletedCodes)
-      return { status: 204, body: undefined }
+      try {
+        const deletedCodes = await urlService.deleteUrlWithCodes(
+          params.shortCode
+        )
+        if (!deletedCodes)
+          return { status: 404, body: { error: "URL not found" } }
+        revalidateUrlCodes(deletedCodes)
+        return { status: 204, body: undefined }
+      } catch (error) {
+        if (error instanceof BioError && error.status === 409)
+          return { status: 409, body: { error: error.message } }
+        throw error
+      }
     },
 
     getAllTags: async () => {
@@ -125,6 +136,7 @@ const handler = createNextHandler(
           body.aliasCode
         )
         revalidateUrlCodes(affectedCodes)
+        revalidateBio()
         const aliasRow = await urlService.getAliasRow(
           urlRecord.id,
           body.aliasCode
@@ -172,6 +184,7 @@ const handler = createNextHandler(
         )
         if (!updated) return { status: 404, body: { error: "Alias not found" } }
         revalidateUrlCodes([updated.short_code, ...updated.aliases])
+        revalidateBio()
         return { status: 200, body: updated }
       } catch (error) {
         return {

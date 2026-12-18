@@ -58,7 +58,7 @@ export const contract = c.router(
     deleteUrl: {
       method: "DELETE",
       path: "/urls/:shortCode",
-      responses: { 204: z.void(), 404: APIError },
+      responses: { 204: z.void(), 404: APIError, 409: APIError },
       summary: "Delete a short URL",
     },
     getAllTags: {
