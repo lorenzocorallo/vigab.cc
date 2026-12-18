@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { BIO_ICON_KEYS } from "./bio-icon-keys"
 
 export const shortCodeValidator = z
   .string()
@@ -19,6 +20,8 @@ export const RESERVED_SHORT_CODES: ReadonlySet<string> = new Set([
   "admin",
   "api",
   "auth",
+  "opengraph-image",
+  "p",
   "privacy",
   "session",
 ])
@@ -146,7 +149,7 @@ export const bioPageSchema = z
 
 export const bioIdSchema = z.number().int().positive().max(2147483647)
 const timestamp = z.union([z.date(), z.string().datetime({ offset: true })])
-const fields = z
+const storedBioBlockFields = z
   .object({
     block_type: z.enum(["link", "social", "section", "text", "copy", "image"]),
     bento_size: z.enum(["1x1", "2x1", "2x2"]).default("2x1"),
@@ -173,11 +176,16 @@ const fields = z
     image_alt: z.string().max(140).nullable().default(null),
   })
   .strict()
-export const bioBlockPatchSchema = fields.partial()
+const iconKey = z.enum(BIO_ICON_KEYS).nullable().default(null)
+export const bioBlockPatchSchema = storedBioBlockFields
+  .extend({ icon_key: iconKey })
+  .partial()
+export const storedBioBlockPatchSchema = storedBioBlockFields.partial()
 const unused = z.null().default(null)
 const untargeted = { url_id: unused, direct_url: unused }
 const noImage = { image_url: unused, image_alt: unused }
 export function makeBioBlockSchema<T extends z.ZodRawShape>(metadata: T) {
+  const fields = storedBioBlockFields
   const clickable = fields.extend({ ...metadata, ...noImage, content: unused })
   const prose = fields.extend({ ...metadata, ...untargeted, ...noImage })
   return z
@@ -209,5 +217,7 @@ export function makeBioBlockSchema<T extends z.ZodRawShape>(metadata: T) {
       "End must follow start"
     )
 }
-export const bioBlockSchema = makeBioBlockSchema({})
+// Stored blocks may still have an icon key from before the registry.
+export const storedBioBlockSchema = makeBioBlockSchema({})
+export const bioBlockSchema = makeBioBlockSchema({ icon_key: iconKey })
 export const bioOrderSchema = z.object({ ids: z.array(bioIdSchema) }).strict()

@@ -3,7 +3,12 @@ import { selectVisibleBlocks } from "./bio-cache"
 import { BioError, BioService, toBioError } from "./bio-service"
 import { DATABASE_BOOTSTRAP_SQL } from "./db-schema"
 import { resetDatabase } from "./test-postgres"
-import { bioBlockSchema, isAllowedImageUrl, isSafeHref } from "./validations"
+import {
+  bioBlockPatchSchema,
+  bioBlockSchema,
+  isAllowedImageUrl,
+  isSafeHref,
+} from "./validations"
 
 it("bootstraps twice and enforces root, target, schedule and position constraints", async () => {
   const pool = await resetDatabase()
@@ -153,4 +158,39 @@ it("uses a half-open window after JSON serialization", () => {
       now
     )
   ).toEqual([base, start])
+})
+
+it("validates new icon keys and preserves legacy keys when editing other fields", async () => {
+  const pool = await resetDatabase()
+  const service = new BioService({ pool })
+  await service.upsertRootBioPage({ display_name: "Live", is_published: true })
+  const block = await service.createBlock({
+    block_type: "text",
+    icon_key: "mail",
+  })
+  await pool.query("UPDATE bio_blocks SET icon_key = 'unknown' WHERE id = $1", [
+    block.id,
+  ])
+
+  expect(
+    bioBlockSchema.safeParse({ block_type: "text", icon_key: "unknown" })
+      .success
+  ).toBe(false)
+  expect(bioBlockPatchSchema.safeParse({ icon_key: "unknown" }).success).toBe(
+    false
+  )
+  expect((await service.getRootBioPage(true))?.blocks[0].icon_key).toBe(
+    "unknown"
+  )
+  expect(
+    await service.updateBlock(block.id, { title: "Edited" })
+  ).toMatchObject({
+    title: "Edited",
+    icon_key: "unknown",
+  })
+  expect(await service.updateBlock(block.id, { icon_key: null })).toMatchObject(
+    {
+      icon_key: null,
+    }
+  )
 })

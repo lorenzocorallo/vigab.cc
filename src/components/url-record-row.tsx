@@ -9,13 +9,9 @@ import {
   Star,
   Trash2,
 } from "lucide-react"
+import { copyToClipboard } from "@/lib/clipboard"
 import type { UrlRecord } from "@/lib/schemas"
-import {
-  copyToClipboard,
-  getTagColor,
-  makeShortUrl,
-  relativeTime,
-} from "@/lib/utils"
+import { getTagColor, makeShortUrl, relativeTime } from "@/lib/utils"
 import { Badge } from "./ui/badge"
 import { Button } from "./ui/button"
 import { TableCell, TableRow } from "./ui/table"
