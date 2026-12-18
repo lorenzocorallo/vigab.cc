@@ -136,7 +136,9 @@ In production, `/admin`, all Server Actions in `src/lib/actions.ts`, and all
   codes are eight-character `nanoid`s. Aliases use the same validation and are
   checked against both primary codes and other aliases. Database unique
   constraints remain the final guard; generated-code collisions are not
-  retried by the service.
+  retried by the service. The codes `admin`, `api`, `auth`, `session` and
+  `_next` are reserved for new codes, aliases and renames because static
+  routes shadow them.
 - Updating/deleting a URL targets a **primary** `short_code`; resolving an alias
   first and then calling these methods will not update/delete by alias. Alias
   tag endpoints resolve aliases to the owning URL first.
@@ -154,8 +156,11 @@ Use `.env.local` locally; it is ignored. `.env.example` documents only a subset
 of database/port variables and must not be treated as a complete runnable
 configuration. `src/env.ts` verifies the actual names and defaults:
 
-- Required (unless `NODE_ENV=development` + `ALLOW_ANONYMOUS_LOCAL_ADMIN=true`):
-  `OIDC_URL`, `OIDC_CLIENT_ID`, `SESSION_SECRET` (min 32 chars).
+- Required for dashboard/API access (unless `NODE_ENV=development` +
+  `ALLOW_ANONYMOUS_LOCAL_ADMIN=true`): `OIDC_URL`, `OIDC_CLIENT_ID`,
+  `SESSION_SECRET` (min 32 chars). The `env.ts` schema keeps them optional so
+  `next build` and public redirects work without them; `/admin`, `/api`, and
+  Server Actions fail closed at runtime when any is missing.
 - Optional OIDC / session: `OIDC_CLIENT_SECRET`, `OIDC_SCOPE` (default
   `openid profile email`), `OIDC_REDIRECT_URI`, `SESSION_TTL_DAYS` (default
   `14`), `ROLES_CLAIM` (default `groups`), `ROLE_ADMIN`, `ROLE_URLS`,

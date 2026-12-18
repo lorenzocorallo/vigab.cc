@@ -86,7 +86,7 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 - `getUrlByShortCode()` accepts both primary codes and alias codes.
 - `next.config.ts` has a `beforeFiles` rewrite mapping `/` to `https://vigab-links.vercel.app`.
 - Short URLs are always `https://${env.NEXT_PUBLIC_DOMAIN}/${short_code}`. `NEXT_PUBLIC_DOMAIN` is read from `process.env.DOMAIN` in `src/env.ts`; setting only `NEXT_PUBLIC_DOMAIN` is ineffective.
-- Custom codes: 2–25 chars `[a-zA-Z0-9_-]`. Generated codes: 8-char nanoid. Alias codes use the same validation and are checked against both primary codes and other aliases. Collisions on generated codes are not retried.
+- Custom codes: 2–25 chars `[a-zA-Z0-9_-]`; `admin`, `api`, `auth`, `session`, `_next` are reserved for new codes/aliases/renames (`RESERVED_SHORT_CODES` in `validations.ts`). Generated codes: 8-char nanoid. Alias codes use the same validation and are checked against both primary codes and other aliases. Collisions on generated codes are not retried.
 - `PUT`/`DELETE` on `/urls/:shortCode` targets the **primary** code; they do not work via alias.
 - Click recording is fire-and-forget (`recordClickSafely` never throws; errors only log).
 
@@ -98,7 +98,7 @@ Tests for pure helpers (hash, bucket truncation) are in `src/lib/analytics-servi
 
 ## Environment
 
-- Required (unless local anonymous dev bypass is active): `OIDC_URL`, `OIDC_CLIENT_ID`, `SESSION_SECRET` (min 32 chars).
+- Required for dashboard/API access (unless local anonymous dev bypass is active): `OIDC_URL`, `OIDC_CLIENT_ID`, `SESSION_SECRET` (min 32 chars). They are optional in the `env.ts` schema so builds and public redirects work without them; `/admin`, `/api`, and Server Actions fail closed at runtime when any is missing.
 - Optional OIDC/roles: `OIDC_CLIENT_SECRET`, `OIDC_SCOPE` (default `openid profile email`), `OIDC_REDIRECT_URI`, `SESSION_TTL_DAYS` (default `14`), `ROLES_CLAIM` (default `groups`), `ROLE_ADMIN`, `ROLE_URLS`, `ROLE_BIO`, `ROLE_VIEWER`.
 - Domain/port: `DOMAIN` (default `vigab.cc`), `PORT` (default `6111`).
 - Database: `DB_URL` or `DATABASE_URL`; or component vars (default `DB_PORT=5432`).

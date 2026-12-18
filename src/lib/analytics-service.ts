@@ -114,29 +114,31 @@ export interface RecordClickInput {
 
 export class AnalyticsService {
   private pool: Pool
-  private secret: string
+  private readonly explicitSecret?: string
 
   constructor(opts?: { pool?: Pool; secret?: string }) {
     this.pool = opts?.pool ?? getPool()
-    // Fall back to SESSION_SECRET (always server-side, never hardcoded in prod)
-    // so analytics works out of the box; a dedicated ANALYTICS_HASH_SECRET is
-    // better. An ephemeral dev fallback is only used when env validation is
-    // skipped (builds/tests) or in anonymous local development mode.
-    const resolvedSecret =
-      opts?.secret ?? env.ANALYTICS_HASH_SECRET ?? env.SESSION_SECRET
-    if (!resolvedSecret) {
-      if (
-        process.env.NODE_ENV === "production" &&
-        !process.env.SKIP_ENV_VALIDATION
-      ) {
-        throw new Error(
-          "ANALYTICS_HASH_SECRET or SESSION_SECRET must be configured in production"
-        )
-      }
-      this.secret = "dev-only-unconfigured-analytics-secret"
-    } else {
-      this.secret = resolvedSecret
+    this.explicitSecret = opts?.secret
+  }
+
+  /**
+   * Resolves the HMAC key lazily so that importing this module (e.g. while
+   * `next build` collects page data, or on the public redirect route) never
+   * throws when secrets are missing. Falls back to SESSION_SECRET; a dedicated
+   * ANALYTICS_HASH_SECRET is better. Outside production an ephemeral dev
+   * fallback is used; in production a missing secret makes `recordClick`
+   * throw, which `recordClickSafely` swallows so redirects keep working.
+   */
+  private getSecret(): string {
+    const resolved =
+      this.explicitSecret ?? env.ANALYTICS_HASH_SECRET ?? env.SESSION_SECRET
+    if (resolved) return resolved
+    if (process.env.NODE_ENV === "production") {
+      throw new Error(
+        "ANALYTICS_HASH_SECRET or SESSION_SECRET must be configured in production"
+      )
     }
+    return "dev-only-unconfigured-analytics-secret"
   }
 
   /**
@@ -166,6 +168,7 @@ export class AnalyticsService {
     // All writes for a click run in ONE transaction so the dedup row and the
     // aggregate increments succeed or fail together — no partial writes, and no
     // "already deduped but not counted" undercount on a mid-write failure.
+    const secret = this.getSecret()
     const client = await this.pool.connect()
     try {
       await client.query("BEGIN")
@@ -173,7 +176,7 @@ export class AnalyticsService {
       for (const s of scopes) {
         // Derive the (non-reversible) per-scope daily hash. After this the raw
         // ip/userAgent are not referenced by anything we persist.
-        const hash = computeDailyVisitorHash(this.secret, {
+        const hash = computeDailyVisitorHash(secret, {
           scopeToken: s.token,
           dateStr,
           ip: input.ip,

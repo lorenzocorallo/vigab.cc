@@ -8,6 +8,7 @@ import { urlService } from "./url-service"
 import {
   aliasSchema,
   createUrlSchema,
+  newShortCodeValidator,
   shortCodeValidator,
   tagSchema,
 } from "./validations"
@@ -157,7 +158,7 @@ export async function removeAlias(urlId: number, aliasCode: string) {
 export async function addAliasDirect(urlId: number, aliasCode: string) {
   await assertCanWriteUrls()
   const id = z.number().int().positive().parse(urlId)
-  shortCodeValidator.parse(aliasCode)
+  newShortCodeValidator.parse(aliasCode)
   await urlService.addAlias(id, aliasCode)
 }
 
@@ -170,7 +171,7 @@ export async function getAliasStatsDirect(urlId: number) {
 export async function renameShortCodeAction(oldCode: string, newCode: string) {
   await assertCanWriteUrls()
   shortCodeValidator.parse(oldCode)
-  shortCodeValidator.parse(newCode)
+  newShortCodeValidator.parse(newCode)
   return urlService.renameShortCode(oldCode, newCode)
 }
 

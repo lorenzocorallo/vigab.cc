@@ -10,10 +10,6 @@ const domainSchema = z
     "This is the domain to use as shortener. API available at /api and Admin dashboard at /admin"
   )
 
-const isAnonymousLocalAdminDev =
-  process.env.NODE_ENV === "development" &&
-  process.env.ALLOW_ANONYMOUS_LOCAL_ADMIN === "true"
-
 // coerce is needed for non-string values, because k8s supports only string env
 export const env = createEnv({
   client: {
@@ -37,17 +33,16 @@ export const env = createEnv({
 
     // Encrypted iron-session cookie secret (at least 32 characters) and OIDC
     // issuer/client settings (e.g. Pocket ID at https://auth.vigab.cc).
-    // Required in production; optional only when local anonymous dev mode is on.
-    SESSION_SECRET: isAnonymousLocalAdminDev
-      ? z.string().min(32).optional()
-      : z.string().min(32),
+    // Validated when present but deliberately optional at the schema level:
+    // `next build` evaluates route modules while collecting page data, so a
+    // hard requirement here would break builds (e.g. Vercel previews) and
+    // take down public short-link redirects. Missing values are handled at
+    // runtime instead: `/admin`, `/api`, and Server Actions fail closed
+    // (see `isOIDCConfigured()` in `src/lib/auth.ts`).
+    SESSION_SECRET: z.string().min(32).optional(),
     SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(14),
-    OIDC_URL: isAnonymousLocalAdminDev
-      ? z.string().url().optional()
-      : z.string().url(),
-    OIDC_CLIENT_ID: isAnonymousLocalAdminDev
-      ? z.string().min(1).optional()
-      : z.string().min(1),
+    OIDC_URL: z.string().url().optional(),
+    OIDC_CLIENT_ID: z.string().min(1).optional(),
     // Optional: omit for public PKCE clients; set for confidential clients.
     OIDC_CLIENT_SECRET: z.string().min(1).optional(),
     OIDC_SCOPE: z.string().default("openid profile email"),

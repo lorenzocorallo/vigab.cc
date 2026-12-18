@@ -9,23 +9,42 @@ export const shortCodeValidator = z
     "Short code can only contain letters, numbers, hyphens and underscores"
   )
 
+/**
+ * Codes that collide with static app routes. Static Next routes take
+ * precedence over `[shortCode]`, so a link created with one of these codes
+ * would never redirect. Matching is exact (routes are case-sensitive).
+ */
+export const RESERVED_SHORT_CODES: ReadonlySet<string> = new Set([
+  "_next",
+  "admin",
+  "api",
+  "auth",
+  "session",
+])
+
+/** Validator for codes being newly assigned (create, alias, rename). */
+export const newShortCodeValidator = shortCodeValidator.refine(
+  (code) => !RESERVED_SHORT_CODES.has(code),
+  "This short code is reserved"
+)
+
 const tagValidator = z.string().min(1).max(50).trim()
 
 export const createUrlSchema = z.object({
   url: z.string().url("Invalid URL format"),
-  shortCode: shortCodeValidator.optional(),
-  aliases: z.array(shortCodeValidator).optional(),
+  shortCode: newShortCodeValidator.optional(),
+  aliases: z.array(newShortCodeValidator).optional(),
   tags: z.array(tagValidator).optional(),
 })
 
 export type CreateUrlInput = z.infer<typeof createUrlSchema>
 
 export const editUrlSchema = createUrlSchema.extend({
-  shortCode: shortCodeValidator,
+  shortCode: newShortCodeValidator,
 })
 
 export const aliasSchema = z.object({
-  aliasCode: shortCodeValidator,
+  aliasCode: newShortCodeValidator,
 })
 
 export const tagSchema = z.object({

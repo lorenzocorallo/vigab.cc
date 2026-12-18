@@ -9,7 +9,7 @@ import {
   URLRecords,
   type UrlRecord,
 } from "./schemas"
-import { shortCodeValidator } from "./validations"
+import { newShortCodeValidator } from "./validations"
 
 export class UrlService {
   private pool = getPool()
@@ -496,7 +496,7 @@ export class UrlService {
     oldCode: string,
     newCode: string
   ): Promise<UrlRecord | null> {
-    shortCodeValidator.parse(newCode)
+    newShortCodeValidator.parse(newCode)
     if (newCode === oldCode) return this.getUrlByShortCode(oldCode)
     const inUrls = await this.pool.query(
       "SELECT 1 FROM urls WHERE short_code = $1",
