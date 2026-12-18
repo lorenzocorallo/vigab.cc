@@ -1,5 +1,5 @@
 import { nanoid } from "nanoid"
-import type { Pool } from "pg"
+import type { Pool, PoolClient } from "pg"
 import { getPool } from "./db"
 import {
   AliasStatsResult,
@@ -10,7 +10,7 @@ import {
   URLRecords,
   type UrlRecord,
 } from "./schemas"
-import { shortCodeValidator } from "./validations"
+import { destinationSchema, shortCodeValidator } from "./validations"
 
 export interface ClickTarget {
   urlId: number
@@ -31,41 +31,53 @@ export class UrlService {
     aliases?: string[],
     tags?: string[]
   ): Promise<UrlRecord> {
-    let shortCode: string
-    let isCustom = true
-
-    if (customShortCode) {
-      if (await this.codeExists(customShortCode)) {
-        throw new Error(
-          "Short code already exists. Please choose a different one."
+    destinationSchema.parse(originalUrl)
+    const shortCode = customShortCode
+      ? shortCodeValidator.parse(customShortCode)
+      : nanoid(8)
+    if (await this.codeExists(shortCode)) {
+      throw new Error(
+        "Short code already exists. Please choose a different one."
+      )
+    }
+    const sql = `INSERT INTO urls (original_url, short_code, is_custom)
+       VALUES ($1, $2, $3) RETURNING *`
+    const params = [originalUrl, shortCode, Boolean(customShortCode)]
+    if (!aliases?.length && !tags?.length) {
+      const result = await this.pool.query(sql, params)
+      return this.parseRow({ ...result.rows[0], tags: [], aliases: [] })
+    }
+    const client = await this.pool.connect()
+    try {
+      await client.query("BEGIN")
+      const {
+        rows: [row],
+      } = await client.query(sql, params)
+      for (const alias of aliases ?? []) {
+        await this.insertAlias(client, row.id, alias)
+      }
+      if (tags?.length) {
+        await client.query(
+          "INSERT INTO url_tags (url_id, tag_name) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING",
+          [row.id, tags.map((tag) => tag.trim())]
         )
       }
-      shortCode = customShortCode
-    } else {
-      shortCode = nanoid(8)
-      isCustom = false
+      const result = await client.query(
+        `SELECT u.*,
+          ARRAY(SELECT tag_name FROM url_tags WHERE url_id=u.id ORDER BY tag_name) AS tags,
+          ARRAY(SELECT alias_code FROM url_aliases WHERE url_id=u.id ORDER BY created_at,id) AS aliases
+         FROM urls u WHERE id=$1`,
+        [row.id]
+      )
+      const created = this.parseRow(result.rows[0])
+      await client.query("COMMIT")
+      return created
+    } catch (error) {
+      await client.query("ROLLBACK")
+      throw error
+    } finally {
+      client.release()
     }
-
-    const result = await this.pool.query(
-      `INSERT INTO urls (original_url, short_code, is_custom)
-       VALUES ($1, $2, $3)
-       RETURNING *`,
-      [originalUrl, shortCode, isCustom]
-    )
-    const urlRecord = result.rows[0]
-
-    for (const alias of aliases ?? []) {
-      await this.addAlias(urlRecord.id, alias)
-    }
-    for (const tag of tags ?? []) {
-      await this.addTag(urlRecord.id, tag)
-    }
-
-    if (!aliases?.length && !tags?.length) {
-      return this.parseRow({ ...urlRecord, tags: [], aliases: [] })
-    }
-
-    return this.attachMetadata(urlRecord)
   }
 
   /** Lightweight existence check across both primary codes and aliases. */
@@ -168,7 +180,7 @@ export class UrlService {
 
     // Build dynamic WHERE clauses so Postgres can use indexes (idx_created_at,
     // idx_is_starred, idx_url_tags_tag_name) instead of generic `($1 OR ...)`
-    // predicates, while staying 100% compatible with pg-mem.
+    // predicates.
     const conditions: string[] = []
     const filterParams: unknown[] = []
 
@@ -197,9 +209,7 @@ export class UrlService {
     const pageParams = [...filterParams, limit, offset]
 
     // Fetch the page (with tags/aliases aggregated only for page IDs) and the
-    // total count in parallel: 1 network round-trip, preserves index-driven
-    // LIMIT scans on Postgres, and stays compatible with pg-mem (which does
-    // not support `COUNT(*) OVER()`).
+    // total count in parallel to preserve index-driven LIMIT scans.
     const [data, counts] = await Promise.all([
       this.pool.query(
         `WITH page AS (
@@ -245,6 +255,7 @@ export class UrlService {
     shortCode: string,
     originalUrl: string
   ): Promise<UrlRecord | null> {
+    destinationSchema.parse(originalUrl)
     const result = await this.pool.query(
       `UPDATE urls
        SET original_url = $1, updated_at = CURRENT_TIMESTAMP
@@ -332,20 +343,15 @@ export class UrlService {
       return
     }
 
-    await Promise.all([
-      this.pool.query(
-        `UPDATE urls
-         SET click_count = click_count + 1, last_clicked_at = CURRENT_TIMESTAMP
-         WHERE id = $1`,
-        [urlId]
-      ),
-      this.pool.query(
-        `UPDATE url_aliases
-         SET click_count = click_count + 1, last_clicked_at = CURRENT_TIMESTAMP
-         WHERE id = $1 AND url_id = $2`,
-        [aliasId, urlId]
-      ),
-    ])
+    await this.pool.query(
+      `WITH updated AS (
+         UPDATE urls SET click_count = click_count + 1, last_clicked_at = CURRENT_TIMESTAMP
+         WHERE id = $1 RETURNING id
+       )
+       UPDATE url_aliases SET click_count = click_count + 1, last_clicked_at = CURRENT_TIMESTAMP
+       WHERE id = $2 AND url_id IN (SELECT id FROM updated)`,
+      [urlId, aliasId]
+    )
   }
 
   async incrementClickCount(shortCode: string): Promise<void> {
@@ -396,117 +402,9 @@ export class UrlService {
    */
   async addAlias(urlId: number, aliasCode: string): Promise<string[]> {
     const client = await this.pool.connect()
-    const affectedCodes: string[] = [aliasCode]
     try {
       await client.query("BEGIN")
-
-      // Lock both rows inside the transaction to prevent races
-      const [currentRes, oldUrlRes] = await Promise.all([
-        client.query(
-          "SELECT original_url, last_clicked_at FROM urls WHERE id = $1 FOR UPDATE",
-          [urlId]
-        ),
-        client.query(
-          "SELECT id, original_url, click_count, last_clicked_at FROM urls WHERE short_code = $1 FOR UPDATE",
-          [aliasCode]
-        ),
-      ])
-
-      if (oldUrlRes.rows.length > 0) {
-        // aliasCode exists as a primary short_code — verify destinations match
-        if (
-          currentRes.rows[0]?.original_url !== oldUrlRes.rows[0].original_url
-        ) {
-          throw new Error(
-            `"${aliasCode}" is already used as a short code pointing to a different URL.`
-          )
-        }
-
-        const oldUrlId: number = oldUrlRes.rows[0].id
-        const oldClickCount: number = oldUrlRes.rows[0].click_count
-        const oldLastClickedAt: Date | null = oldUrlRes.rows[0].last_clicked_at
-
-        // Guard against duplicate alias entry
-        const inAliases = await client.query(
-          "SELECT 1 FROM url_aliases WHERE alias_code = $1",
-          [aliasCode]
-        )
-        if (inAliases.rows.length > 0)
-          throw new Error(`Alias "${aliasCode}" already exists.`)
-
-        // Compute direct clicks for the old primary code:
-        // total clicks minus clicks already attributed to its aliases
-        const aliasSumRes = await client.query(
-          "SELECT COALESCE(SUM(click_count), 0) AS total FROM url_aliases WHERE url_id = $1",
-          [oldUrlId]
-        )
-        const directClicks = Math.max(
-          0,
-          oldClickCount - Number(aliasSumRes.rows[0].total)
-        )
-
-        // Re-parent old URL's aliases to current URL and collect their codes
-        // so cached redirect targets (whose urlId changed) are invalidated.
-        const reparentedRes = await client.query(
-          "UPDATE url_aliases SET url_id = $1 WHERE url_id = $2 RETURNING alias_code",
-          [urlId, oldUrlId]
-        )
-        for (const row of reparentedRes.rows as { alias_code: string }[]) {
-          affectedCodes.push(row.alias_code)
-        }
-
-        // Transfer tags (ignore duplicates)
-        await client.query(
-          `INSERT INTO url_tags (url_id, tag_name)
-           SELECT $1::integer, tag_name FROM url_tags WHERE url_id = $2
-           ON CONFLICT DO NOTHING`,
-          [urlId, oldUrlId]
-        )
-
-        // Merge click count and keep the more recent last_clicked_at
-        const currentLastClickedAt: Date | null =
-          currentRes.rows[0]?.last_clicked_at ?? null
-        const mergedLastClickedAt =
-          currentLastClickedAt && oldLastClickedAt
-            ? new Date(
-                Math.max(
-                  new Date(currentLastClickedAt).getTime(),
-                  new Date(oldLastClickedAt).getTime()
-                )
-              )
-            : (currentLastClickedAt ?? oldLastClickedAt)
-
-        await client.query(
-          `UPDATE urls
-           SET click_count = click_count + $1,
-               last_clicked_at = $2
-           WHERE id = $3`,
-          [oldClickCount, mergedLastClickedAt, urlId]
-        )
-
-        // Delete the old URL row (url_tags cascade; aliases already re-parented)
-        await client.query("DELETE FROM urls WHERE id = $1", [oldUrlId])
-
-        // Insert the alias seeded with the direct click history of the old primary code
-        await client.query(
-          "INSERT INTO url_aliases (url_id, alias_code, click_count, last_clicked_at) VALUES ($1, $2, $3, $4)",
-          [urlId, aliasCode, directClicks, oldLastClickedAt]
-        )
-      } else {
-        // Normal alias creation — aliasCode not in use as a primary short_code
-        const inAliases = await client.query(
-          "SELECT 1 FROM url_aliases WHERE alias_code = $1",
-          [aliasCode]
-        )
-        if (inAliases.rows.length > 0)
-          throw new Error(`Alias "${aliasCode}" already exists.`)
-
-        await client.query(
-          "INSERT INTO url_aliases (url_id, alias_code) VALUES ($1, $2)",
-          [urlId, aliasCode]
-        )
-      }
-
+      const affectedCodes = await this.insertAlias(client, urlId, aliasCode)
       await client.query("COMMIT")
       return affectedCodes
     } catch (e) {
@@ -515,6 +413,123 @@ export class UrlService {
     } finally {
       client.release()
     }
+  }
+
+  private async insertAlias(
+    client: PoolClient,
+    urlId: number,
+    aliasCode: string
+  ) {
+    shortCodeValidator.parse(aliasCode)
+    const affectedCodes = [aliasCode]
+    // Lock both rows inside the transaction to prevent races
+    const [currentRes, oldUrlRes] = await Promise.all([
+      client.query(
+        "SELECT original_url, last_clicked_at FROM urls WHERE id = $1 FOR UPDATE",
+        [urlId]
+      ),
+      client.query(
+        "SELECT id, original_url, click_count, last_clicked_at FROM urls WHERE short_code = $1 FOR UPDATE",
+        [aliasCode]
+      ),
+    ])
+
+    if (oldUrlRes.rows[0]?.id === urlId)
+      throw new Error("Alias cannot match the primary code.")
+    if (oldUrlRes.rows.length > 0) {
+      // aliasCode exists as a primary short_code — verify destinations match
+      if (currentRes.rows[0]?.original_url !== oldUrlRes.rows[0].original_url) {
+        throw new Error(
+          `"${aliasCode}" is already used as a short code pointing to a different URL.`
+        )
+      }
+
+      const oldUrlId: number = oldUrlRes.rows[0].id
+      const oldClickCount: number = oldUrlRes.rows[0].click_count
+      const oldLastClickedAt: Date | null = oldUrlRes.rows[0].last_clicked_at
+
+      // Guard against duplicate alias entry
+      const inAliases = await client.query(
+        "SELECT 1 FROM url_aliases WHERE alias_code = $1",
+        [aliasCode]
+      )
+      if (inAliases.rows.length > 0)
+        throw new Error(`Alias "${aliasCode}" already exists.`)
+
+      // Compute direct clicks for the old primary code:
+      // total clicks minus clicks already attributed to its aliases
+      const aliasSumRes = await client.query(
+        "SELECT COALESCE(SUM(click_count), 0) AS total FROM url_aliases WHERE url_id = $1",
+        [oldUrlId]
+      )
+      const directClicks = Math.max(
+        0,
+        oldClickCount - Number(aliasSumRes.rows[0].total)
+      )
+
+      // Re-parent old URL's aliases to current URL and collect their codes
+      // so cached redirect targets (whose urlId changed) are invalidated.
+      const reparentedRes = await client.query(
+        "UPDATE url_aliases SET url_id = $1 WHERE url_id = $2 RETURNING alias_code",
+        [urlId, oldUrlId]
+      )
+      for (const row of reparentedRes.rows as { alias_code: string }[]) {
+        affectedCodes.push(row.alias_code)
+      }
+
+      // Transfer tags (ignore duplicates)
+      await client.query(
+        `INSERT INTO url_tags (url_id, tag_name)
+           SELECT $1::integer, tag_name FROM url_tags WHERE url_id = $2
+           ON CONFLICT DO NOTHING`,
+        [urlId, oldUrlId]
+      )
+
+      // Merge click count and keep the more recent last_clicked_at
+      const currentLastClickedAt: Date | null =
+        currentRes.rows[0]?.last_clicked_at ?? null
+      const mergedLastClickedAt =
+        currentLastClickedAt && oldLastClickedAt
+          ? new Date(
+              Math.max(
+                new Date(currentLastClickedAt).getTime(),
+                new Date(oldLastClickedAt).getTime()
+              )
+            )
+          : (currentLastClickedAt ?? oldLastClickedAt)
+
+      await client.query(
+        `UPDATE urls
+           SET click_count = click_count + $1,
+               last_clicked_at = $2
+           WHERE id = $3`,
+        [oldClickCount, mergedLastClickedAt, urlId]
+      )
+
+      // Delete the old URL row (url_tags cascade; aliases already re-parented)
+      await client.query("DELETE FROM urls WHERE id = $1", [oldUrlId])
+
+      // Insert the alias seeded with the direct click history of the old primary code
+      await client.query(
+        "INSERT INTO url_aliases (url_id, alias_code, click_count, last_clicked_at) VALUES ($1, $2, $3, $4)",
+        [urlId, aliasCode, directClicks, oldLastClickedAt]
+      )
+    } else {
+      // Normal alias creation — aliasCode not in use as a primary short_code
+      const inAliases = await client.query(
+        "SELECT 1 FROM url_aliases WHERE alias_code = $1",
+        [aliasCode]
+      )
+      if (inAliases.rows.length > 0)
+        throw new Error(`Alias "${aliasCode}" already exists.`)
+
+      await client.query(
+        "INSERT INTO url_aliases (url_id, alias_code) VALUES ($1, $2)",
+        [urlId, aliasCode]
+      )
+    }
+
+    return affectedCodes
   }
 
   /**

@@ -1,23 +1,38 @@
-import type { Pool } from "pg"
-import { newDb } from "pg-mem"
 import { beforeEach, describe, expect, it } from "vitest"
-import { DATABASE_BOOTSTRAP_SQL } from "./db-schema"
+import { resetDatabase } from "./test-postgres"
 import { UrlService } from "./url-service"
 
 async function setup() {
-  const mem = newDb()
-  const pg = mem.adapters.createPg()
-  const pool = new pg.Pool() as unknown as Pool
-  await pool.query(DATABASE_BOOTSTRAP_SQL)
+  const pool = await resetDatabase()
   const service = new UrlService({ pool })
-  return { mem, pool, service }
+  return { pool, service }
 }
 
-describe("UrlService (pg-mem)", () => {
+describe("UrlService (PostgreSQL)", () => {
   let ctx: Awaited<ReturnType<typeof setup>>
 
   beforeEach(async () => {
     ctx = await setup()
+  })
+
+  it("rolls back a whole creation on a late collision", async () => {
+    await ctx.service.createShortUrl("https://example.org", "taken")
+    await expect(
+      ctx.service.createShortUrl("https://another.org", "fresh", [
+        "early",
+        "taken",
+      ])
+    ).rejects.toThrow(/different URL/)
+    expect(await ctx.service.resolveClickTarget("early")).toBeNull()
+    expect(await ctx.service.resolveClickTarget("fresh")).toBeNull()
+  })
+
+  it("rejects a self-alias without deleting the original", async () => {
+    const row = await ctx.service.createShortUrl("https://example.org", "same")
+    await expect(ctx.service.addAlias(row.id, "same")).rejects.toThrow(
+      /primary code/
+    )
+    expect((await ctx.service.resolveClickTarget("same"))?.urlId).toBe(row.id)
   })
 
   it("creates URLs, rejects duplicates across codes and aliases, and resolves targets", async () => {

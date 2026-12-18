@@ -6,7 +6,7 @@ import { ANALYTICS_SCHEMA_SQL } from "./analytics-schema"
  * Combining all schema creation, compatibility column additions, indexes, the
  * legacy `urls.tag -> url_tags` backfill, and analytics tables into a single
  * multi-statement SQL script lets PostgreSQL execute cold-start initialization
- * in one round-trip instead of 6 sequential queries, and lets `pg-mem` tests
+ * in one round-trip instead of 6 sequential queries, and lets `PGlite` tests
  * spin up the exact same schema.
  */
 export const DATABASE_BOOTSTRAP_SQL = `
@@ -28,7 +28,6 @@ export const DATABASE_BOOTSTRAP_SQL = `
   ALTER TABLE urls ADD COLUMN IF NOT EXISTS tag VARCHAR(50) DEFAULT NULL;
   ALTER TABLE urls ADD COLUMN IF NOT EXISTS last_clicked_at TIMESTAMP WITH TIME ZONE DEFAULT NULL;
 
-  CREATE INDEX IF NOT EXISTS idx_short_code ON urls(short_code);
   CREATE INDEX IF NOT EXISTS idx_created_at ON urls(created_at);
   CREATE INDEX IF NOT EXISTS idx_updated_at ON urls(updated_at);
   CREATE INDEX IF NOT EXISTS idx_click_count ON urls(click_count);
@@ -46,8 +45,6 @@ export const DATABASE_BOOTSTRAP_SQL = `
   ALTER TABLE url_aliases ADD COLUMN IF NOT EXISTS click_count INTEGER DEFAULT 0 NOT NULL;
   ALTER TABLE url_aliases ADD COLUMN IF NOT EXISTS last_clicked_at TIMESTAMP WITH TIME ZONE DEFAULT NULL;
 
-  CREATE INDEX IF NOT EXISTS idx_alias_code ON url_aliases(alias_code);
-  CREATE INDEX IF NOT EXISTS idx_alias_url_id ON url_aliases(url_id);
   CREATE INDEX IF NOT EXISTS idx_alias_url_id_created_at ON url_aliases(url_id, created_at);
 
   CREATE TABLE IF NOT EXISTS url_tags (

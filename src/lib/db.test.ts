@@ -1,8 +1,7 @@
 import type { Pool } from "pg"
-import { newDb } from "pg-mem"
 import { beforeEach, describe, expect, it } from "vitest"
 import { buildPoolConfig, ensureDatabaseInitialized } from "./db"
-import { DATABASE_BOOTSTRAP_SQL } from "./db-schema"
+import { resetDatabase } from "./test-postgres"
 
 const globalForDb = globalThis as typeof globalThis & {
   __vigabDbInitPromise?: Promise<void>
@@ -48,12 +47,7 @@ describe("DATABASE_BOOTSTRAP_SQL & ensureDatabaseInitialized", () => {
   })
 
   it("initializes cleanly, is idempotent, and migrates legacy urls.tag rows", async () => {
-    const mem = newDb({ noAstCoverageCheck: true })
-    const pg = mem.adapters.createPg()
-    const pool = new pg.Pool() as unknown as Pool
-
-    await pool.query(DATABASE_BOOTSTRAP_SQL)
-
+    const pool = await resetDatabase()
     await pool.query(
       "INSERT INTO urls (original_url, short_code, tag) VALUES ($1, $2, $3)",
       ["https://example.com", "legacy", "work"]

@@ -1,5 +1,3 @@
-import { headers } from "next/headers"
-import { notFound, RedirectType, redirect } from "next/navigation"
 import { after } from "next/server"
 import { analyticsService, PRIMARY_SCOPE } from "@/lib/analytics-service"
 import { getCountryFromHeaders } from "@/lib/geo"
@@ -20,24 +18,32 @@ function extractIp(h: Headers): string {
   return h.get("x-real-ip")?.trim() ?? ""
 }
 
-export default async function RedirectPage({ params }: Props) {
+const noStore = { "Cache-Control": "private, no-store" }
+
+export async function GET(request: Request, { params }: Props) {
   const { shortCode } = await params
 
   // Reject impossible codes (e.g. scanner probes like /wp-login.php or /robots.txt)
   // before hitting the cache or waking up Postgres.
   if (!isLookupableShortCode(shortCode)) {
-    notFound()
+    return new Response(null, { status: 404, headers: noStore })
   }
 
   const target = await resolveClickTargetCached(shortCode)
   if (!target || !isSafeHttpUrl(target.originalUrl)) {
-    notFound()
+    return new Response(null, { status: 404, headers: noStore })
   }
+
+  const response = new Response(null, {
+    status: 307,
+    headers: { ...noStore, Location: new URL(target.originalUrl).href },
+  })
+  if (request.method === "HEAD") return response
 
   // Read request metadata transiently. The IP and User-Agent live only inside
   // this request scope: they are handed to the analytics recorder to derive a
-  // country + a daily hash, then discarded. They are never persisted or logged.
-  const h = await headers()
+  // daily hash, then discarded. They are never persisted or logged.
+  const h = request.headers
   const ip = extractIp(h)
   const userAgent = h.get("user-agent") ?? ""
   const country = getCountryFromHeaders(h)
@@ -62,5 +68,7 @@ export default async function RedirectPage({ params }: Props) {
     ])
   })
 
-  redirect(target.originalUrl, RedirectType.push)
+  return response
 }
+
+export const HEAD = GET

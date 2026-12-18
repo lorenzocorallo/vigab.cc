@@ -1,6 +1,8 @@
 import { revalidateTag, unstable_cache } from "next/cache"
 import { type ClickTarget, urlService } from "./url-service"
 
+const missingRedirect = new Error("Missing redirect")
+
 /** Global cache tag attached to every cached short-code resolution entry. */
 export const URL_CACHE_TAG_ALL = "url-targets"
 
@@ -19,17 +21,28 @@ export function urlCodeCacheTag(code: string): string {
  * and a per-code tag so mutations invalidate only the affected short codes and
  * aliases without flushing unrelated links.
  */
-export function resolveClickTargetCached(
+export async function resolveClickTargetCached(
   code: string
 ): Promise<ClickTarget | null> {
-  return unstable_cache(
-    async () => urlService.resolveClickTarget(code),
-    ["url-resolve", code],
-    {
-      tags: [URL_CACHE_TAG_ALL, urlCodeCacheTag(code)],
-      revalidate: URL_CACHE_REVALIDATE_SECONDS,
-    }
-  )()
+  // Avoid a persistent cache write for each random code requested by scanners.
+  // Only successful callbacks are stored. Let database errors propagate.
+  try {
+    return await unstable_cache(
+      async () => {
+        const target = await urlService.resolveClickTarget(code)
+        if (!target) throw missingRedirect
+        return target
+      },
+      ["url-target-v2", code],
+      {
+        tags: [URL_CACHE_TAG_ALL, urlCodeCacheTag(code)],
+        revalidate: URL_CACHE_REVALIDATE_SECONDS,
+      }
+    )()
+  } catch (error) {
+    if (error === missingRedirect) return null
+    throw error
+  }
 }
 
 /**

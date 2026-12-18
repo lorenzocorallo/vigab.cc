@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { contract } from "./contract"
 import { isLookupableShortCode, isSafeHttpUrl } from "./validations"
 
 const { revalidateTagMock, unstableCacheMock } = vi.hoisted(() => ({
@@ -34,6 +35,17 @@ import {
 import { urlService } from "./url-service"
 
 describe("redirect safety & lookup guards", () => {
+  it("rejects unreachable API inputs", () => {
+    expect(
+      contract.addAlias.body.safeParse({ aliasCode: "v1.2" }).success
+    ).toBe(false)
+    for (const route of [contract.createUrl, contract.updateUrl]) {
+      expect(route.body.safeParse({ url: "ftp://example.org" }).success).toBe(
+        false
+      )
+    }
+  })
+
   it("accepts only http/https redirect URLs", () => {
     expect(isSafeHttpUrl("https://vigab.cc/path?a=1#top")).toBe(true)
     expect(isSafeHttpUrl("http://example.com")).toBe(true)
@@ -81,7 +93,7 @@ describe("url-cache helpers", () => {
     })
     expect(unstableCacheMock).toHaveBeenCalledWith(
       expect.any(Function),
-      ["url-resolve", "mycode"],
+      ["url-target-v2", "mycode"],
       {
         tags: [URL_CACHE_TAG_ALL, urlCodeCacheTag("mycode")],
         revalidate: URL_CACHE_REVALIDATE_SECONDS,
@@ -89,6 +101,26 @@ describe("url-cache helpers", () => {
     )
     expect(spy).toHaveBeenCalledWith("mycode")
     spy.mockRestore()
+  })
+
+  it("distinguishes misses from database failures and retries both", async () => {
+    const target = {
+      urlId: 1,
+      aliasId: null,
+      originalUrl: "https://example.org",
+    }
+    const spy = vi
+      .spyOn(urlService, "resolveClickTarget")
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(target)
+    try {
+      expect(await resolveClickTargetCached("fresh")).toBeNull()
+      await expect(resolveClickTargetCached("fresh")).rejects.toThrow("offline")
+      expect(await resolveClickTargetCached("fresh")).toEqual(target)
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it("deduplicates and invalidates granular per-code tags without flushing all links", () => {

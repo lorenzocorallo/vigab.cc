@@ -35,8 +35,13 @@ export function isSafeHttpUrl(raw: string): boolean {
 
 const tagValidator = z.string().min(1).max(50).trim()
 
+export const destinationSchema = z
+  .string()
+  .url("Invalid URL format")
+  .refine(isSafeHttpUrl, "Use an HTTP or HTTPS URL")
+
 export const createUrlSchema = z.object({
-  url: z.string().url("Invalid URL format"),
+  url: destinationSchema,
   shortCode: shortCodeValidator.optional(),
   aliases: z.array(shortCodeValidator).optional(),
   tags: z.array(tagValidator).optional(),
