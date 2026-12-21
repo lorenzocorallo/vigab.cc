@@ -147,3 +147,15 @@ it("counts a bio redirect once on the URL and alias and once per analytics scope
       ?.totalClicks
   ).toBe(2)
 })
+
+it("serves an HTML 404 for missing short URLs and leaves HEAD bodyless", async () => {
+  lookup.mockResolvedValue(null)
+  const response = await redirect("unknown")
+  expect(response.status).toBe(404)
+  expect(response.headers.get("content-type")).toContain("text/html")
+  expect(await response.text()).toContain("<h1>Short URL Not Found</h1>")
+  const head = await redirect("unknown", "HEAD")
+  expect(head.status).toBe(404)
+  expect(await head.text()).toBe("")
+  expect(after).not.toHaveBeenCalled()
+})
