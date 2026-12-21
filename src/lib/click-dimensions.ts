@@ -36,12 +36,10 @@ export function referrerHost(referrer: string | null): string {
     const { protocol, hostname } = new URL(referrer)
     if (!["http:", "https:", "android-app:"].includes(protocol))
       return NO_REFERRER
-    return (
-      hostname
-        .toLowerCase()
-        .replace(/^www\./, "")
-        .slice(0, 100) || NO_REFERRER
-    )
+    const host = hostname.toLowerCase().replace(/^www\./, "")
+    // Anyone can send this header. Names like "=1+1" would become a formula in
+    // the exported file, so only real host names are kept.
+    return /^[a-z\d_][\w.-]*$/.test(host) ? host.slice(0, 100) : NO_REFERRER
   } catch {
     return NO_REFERRER
   }

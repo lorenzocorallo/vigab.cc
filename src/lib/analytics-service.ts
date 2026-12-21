@@ -388,7 +388,7 @@ export class AnalyticsService {
          (SELECT COALESCE(SUM(clicks_count), 0) FROM bio_block_clicks
            WHERE block_id = b.id AND bucket_date >= $1
              AND is_direct = (b.url_id IS NULL)) AS clicks
-       FROM bio_blocks b JOIN bio_pages p ON p.id = b.page_id AND p.is_root
+       FROM bio_blocks b
        WHERE b.block_type NOT IN ('section', 'text')`,
       [since]
     )
@@ -408,7 +408,7 @@ export class AnalyticsService {
     )
   }
 
-  /** Page views and clicks on the bio page over the last N UTC days. */
+  /** Page views and clicks on all bio pages over the last N UTC days. */
   async getBioStats(days = 30, at = new Date()) {
     const since = utcDateString(
       new Date(at.getTime() - (days - 1) * 86_400_000)

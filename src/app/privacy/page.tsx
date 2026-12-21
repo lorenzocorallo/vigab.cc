@@ -179,6 +179,17 @@ export default function PrivacyPage() {
             to publish.
           </p>
           <p>
+            Videos, music and calendars of other sites (YouTube, Spotify,
+            Cal.com) are loaded <strong>only after you press them</strong>. From
+            then on that site receives your IP address and can use cookies under
+            its own privacy policy. Latest posts and repository details are
+            fetched by our server, so those sites never see you.
+          </p>
+          <p>
+            If a page is available in two languages, the language preference
+            sent by your browser picks one. It is not stored.
+          </p>
+          <p>
             Bio page images are served through the Next.js image proxy
             (next/image), so your browser loads them from this site.
           </p>

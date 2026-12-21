@@ -22,6 +22,7 @@ function block(position: number, patch: Partial<Block>): Block {
     image_url: null,
     image_alt: null,
     color: null,
+    event_at: null,
     ...patch,
   }
 }
@@ -231,4 +232,46 @@ it("renders image and copy cards, colors and icon-only socials", () => {
   expect(html).toContain("--card-fill:#ff8800;--card-on-fill:#000000")
   expect(html).toContain('data-icon-only="true"')
   expect(html).toContain(`class="${styles.hidden}">GitHub</span>`)
+})
+
+describe("blocks with content of other sites", () => {
+  const render = (blocks: Block[], live?: BioPageViewProps["live"]) =>
+    renderToStaticMarkup(
+      <BioPageView page={{ ...page, lang: "en" }} blocks={blocks} live={live} />
+    )
+
+  it("loads nothing from the provider before the click", () => {
+    const html = render([
+      block(0, {
+        block_type: "embed",
+        title: "My talk",
+        direct_url: "https://youtu.be/dQw4w9WgXcQ",
+      }),
+    ])
+    expect(html).toContain("My talk")
+    expect(html).toContain("<button")
+    expect(html).not.toContain("youtube-nocookie")
+    expect(html).not.toContain("<iframe")
+  })
+
+  it("shows the newest entry, and hides a feed that did not answer", () => {
+    const feed = block(0, {
+      block_type: "feed",
+      title: "Blog",
+      direct_url: "https://a.it/feed",
+    })
+    const item = { title: "Post", url: "https://a.it/1", published: null }
+    expect(render([feed], { 1: { item } })).toContain('href="https://a.it/1"')
+    expect(render([feed], {})).not.toContain("Blog")
+    // The editor has no data and shows the label.
+    expect(render([feed])).toContain("Blog")
+  })
+
+  it("adds stars and language to a repository", () => {
+    const repository = { stars: 12_300, language: "Rust" }
+    const html = render([block(0, { direct_url: "https://github.com/a/b" })], {
+      1: { repository },
+    })
+    expect(html).toContain("12K · Rust")
+  })
 })

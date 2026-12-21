@@ -23,6 +23,9 @@ const server = http.createServer((req, res) => {
     res.writeHead(req.method === "HEAD" ? 404 : 200).end()
   else if (req.url === "/to-ok") redirect("/ok")
   else if (req.url === "/to-metadata") redirect("http://169.254.169.254/")
+  else if (req.url === "/to-own-link") redirect("https://vigab.cc/one-time")
+  else if (req.url === "/only-get")
+    res.writeHead(req.method === "HEAD" ? 405 : 404).end()
   else if (req.url === "/loop") redirect("/loop")
   else if (req.url === "/forbidden") res.writeHead(403).end()
   else if (req.url !== "/slow") res.writeHead(404).end()
@@ -102,6 +105,9 @@ it("tells a missing page from one that refuses robots", async () => {
   expect(await check("/no-head")).toEqual({ status: 200, error: null })
   expect(await check("/forbidden")).toEqual({ status: 403, error: null })
   expect(await check("/gone")).toEqual({ status: 404, error: "Page not found" })
+  expect((await check("/only-get")).error).toBe("Page not found")
+  // Reaching our own links, even through another site, could use them up.
+  expect(await check("/to-own-link")).toEqual({ status: null, error: null })
   expect(await checkLink("http://127.0.0.1:1/", local)).toEqual({
     status: null,
     error: "Connection refused",
@@ -149,6 +155,15 @@ it("marks a link as broken after two failures and resets on a new destination", 
   await pool.query("UPDATE urls SET checked_at = now() - interval '1 day'")
   await run()
   expect(await broken()).toEqual(["gone"])
+
+  // Two runs at the same time count one failure.
+  await pool.query(
+    "UPDATE urls SET checked_at = now() - interval '1 day', check_failures = 0"
+  )
+  const failing = async () => ({ status: 404, error: "Page not found" })
+  await Promise.all([1, 2].map(() => checkLinks({ pool, check: failing })))
+  expect((await links.getUrlByShortCode("gone"))?.check_failures).toBe(1)
+  await pool.query("UPDATE urls SET check_failures = 2")
   expect(
     await links.updateUrl("gone", "https://example.org/gone")
   ).toMatchObject({

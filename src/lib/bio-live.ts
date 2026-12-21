@@ -1,0 +1,97 @@
+import { unstable_cache } from "next/cache"
+import { env } from "@/env"
+import { type FeedItem, fetchLatestItem } from "./feed"
+import { githubRepository } from "./repository"
+import { safeFetch } from "./safe-fetch"
+import type { BioBlock } from "./schemas"
+
+export type RepositoryFacts = { stars: number; language: string | null }
+/** What other sites say about a block, by block id. */
+export type BioLiveData = Record<
+  number,
+  { item?: FeedItem; repository?: RepositoryFacts }
+>
+
+const HOUR = 3600
+/** How long a page waits for data that is not cached yet. */
+const PATIENCE_MS = 2500
+const RETRY_MS = 5 * 60_000
+
+async function fetchRepository(path: string): Promise<RepositoryFacts> {
+  const response = await safeFetch(`https://api.github.com/repos/${path}`, {
+    headers: {
+      accept: "application/vnd.github+json",
+      "user-agent": "bio-page",
+      ...(env.GITHUB_TOKEN && {
+        authorization: `Bearer ${env.GITHUB_TOKEN}`,
+      }),
+    },
+    timeoutMs: 5000,
+    maxBytes: 256 * 1024,
+  })
+  const data = response.status === 200 && JSON.parse(String(response.body))
+  if (!data || typeof data.stargazers_count !== "number")
+    throw new Error(`GitHub answered with status ${response.status}`)
+  return {
+    stars: data.stargazers_count,
+    language: typeof data.language === "string" ? data.language : null,
+  }
+}
+
+// A failed refresh keeps the stale value: only results are ever cached.
+const cachedRepository = unstable_cache(fetchRepository, ["bio-repository"], {
+  revalidate: 6 * HOUR,
+})
+const cachedItem = unstable_cache(
+  (url: string) => fetchLatestItem(url),
+  ["bio-feed"],
+  { revalidate: HOUR }
+)
+
+// Without this, every view of the page would wait for a site that is down.
+const failures = new Map<string, number>()
+
+async function quietly<T>(key: string, load: () => Promise<T>) {
+  if ((failures.get(key) ?? 0) > Date.now()) return undefined
+  try {
+    const value = await load()
+    failures.delete(key)
+    return value
+  } catch {
+    if (failures.size > 500) failures.clear()
+    failures.set(key, Date.now() + RETRY_MS)
+    return undefined
+  }
+}
+
+/** Load what the blocks need. `done` settles when everything is cached. */
+export function loadBioLiveData(
+  blocks: readonly Pick<BioBlock, "id" | "block_type" | "direct_url">[]
+): { data: Promise<BioLiveData>; done: Promise<unknown> } {
+  const data: BioLiveData = {}
+  const done = Promise.all(
+    blocks.map(async ({ id, block_type, direct_url }) => {
+      if (!direct_url) return
+      if (block_type === "feed") {
+        const item = await quietly(direct_url, () => cachedItem(direct_url))
+        if (item) data[id] = { item }
+      }
+      const path = block_type === "link" && githubRepository(direct_url)
+      if (path) {
+        const repository = await quietly(path, () => cachedRepository(path))
+        if (repository) data[id] = { repository }
+      }
+    })
+  )
+  let timer: ReturnType<typeof setTimeout>
+  const patience = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, PATIENCE_MS)
+  })
+  return {
+    done,
+    data: Promise.race([done, patience]).then(() => {
+      clearTimeout(timer)
+      return { ...data }
+    }),
+  }
+}

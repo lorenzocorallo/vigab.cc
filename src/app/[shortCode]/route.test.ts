@@ -16,7 +16,9 @@ const {
   record,
   consumeLimitedClick,
   checkPassword,
+  bioPages,
 } = vi.hoisted(() => ({
+  bioPages: vi.fn(),
   consumeLimitedClick: vi.fn(),
   checkPassword: vi.fn(),
   after: vi.fn(),
@@ -26,6 +28,7 @@ const {
 }))
 vi.mock("next/server", () => ({ after }))
 vi.mock("@/lib/url-cache", () => ({ resolveClickTargetCached: lookup }))
+vi.mock("@/lib/bio-cache", () => ({ getBioPagesCached: bioPages }))
 vi.mock("@/lib/url-service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/url-service")>()),
   urlService: { countClick, consumeLimitedClick, checkPassword },
@@ -41,7 +44,10 @@ function redirect(shortCode: string, method = "GET", query = "") {
     { params: Promise.resolve({ shortCode }) }
   )
 }
-beforeEach(() => vi.resetAllMocks())
+beforeEach(() => {
+  vi.resetAllMocks()
+  bioPages.mockResolvedValue([{ slug: null }, { slug: "cv" }])
+})
 it.each([null, 12])("defers writes for alias ID %s", async (aliasId) => {
   const originalUrl = "https://example.org/path?x=1#test"
   const target = { urlId: 42, aliasId, originalUrl }
@@ -166,6 +172,22 @@ it("sends missing short URLs to the styled 404 page and leaves HEAD bodyless", a
   expect(head.status).toBe(404)
   expect(await head.text()).toBe("")
   expect(after).not.toHaveBeenCalled()
+})
+
+it("opens a bio page at its own code, after short links", async () => {
+  lookup.mockResolvedValue(null)
+  const response = await redirect("cv", "GET", "?lang=en")
+  expect(response.headers.get("location")).toBe("/p/cv?lang=en")
+  expect((await redirect("CV")).headers.get("location")).toBe("/404")
+
+  lookup.mockResolvedValue({
+    urlId: 1,
+    aliasId: null,
+    originalUrl: "https://example.org",
+  })
+  expect((await redirect("cv")).headers.get("location")).toBe(
+    "https://example.org/"
+  )
 })
 
 describe("query string and preview", () => {

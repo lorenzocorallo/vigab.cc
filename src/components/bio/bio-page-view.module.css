@@ -779,6 +779,67 @@
   font-size: clamp(2rem, 6cqi, 2.6rem);
 }
 
+/* Players, calendars and countdowns */
+
+.embed {
+  display: grid;
+  gap: 8px;
+  grid-column: 1 / -1;
+  font-size: 0.875rem;
+}
+
+.embedFrame {
+  inline-size: 100%;
+  border: 0;
+  border-radius: var(--bio-radius);
+  background: var(--bio-surface);
+}
+
+.embedFrame[data-shape="video"] {
+  aspect-ratio: 16 / 9;
+}
+
+.embedFrame[data-shape="audio"] {
+  block-size: 152px;
+}
+
+.embedFrame[data-shape="list"] {
+  block-size: 352px;
+}
+
+.embedFrame[data-shape="booking"] {
+  block-size: min(660px, 85svh);
+}
+
+.embed a {
+  justify-self: end;
+  text-decoration: underline;
+}
+
+.card:has(.countdown) {
+  flex-wrap: wrap;
+}
+
+.countdown {
+  display: flex;
+  gap: 14px;
+}
+
+.countdown span {
+  display: grid;
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.countdown b {
+  font: var(--bio-heading-weight) 1.5rem / 1.2 var(--bio-card-font);
+  font-variant-numeric: tabular-nums;
+}
+
+.countdownDone {
+  font: var(--bio-heading-weight) 1.15rem / 1.2 var(--bio-card-font);
+}
+
 /* Bento */
 
 .layout[data-layout="bento"] .cards {

@@ -73,8 +73,8 @@ export function ContentPanel({
               title={[
                 b.title,
                 b.id &&
-                  clicks.data &&
-                  `${clicks.data[b.id] ?? 0} clicks in 30 days`,
+                  clicks.data?.[b.id] !== undefined &&
+                  `${clicks.data[b.id]} clicks in 30 days`,
               ]
                 .filter(Boolean)
                 .join(" · ")}

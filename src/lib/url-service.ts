@@ -133,12 +133,14 @@ export class UrlService {
     throw new Error("Could not generate a unique short code. Please retry.")
   }
 
-  /** Lightweight existence check across both primary codes and aliases. */
+  /** Existence check across primary codes, aliases and bio page addresses. */
   async codeExists(code: string): Promise<boolean> {
     const result = await this.pool.query(
       `SELECT 1 FROM urls WHERE short_code = $1
        UNION ALL
        SELECT 1 FROM url_aliases WHERE alias_code = $1
+       UNION ALL
+       SELECT 1 FROM bio_pages WHERE slug = $1
        LIMIT 1`,
       [code]
     )
@@ -628,6 +630,7 @@ export class UrlService {
     allowBioLinkMerge: boolean
   ) {
     newShortCodeValidator.parse(aliasCode)
+    await this.assertNotBioPage(client, aliasCode)
     const affectedCodes = [aliasCode]
     // Lock both rows inside the transaction to prevent races
     const [currentRes, oldUrlRes] = await Promise.all([
@@ -1077,6 +1080,7 @@ export class UrlService {
     code: string
   ): Promise<void> {
     newShortCodeValidator.parse(code)
+    await this.assertNotBioPage(client, code)
     const taken = await client.query(
       `SELECT 1 FROM urls WHERE short_code = $1
        UNION ALL
@@ -1086,6 +1090,17 @@ export class UrlService {
     )
     if (taken.rows.length > 0)
       throw new LinkEditError(`"${code}" is already used by another link.`)
+  }
+
+  private async assertNotBioPage(
+    client: PoolClient,
+    code: string
+  ): Promise<void> {
+    const page = await client.query("SELECT 1 FROM bio_pages WHERE slug = $1", [
+      code,
+    ])
+    if (page.rows.length > 0)
+      throw new LinkEditError(`"${code}" is the address of a bio page.`)
   }
 
   async getAliasRow(

@@ -1,11 +1,12 @@
 import { env } from "@/env"
-import { getRootBioPageCached } from "@/lib/bio-cache"
+import { getBioPageCached } from "@/lib/bio-cache"
 import { buildVcard } from "@/lib/vcard"
 
 export const dynamic = "force-dynamic"
 
-export async function GET() {
-  const page = (await getRootBioPageCached())?.page
+export async function GET(request: Request) {
+  const slug = new URL(request.url).searchParams.get("page")
+  const page = (await getBioPageCached(slug))?.page
   if (!page?.vcard) return new Response("Not found", { status: 404 })
 
   return new Response(

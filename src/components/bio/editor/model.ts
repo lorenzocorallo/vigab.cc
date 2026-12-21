@@ -4,9 +4,10 @@ import type {
   BioDocumentPutInput,
   BioPagePutInput,
 } from "@/lib/bio-contract"
+import { parseEmbed } from "@/lib/bio-embeds"
 import type { BioIconKey } from "@/lib/bio-icon-keys"
 import type { BioBlock } from "@/lib/schemas"
-import { bioPageSchema, isSafeHref } from "@/lib/validations"
+import { bioFeedUrlSchema, bioPageSchema, isSafeHref } from "@/lib/validations"
 
 export type Block = Pick<
   BioBlock,
@@ -25,6 +26,8 @@ export type Block = Pick<
   | "color"
   | "url_id"
   | "direct_url"
+  | "event_at"
+  | "translation"
 > & {
   /** Stable identity in the editor. New blocks have no database id yet. */
   key: string
@@ -57,6 +60,8 @@ export function normalize(block: BioBlockApiResponse): Block {
     image_url: block.image_url,
     image_alt: block.image_alt,
     color: block.color,
+    event_at: block.event_at,
+    translation: block.translation,
     direct_url: block.direct_url,
     url_id: "url_id" in block ? block.url_id : null,
     short_code: "short_code" in block ? (block.short_code ?? null) : null,
@@ -79,6 +84,8 @@ export const emptyBlock: Omit<Block, "key"> = {
   image_url: null,
   image_alt: null,
   color: null,
+  event_at: null,
+  translation: null,
   url_id: null,
   direct_url: null,
   short_code: null,
@@ -162,6 +169,15 @@ export function blockProblem(b: Block): string | null {
       return "Add a destination link."
     if (href && !isSafeHref(href)) return "Use a web, email or phone link."
   }
+  if (b.block_type === "embed" && !parseEmbed(b.direct_url))
+    return "Add a YouTube, Spotify or Cal.com link."
+  if (
+    b.block_type === "feed" &&
+    !bioFeedUrlSchema.safeParse(normalizeDestination(b.direct_url ?? ""))
+      .success
+  )
+    return "Add the web address of a feed."
+  if (b.block_type === "countdown" && !b.event_at) return "Choose a date."
   if (b.block_type === "image" && !b.image_url) return "Add an image."
   if (b.block_type === "copy" && !b.content?.trim())
     return "Add the text to copy."

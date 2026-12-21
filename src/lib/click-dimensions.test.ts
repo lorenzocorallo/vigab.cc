@@ -58,7 +58,14 @@ it("keeps only the host name of a referrer", () => {
   expect(referrerHost("android-app://com.instagram.android/")).toBe(
     "com.instagram.android"
   )
-  for (const raw of [null, "", "not a url", "data:text/html,x"])
+  for (const raw of [
+    null,
+    "",
+    "not a url",
+    "data:text/html,x",
+    "https://=1+1/",
+    "https://-a.example/",
+  ])
     expect(referrerHost(raw)).toBe("Direct")
 })
 
@@ -122,7 +129,7 @@ it("moves the breakdowns with merges and promotions", async () => {
 
 it("counts clicks per bio block without counting short links twice", async () => {
   const url = await links.createShortUrl("https://example.org/", "one")
-  await bio.upsertRootBioPage({ display_name: "Name", is_published: true })
+  await bio.upsertBioPage({ display_name: "Name", is_published: true })
   const short = await bio.createBlock({ block_type: "link", url_id: url.id })
   const direct = await bio.createBlock({
     block_type: "link",
@@ -151,7 +158,7 @@ it("counts clicks per bio block without counting short links twice", async () =>
     clicks: 1,
     direct_clicks: 2,
   })
-  await bio.patchRootBioPage({ is_published: false })
+  await bio.patchBioPage({ is_published: false })
   await analytics.recordBlockClickSafely(short.id, at)
   // Two blocks on one short link: each shows the clicks of its own.
   await bio.createBlock({ block_type: "social", url_id: url.id })

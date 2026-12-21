@@ -149,6 +149,12 @@ export const ImportResult = z.object({
 })
 export type ImportResult = z.infer<typeof ImportResult>
 
+/** In a query string "false" is text, which plain coercion reads as true. */
+const queryFlag = z.preprocess(
+  (value) => (value === "false" || value === "0" ? false : value),
+  z.coerce.boolean().optional().default(false)
+)
+
 export const GetUrlsQueryParams = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(10),
@@ -159,11 +165,11 @@ export const GetUrlsQueryParams = z.object({
     .default("created_at"),
   sortOrder: z.enum(["asc", "desc"]).optional().default("desc"),
   // filters by is_starred
-  customOnly: z.coerce.boolean().optional().default(false),
+  customOnly: queryFlag,
   // filter by a single tag name (URL appears if it owns that tag)
   tag: z.string().optional(),
   // only links whose destination failed the last daily checks
-  brokenOnly: z.coerce.boolean().optional().default(false),
+  brokenOnly: queryFlag,
 })
 
 export type PaginatedUrlsResponse = z.infer<typeof PaginatedUrlsResponse>
@@ -178,6 +184,7 @@ const bioMetadata = z.object({
 export const BioPageRecord = bioPageSchema.extend({
   ...bioMetadata.shape,
   is_root: z.boolean(),
+  slug: z.string().nullable(),
 })
 export const BioBlockRecord = makeBioBlockSchema({
   ...bioMetadata.shape,
@@ -190,4 +197,5 @@ export type BioBlock = z.infer<typeof BioBlockRecord>
 export type BioPageInput = z.input<typeof bioPageSchema>
 export type BioBlockInput = z.input<typeof bioBlockSchema>
 export type BioBlockPatch = z.input<typeof bioBlockPatchSchema>
+/** A page with its blocks, in display order. */
 export type RootBioPage = { page: BioPage; blocks: BioBlock[] }

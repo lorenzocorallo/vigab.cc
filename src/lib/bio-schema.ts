@@ -1,5 +1,7 @@
 import { BIO_THEMES } from "./validations"
 
+const blockTypes = `'link', 'section', 'text', 'social', 'copy', 'image',
+       'embed', 'countdown', 'feed'`
 const themes = BIO_THEMES.map((name) => `'${name}'`).join(", ")
 
 export const BIO_SCHEMA_SQL = `
@@ -23,6 +25,10 @@ CREATE TABLE IF NOT EXISTS bio_pages (
   avatar_alt    VARCHAR(140) NOT NULL DEFAULT '',
   style         JSONB NOT NULL DEFAULT '{}'::jsonb,
   vcard         JSONB,
+  -- NULL for the main page, which lives at /
+  slug          VARCHAR(25),
+  -- The texts in a second language
+  translation   JSONB,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -36,7 +42,7 @@ CREATE TABLE IF NOT EXISTS bio_blocks (
   page_id     INTEGER NOT NULL REFERENCES bio_pages(id) ON DELETE CASCADE,
   block_type  VARCHAR(16) NOT NULL
     CONSTRAINT bio_blocks_type_chk CHECK (block_type IN
-      ('link', 'section', 'text', 'social', 'copy', 'image')),
+      (${blockTypes})),
   bento_size  VARCHAR(4) NOT NULL DEFAULT '2x1'
     CONSTRAINT bio_blocks_size_chk CHECK (bento_size IN ('1x1', '2x1', '1x2', '2x2', '4x1')),
   position    INTEGER NOT NULL,
@@ -55,6 +61,8 @@ CREATE TABLE IF NOT EXISTS bio_blocks (
   image_alt   VARCHAR(140),
   color       CHAR(7)
     CONSTRAINT bio_blocks_color_chk CHECK (color ~ '^#[0-9a-fA-F]{6}$'),
+  event_at    TIMESTAMPTZ,
+  translation JSONB,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -123,4 +131,19 @@ ALTER TABLE bio_pages ADD CONSTRAINT bio_pages_theme_chk CHECK (theme_preset IN
 ALTER TABLE bio_blocks DROP CONSTRAINT IF EXISTS bio_blocks_size_chk;
 ALTER TABLE bio_blocks ADD CONSTRAINT bio_blocks_size_chk
   CHECK (bento_size IN ('1x1', '2x1', '1x2', '2x2', '4x1'));
+ALTER TABLE bio_pages ADD COLUMN IF NOT EXISTS slug VARCHAR(25);
+ALTER TABLE bio_pages ADD COLUMN IF NOT EXISTS translation JSONB;
+ALTER TABLE bio_blocks ADD COLUMN IF NOT EXISTS event_at TIMESTAMPTZ;
+ALTER TABLE bio_blocks ADD COLUMN IF NOT EXISTS translation JSONB;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bio_pages_slug ON bio_pages (slug);
+ALTER TABLE bio_pages DROP CONSTRAINT IF EXISTS bio_pages_slug_chk;
+ALTER TABLE bio_pages ADD CONSTRAINT bio_pages_slug_chk
+  CHECK (is_root = (slug IS NULL));
+ALTER TABLE bio_blocks DROP CONSTRAINT IF EXISTS bio_blocks_type_chk;
+ALTER TABLE bio_blocks ADD CONSTRAINT bio_blocks_type_chk
+  CHECK (block_type IN (${blockTypes}));
+ALTER TABLE bio_blocks DROP CONSTRAINT IF EXISTS bio_blocks_extra_types_chk;
+ALTER TABLE bio_blocks ADD CONSTRAINT bio_blocks_extra_types_chk CHECK (
+  (block_type NOT IN ('embed', 'feed') OR (direct_url IS NOT NULL AND url_id IS NULL))
+  AND (block_type = 'countdown') = (event_at IS NOT NULL));
 `

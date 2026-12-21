@@ -2,7 +2,7 @@ import { nanoid } from "nanoid"
 import type { Pool, PoolClient } from "pg"
 import { ZodError } from "zod"
 import { bioAssetType } from "./bio-assets"
-import type { BioDocumentPutInput } from "./bio-contract"
+import type { BioDocumentPutInput, BioPageSummary } from "./bio-contract"
 import { getPool } from "./db"
 import {
   type BioBlockInput,
@@ -20,6 +20,7 @@ import {
   bioOrderSchema,
   bioPagePatchSchema,
   bioPageSchema,
+  bioSlugSchema,
   isSafeHref,
   storedBioBlockPatchSchema,
   storedBioBlockSchema,
@@ -41,6 +42,8 @@ export function toBioError(
   if (error instanceof ZodError)
     return new BioError(400, error.issues[0].message)
   const db = error as { code?: string; constraint?: string } | null
+  if (db?.code === "23505" && db.constraint === "idx_bio_pages_slug")
+    return new BioError(409, "Another page already has this address")
   if (db?.code === "23514")
     return new BioError(400, "Invalid bio page or block fields")
   if (
@@ -66,9 +69,27 @@ function columns(record: Record<string, unknown>) {
 }
 
 type Db = Pick<PoolClient, "query">
+/** Slug of a page; nothing means the main one. */
+type Slug = string | null | undefined
 
-async function readRoot(
+// "IS NOT DISTINCT FROM" cannot use the index, but there are few pages.
+const BY_SLUG = "slug IS NOT DISTINCT FROM"
+const notFound = () => new BioError(404, "Bio page not found")
+
+/** Pages, short codes and aliases share one namespace: /<code>. */
+async function assertFreeSlug(db: Db, slug: string) {
+  const { rows } = await db.query(
+    `SELECT 1 FROM urls WHERE short_code = $1
+ UNION ALL SELECT 1 FROM url_aliases WHERE alias_code = $1 LIMIT 1`,
+    [bioSlugSchema.parse(slug)]
+  )
+  if (rows.length)
+    throw new BioError(409, "A short link already uses this address")
+}
+
+async function readPage(
   db: Db,
+  slug: Slug,
   publicOnly: boolean
 ): Promise<RootBioPage | null> {
   const { rows } = await db.query(
@@ -76,8 +97,8 @@ async function readRoot(
  SELECT row_to_json(p) AS page, row_to_json(b) AS block,u.short_code
  FROM bio_pages p LEFT JOIN bio_blocks b ON b.page_id=p.id AND (NOT $1 OR b.is_active)
  LEFT JOIN urls u ON u.id=b.url_id
- WHERE p.is_root AND (NOT $1 OR p.is_published) ORDER BY b.position`,
-    [publicOnly]
+ WHERE p.${BY_SLUG} $2 AND (NOT $1 OR p.is_published) ORDER BY b.position`,
+    [publicOnly, slug ?? null]
   )
   if (!rows.length) return null
   const page = BioPageRecord.parse(rows[0].page)
@@ -92,8 +113,17 @@ async function readRoot(
   return { page, blocks }
 }
 
-async function upsertPage(db: Db, input: BioPageInput) {
+async function upsertPage(db: Db, input: BioPageInput, slug?: Slug) {
   const c = columns(bioPageSchema.parse(input))
+  if (slug) {
+    const { rows } = await db.query(
+      `UPDATE bio_pages SET (${c.names}) = (${c.params}), updated_at=clock_timestamp()
+ WHERE slug = $${c.values.length + 1} RETURNING *`,
+      [...c.values, slug]
+    )
+    if (!rows.length) throw notFound()
+    return BioPageRecord.parse(rows[0])
+  }
   const { rows } = await db.query(
     `INSERT INTO bio_pages(is_root,${c.names}) VALUES(TRUE,${c.params})
  ON CONFLICT (is_root) WHERE is_root DO UPDATE SET ${c.updates}, updated_at=clock_timestamp() RETURNING *`,
@@ -155,20 +185,75 @@ export class BioService {
     this.pool = opts?.pool ?? getPool()
   }
 
-  getRootBioPage(publicOnly = false) {
-    return readRoot(this.pool, publicOnly)
+  getBioPage(slug?: Slug, publicOnly = false) {
+    return readPage(this.pool, slug, publicOnly)
   }
 
-  async upsertRootBioPage(input: BioPageInput) {
+  async upsertBioPage(input: BioPageInput, slug?: Slug) {
     try {
-      return await upsertPage(this.pool, input)
+      return await upsertPage(this.pool, input, slug)
     } catch (error) {
       throw toBioError(error)
     }
   }
 
+  /** Every page with its views over the last 30 days, the main one first. */
+  async listPages(): Promise<BioPageSummary[]> {
+    const { rows } = await this.pool.query(
+      `SELECT id, slug, display_name, is_published, updated_at,
+ (SELECT COALESCE(SUM(views_count), 0)::int FROM bio_page_views v
+ WHERE v.page_id = p.id AND bucket_date > (now() AT TIME ZONE 'UTC')::date - 30) AS views
+ FROM bio_pages p ORDER BY NOT is_root, slug`
+    )
+    return rows
+  }
+
+  /** A new draft that already looks like the main page. */
+  async createPage(slug: string) {
+    try {
+      await assertFreeSlug(this.pool, slug)
+      const main = await readPage(this.pool, null, false)
+      const c = columns({
+        ...bioPageSchema
+          .strip()
+          .parse(main?.page ?? { display_name: "Your name" }),
+        is_published: false,
+        slug,
+      })
+      const { rows } = await this.pool.query(
+        `INSERT INTO bio_pages (${c.names}) VALUES (${c.params}) RETURNING *`,
+        c.values
+      )
+      return BioPageRecord.parse(rows[0])
+    } catch (error) {
+      throw toBioError(error)
+    }
+  }
+
+  async renamePage(slug: string, next: string) {
+    try {
+      await assertFreeSlug(this.pool, next)
+      const { rows } = await this.pool.query(
+        "UPDATE bio_pages SET slug=$2, updated_at=clock_timestamp() WHERE slug=$1 RETURNING *",
+        [slug, next]
+      )
+      if (!rows.length) throw notFound()
+      return BioPageRecord.parse(rows[0])
+    } catch (error) {
+      throw toBioError(error)
+    }
+  }
+
+  async deletePage(slug: string) {
+    const { rowCount } = await this.pool.query(
+      "DELETE FROM bio_pages WHERE slug=$1",
+      [slug]
+    )
+    if (!rowCount) throw notFound()
+  }
+
   /** One statement, so overlapping patches keep each other's fields. */
-  async patchRootBioPage(input: BioPagePatch) {
+  async patchBioPage(input: BioPagePatch, slug?: Slug) {
     try {
       const patch = bioPagePatchSchema.parse(input)
       // Column names come from the strict schema, never from request keys.
@@ -179,26 +264,35 @@ export class BioService {
       )
       set.push("updated_at = clock_timestamp()")
       const { rows } = await this.pool.query(
-        `UPDATE bio_pages SET ${set.join(", ")} WHERE is_root RETURNING *`,
-        Object.values(patch)
+        `UPDATE bio_pages SET ${set.join(", ")} WHERE ${BY_SLUG} $${set.length} RETURNING *`,
+        [...Object.values(patch), slug ?? null]
       )
       if (rows.length) return BioPageRecord.parse(rows[0])
+      if (slug) throw notFound()
       return await upsertPage(this.pool, bioPageSchema.parse(patch))
     } catch (error) {
       throw toBioError(error)
     }
   }
 
+  /** Lock a page, found by its slug or by one of its blocks, and change it. */
   private async mutate<T>(
+    where: { slug: Slug } | { blockId: number },
     fn: (client: PoolClient, pageId: number) => Promise<T>
   ) {
     const client = await this.pool.connect()
     try {
       await client.query("BEGIN")
       const { rows } = await client.query(
-        "SELECT id FROM bio_pages WHERE is_root FOR UPDATE"
+        "blockId" in where
+          ? "SELECT p.id FROM bio_pages p JOIN bio_blocks b ON b.page_id=p.id WHERE b.id=$1 FOR UPDATE OF p"
+          : `SELECT id FROM bio_pages WHERE ${BY_SLUG} $1 FOR UPDATE`,
+        ["blockId" in where ? where.blockId : (where.slug ?? null)]
       )
-      if (!rows.length) throw new BioError(404, "Bio page not found")
+      if (!rows.length)
+        throw "blockId" in where
+          ? new BioError(404, "Bio block not found")
+          : notFound()
       const result = await fn(client, rows[0].id)
       await client.query(
         "UPDATE bio_pages SET updated_at=clock_timestamp() WHERE id=$1",
@@ -214,8 +308,8 @@ export class BioService {
     }
   }
 
-  createBlock(input: BioBlockInput) {
-    return this.mutate(async (client, pageId) => {
+  createBlock(input: BioBlockInput, slug?: Slug) {
+    return this.mutate({ slug }, async (client, pageId) => {
       const { rows } = await client.query(
         "SELECT COALESCE(MAX(position),-1)+1 AS next FROM bio_blocks WHERE page_id=$1",
         [pageId]
@@ -225,19 +319,24 @@ export class BioService {
   }
 
   updateBlock(id: number, patch: BioBlockPatch) {
-    return this.mutate((client, pageId) =>
+    return this.mutate({ blockId: id }, (client, pageId) =>
       patchBlock(client, pageId, id, patch)
     )
   }
 
   /** Replace the page and its whole block list, or change nothing at all. */
-  async saveDocument(input: BioDocumentPutInput): Promise<RootBioPage> {
+  async saveDocument(
+    input: BioDocumentPutInput,
+    slug?: Slug
+  ): Promise<RootBioPage> {
     const client = await this.pool.connect()
     try {
       await client.query("BEGIN")
       const { rows } = await client.query(
-        "SELECT id, updated_at FROM bio_pages WHERE is_root FOR UPDATE"
+        `SELECT id, updated_at FROM bio_pages WHERE ${BY_SLUG} $1 FOR UPDATE`,
+        [slug ?? null]
       )
+      if (slug && !rows.length) throw notFound()
       const current = rows.length ? +new Date(rows[0].updated_at) : null
       const expected = input.revision ? +new Date(input.revision) : null
       if (current !== expected)
@@ -246,7 +345,7 @@ export class BioService {
           "The bio was changed somewhere else. Reload it before saving."
         )
 
-      const page = await upsertPage(client, input.page)
+      const page = await upsertPage(client, input.page, slug)
       const keep = input.blocks.flatMap(({ id }) => (id ? [id] : []))
       if (new Set(keep).size !== keep.length)
         throw new BioError(400, "Include each block at most once")
@@ -264,8 +363,8 @@ export class BioService {
             position
           )
       }
-      const root = await readRoot(client, false)
-      if (!root) throw new BioError(404, "Bio page not found")
+      const root = await readPage(client, slug, false)
+      if (!root) throw notFound()
       await client.query("COMMIT")
       return root
     } catch (error) {
@@ -306,17 +405,20 @@ export class BioService {
   }
 
   deleteBlock(id: number) {
-    return this.mutate(async (client, pageId) => {
-      const result = await client.query(
-        "DELETE FROM bio_blocks WHERE page_id=$1 AND id=$2",
-        [pageId, bioIdSchema.parse(id)]
-      )
-      if (!result.rowCount) throw new BioError(404, "Bio block not found")
-    })
+    return this.mutate(
+      { blockId: bioIdSchema.parse(id) },
+      async (client, pageId) => {
+        const result = await client.query(
+          "DELETE FROM bio_blocks WHERE page_id=$1 AND id=$2",
+          [pageId, id]
+        )
+        if (!result.rowCount) throw new BioError(404, "Bio block not found")
+      }
+    )
   }
 
-  reorderBlocks(input: { ids: number[] }) {
-    return this.mutate(async (client, pageId) => {
+  reorderBlocks(input: { ids: number[] }, slug?: Slug) {
+    return this.mutate({ slug }, async (client, pageId) => {
       const { ids } = bioOrderSchema.parse(input)
       const set = new Set(ids)
       const { rows } = await client.query(

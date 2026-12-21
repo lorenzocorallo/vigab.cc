@@ -1,6 +1,8 @@
 import { after } from "next/server"
 import { env } from "@/env"
 import { analyticsService, PRIMARY_SCOPE } from "@/lib/analytics-service"
+import { getBioPagesCached } from "@/lib/bio-cache"
+import { bioPath } from "@/lib/bio-seo"
 import { deviceFromUserAgent } from "@/lib/click-dimensions"
 import { getCountryFromHeaders } from "@/lib/geo"
 import { type LinkAccess, windowState } from "@/lib/link-access"
@@ -37,6 +39,13 @@ function shortUrlNotFound(request: Request) {
     return new Response(null, { status: 404, headers: noStore })
   }
   return redirectTo(request, "/404")
+}
+
+/** `/cv` leads to the bio page at `/p/cv`; short links come first. */
+async function openBioPage(request: Request, code: string) {
+  const pages = isLookupableShortCode(code) ? await getBioPagesCached() : []
+  if (!pages.some(({ slug }) => slug === code)) return shortUrlNotFound(request)
+  return redirectTo(request, bioPath(code) + new URL(request.url).search)
 }
 
 /** The link exists but is scheduled, expired or out of clicks. */
@@ -139,7 +148,7 @@ export async function GET(request: Request, { params }: Props) {
   const previewed = shortCode.match(/^(.+)(?:\+|%2B)$/i)
   if (previewed) return preview(request, previewed[1])
   const target = await findTarget(shortCode)
-  if (!target) return shortUrlNotFound(request)
+  if (!target) return openBioPage(request, shortCode)
 
   const { access } = target
   if (access && !isOnline(access)) return unavailable(request, access)

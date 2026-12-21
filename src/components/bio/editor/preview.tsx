@@ -1,6 +1,8 @@
 import { Monitor, Smartphone } from "lucide-react"
 import { type CSSProperties, useEffect, useRef, useState } from "react"
 import { env } from "@/env"
+import { parseEmbed } from "@/lib/bio-embeds"
+import { localizeBio } from "@/lib/bio-language"
 import { selectVisibleBlocks } from "@/lib/bio-visibility"
 import { cn } from "@/lib/utils"
 import { BioPageView } from "../bio-page-view"
@@ -15,11 +17,23 @@ const devices = [
 const FRAME = 24
 const BAR = 36
 
+/** Stand-ins for what a new block still misses. */
+const samples: Partial<Record<Block["block_type"], string>> = {
+  link: "https://example.invalid",
+  social: "https://example.invalid",
+  feed: "https://example.invalid",
+  embed: "https://youtu.be/00000000000",
+}
+const tomorrow = new Date(Date.now() + 86_400_000)
+
 /** Fill in what is still missing, so a block shows up while it is written. */
 export function previewBlock(b: Block, position: number) {
   const direct_url = b.opaque ? null : normalizeDestination(b.direct_url ?? "")
+  const sample = samples[b.block_type]
   const needsTarget =
-    !b.url_id && !direct_url && ["link", "social"].includes(b.block_type)
+    !!sample &&
+    !b.url_id &&
+    (!direct_url || (b.block_type === "embed" && !parseEmbed(direct_url)))
   return {
     ...b,
     id: position + 1,
@@ -30,7 +44,8 @@ export function previewBlock(b: Block, position: number) {
       (needsTarget || (b.block_type === "copy" && !b.content)
         ? b.subtitle || blockNames[b.block_type]
         : ""),
-    direct_url: needsTarget ? "https://example.invalid" : direct_url,
+    direct_url: needsTarget ? sample : direct_url,
+    event_at: b.block_type === "countdown" ? (b.event_at ?? tomorrow) : null,
   }
 }
 
@@ -50,6 +65,7 @@ export function Preview({
   const [canvas, setCanvas] = useState({ width: 390, height: 700 })
   const canvasRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
+  const [translated, setTranslated] = useState(false)
   const [hovered, setHovered] = useState<string | null>(null)
 
   useEffect(() => {
@@ -102,7 +118,12 @@ export function Preview({
   const height = isPhone
     ? device.height * scale
     : Math.min(canvas.height - BAR - 2, device.height * scale)
-  const blocks = selectVisibleBlocks(doc.blocks.map(previewBlock), new Date())
+  const { translation, lang } = doc.page
+  const shown = localizeBio(
+    { page: doc.page, blocks: doc.blocks },
+    translation && translated ? translation.lang : lang
+  )
+  const blocks = selectVisibleBlocks(shown.blocks.map(previewBlock), new Date())
   const outline = (id: string, color: string) =>
     `[data-bio-preview] [data-block-id="${id}"]{outline:3px solid ${color};outline-offset:3px}`
 
@@ -121,6 +142,17 @@ export function Preview({
             <item.Icon className="size-3.5" /> {item.label}
           </button>
         ))}
+        {translation && (
+          <button
+            type="button"
+            aria-pressed={translated}
+            title="Show the second language"
+            className="rounded-md px-3 py-1 text-xs text-muted-foreground uppercase transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-background aria-pressed:text-foreground"
+            onClick={() => setTranslated(!translated)}
+          >
+            {translation.lang}
+          </button>
+        )}
       </fieldset>
       <div
         ref={canvasRef}
@@ -184,7 +216,7 @@ export function Preview({
                 } as CSSProperties
               }
             >
-              <BioPageView page={doc.page} blocks={blocks} />
+              <BioPageView page={shown.page} blocks={blocks} />
             </div>
           </div>
         </div>

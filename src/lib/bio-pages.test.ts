@@ -1,0 +1,320 @@
+import { beforeEach, describe, expect, it } from "vitest"
+import { parseEmbed } from "./bio-embeds"
+import { localizeBio, pickLanguage } from "./bio-language"
+import { bioMetadata, jsonLdScript, personJsonLd } from "./bio-seo"
+import { BioService } from "./bio-service"
+import { feedLinkOf, fetchLatestItem, newestFeedItem } from "./feed"
+import type { safeFetch } from "./safe-fetch"
+import type { BioBlockInput } from "./schemas"
+import { resetDatabase } from "./test-postgres"
+import { UrlService } from "./url-service"
+
+describe("bio pages", () => {
+  let bio: BioService
+  let urls: UrlService
+  beforeEach(async () => {
+    const pool = await resetDatabase()
+    bio = new BioService({ pool })
+    urls = new UrlService({ pool })
+    await bio.upsertBioPage({
+      display_name: "Ada",
+      theme_preset: "pearl",
+      is_published: true,
+    })
+  })
+
+  it("keeps each page to itself", async () => {
+    const cv = await bio.createPage("cv")
+    expect(cv).toMatchObject({
+      slug: "cv",
+      is_root: false,
+      is_published: false,
+      display_name: "Ada",
+      theme_preset: "pearl",
+    })
+    const block = await bio.createBlock(
+      { block_type: "text", title: "x" },
+      "cv"
+    )
+    await bio.updateBlock(block.id, { title: "y" })
+    await bio.patchBioPage({ bio: "My CV" }, "cv")
+
+    const [main, other] = [await bio.getBioPage(), await bio.getBioPage("cv")]
+    expect(main?.blocks).toEqual([])
+    expect(main?.page.bio).toBe("")
+    expect(other?.page.bio).toBe("My CV")
+    expect(other?.blocks.map((b) => b.title)).toEqual(["y"])
+    expect(await bio.getBioPage("cv", true)).toBeNull()
+    expect((await bio.listPages()).map((p) => p.slug)).toEqual([null, "cv"])
+
+    const saved = await bio
+      .saveDocument(
+        {
+          revision: other?.page.updated_at.toISOString() ?? null,
+          page: { ...cv, bio: "Saved" } as never,
+          blocks: [],
+        },
+        "cv"
+      )
+      .catch((error) => error)
+    // Unknown keys are refused, so a page record is not a page body.
+    expect(saved).toMatchObject({ status: 400 })
+
+    await bio.renamePage("cv", "resume")
+    expect(await bio.getBioPage("cv")).toBeNull()
+    await bio.deletePage("resume")
+    await expect(bio.deletePage("resume")).rejects.toMatchObject({
+      status: 404,
+    })
+    await expect(bio.patchBioPage({ bio: "" }, "resume")).rejects.toMatchObject(
+      { status: 404 }
+    )
+    expect(await bio.getBioPage()).not.toBeNull()
+  })
+
+  it("never gives one address to a page and a link", async () => {
+    await urls.createShortUrl("https://a.it", "taken", ["alias"])
+    for (const slug of ["taken", "alias"])
+      await expect(bio.createPage(slug)).rejects.toMatchObject({ status: 409 })
+    await expect(bio.createPage("admin")).rejects.toMatchObject({ status: 400 })
+
+    await bio.createPage("cv")
+    await expect(bio.createPage("cv")).rejects.toMatchObject({ status: 409 })
+    await expect(bio.renamePage("cv", "taken")).rejects.toMatchObject({
+      status: 409,
+    })
+    await expect(urls.createShortUrl("https://a.it", "cv")).rejects.toThrow()
+    const id = (await urls.getUrlByShortCode("taken"))?.id ?? 0
+    for (const edit of [
+      { shortCode: "cv" },
+      { shortCode: "cv", removeCodes: ["taken"] },
+      { addAliases: ["cv"] },
+    ])
+      await expect(urls.editUrl(id, edit)).rejects.toThrow("bio page")
+    await expect(urls.addAlias(id, "cv")).rejects.toThrow("bio page")
+  })
+
+  it("checks what the new blocks need", async () => {
+    const event_at = "2030-01-01T00:00:00Z"
+    const refused = [
+      { block_type: "embed", direct_url: "https://example.com" },
+      { block_type: "feed", direct_url: "mailto:a@b.it" },
+      { block_type: "feed" },
+      { block_type: "countdown" },
+      { block_type: "text", event_at },
+    ] as const
+    for (const block of refused)
+      await expect(
+        bio.createBlock(block as BioBlockInput)
+      ).rejects.toMatchObject({
+        status: 400,
+      })
+    await bio.createBlock({ block_type: "countdown", event_at })
+    await bio.createBlock({
+      block_type: "embed",
+      direct_url: "https://youtu.be/dQw4w9WgXcQ",
+      translation: { title: "Ciao" },
+    })
+    await bio.createBlock({
+      block_type: "feed",
+      direct_url: "https://a.it/feed",
+    })
+    const blocks = (await bio.getBioPage())?.blocks
+    expect(blocks?.map((b) => b.block_type)).toEqual([
+      "countdown",
+      "embed",
+      "feed",
+    ])
+    expect(blocks?.[1].translation?.title).toBe("Ciao")
+  })
+})
+
+describe("embeds", () => {
+  it.each([
+    ["https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3", "dQw4w9WgXcQ?autoplay"],
+    ["https://youtu.be/dQw4w9WgXcQ?si=x", "youtube-nocookie.com"],
+    [
+      "https://open.spotify.com/intl-it/track/4uLU6hMCjMI75M1A2tKUQC",
+      "/embed/track/4uLU",
+    ],
+    ["https://cal.com/ada/30min?x=1", "https://cal.com/ada/30min"],
+  ])("accepts %s", (url, part) => {
+    expect(parseEmbed(url)?.src).toContain(part)
+  })
+
+  it.each([
+    "https://www.youtube.com/@ada",
+    "https://youtube.com.evil.it/watch?v=dQw4w9WgXcQ",
+    "https://evilcal.com/ada",
+    "http://cal.com/ada",
+    "https://cal.com",
+    "javascript:alert(1)",
+    "",
+  ])("refuses %s", (url) => {
+    expect(parseEmbed(url)).toBeNull()
+  })
+})
+
+describe("page language", () => {
+  const translation = { lang: "en", bio: "Hi", badge_text: "", avatar_alt: "" }
+  const page = { lang: "it", translation }
+
+  it.each([
+    [null, "it"],
+    ["en-GB,en;q=0.9,it;q=0.8", "en"],
+    ["en;q=0.5, it-IT", "it"],
+    ["it;q=0, de", "en"],
+    ["de-DE,de", "en"],
+    ["*", "it"],
+  ])("answers %s in %s", (header, lang) => {
+    expect(pickLanguage(page, header)).toBe(lang)
+  })
+
+  it("lets the visitor choose, among what exists", () => {
+    expect(pickLanguage(page, "it", "en")).toBe("en")
+    expect(pickLanguage(page, "it", "fr")).toBe("it")
+    expect(pickLanguage({ lang: "it", translation: null }, "en", "en")).toBe(
+      "it"
+    )
+  })
+
+  it("falls back word by word", () => {
+    const words = { title: "Titolo", subtitle: "Sotto", content: null }
+    const { page: shown, blocks } = localizeBio(
+      {
+        page: { ...page, bio: "Ciao", badge_text: "Libero", avatar_alt: "" },
+        blocks: [
+          {
+            ...words,
+            image_alt: null,
+            translation: {
+              title: "Title",
+              subtitle: "",
+              content: "",
+              image_alt: "",
+            },
+          },
+        ],
+      },
+      "en"
+    )
+    expect(shown).toMatchObject({
+      lang: "en",
+      other_lang: "it",
+      bio: "Hi",
+      badge_text: "Libero",
+    })
+    expect(blocks[0]).toMatchObject({ title: "Title", subtitle: "Sotto" })
+  })
+})
+
+describe("feeds", () => {
+  const rss = `<?xml version="1.0"?><rss><channel><title>Blog</title><link>https://a.it</link>
+<item><title>Old</title><link>https://a.it/old</link><pubDate>Mon, 01 Jun 2026 10:00:00 GMT</pubDate></item>
+<item><title><![CDATA[New & <b>bold</b>]]></title><link>/new?a=1&amp;b=2</link><pubDate>Tue, 02 Jun 2026 10:00:00 GMT</pubDate></item>
+<item><title>Bad</title><link>javascript:alert(1)</link><pubDate>Wed, 03 Jun 2026 10:00:00 GMT</pubDate></item>
+</channel></rss>`
+  const atom = `<feed><entry><title type="html">v2 &amp;amp; more</title>
+<link rel="edit" href="https://a.it/edit"/><link rel="alternate" href="https://a.it/v2"/>
+<updated>2026-06-02T10:00:00Z</updated></entry></feed>`
+
+  it("finds the newest safe entry", () => {
+    expect(newestFeedItem(rss, "https://a.it/feed")).toEqual({
+      title: "New & bold",
+      url: "https://a.it/new?a=1&b=2",
+      published: "2026-06-02T10:00:00.000Z",
+    })
+    expect(newestFeedItem(atom, "https://a.it")).toMatchObject({
+      title: "v2 & more",
+      url: "https://a.it/v2",
+    })
+    expect(newestFeedItem("<rss></rss>", "https://a.it")).toBeNull()
+  })
+
+  it("follows the feed a page declares, and explains failures", async () => {
+    const html = `<html><link rel="alternate" type="application/rss+xml" href="/rss"></html>`
+    expect(feedLinkOf(html, "https://a.it/blog")).toBe("https://a.it/rss")
+    const answers: Record<string, string> = {
+      "https://a.it/": html,
+      "https://a.it/rss": rss,
+      "https://a.it/none": "<html></html>",
+    }
+    const fetch: typeof safeFetch = async (url) => ({
+      status: url in answers ? 200 : 404,
+      url,
+      headers: {},
+      body: Buffer.from(answers[url] ?? ""),
+    })
+    expect(await fetchLatestItem("https://a.it/", fetch)).toMatchObject({
+      url: "https://a.it/new?a=1&b=2",
+    })
+    await expect(fetchLatestItem("https://a.it/none", fetch)).rejects.toThrow(
+      "No RSS"
+    )
+    await expect(fetchLatestItem("https://a.it/x", fetch)).rejects.toThrow(
+      "404"
+    )
+  })
+})
+
+it("describes the person without leaving the script element", () => {
+  const data = personJsonLd(
+    {
+      display_name: "</script><b>",
+      bio: "",
+      avatar_url: "/bio-assets/a.png",
+      lang: "it",
+      slug: "cv",
+      vcard: null,
+    },
+    [
+      {
+        block_type: "social",
+        url_id: null,
+        direct_url: "https://github.com/a",
+      },
+      { block_type: "social", url_id: null, direct_url: "mailto:a@b.it" },
+      { block_type: "social", url_id: 1, direct_url: null, short_code: "x" },
+    ],
+    "a.it"
+  )
+  expect(data).toMatchObject({
+    url: "https://a.it/p/cv",
+    mainEntity: {
+      image: "https://a.it/bio-assets/a.png",
+      sameAs: ["https://github.com/a"],
+    },
+  })
+  expect(jsonLdScript(data)).not.toContain("<")
+})
+
+it("gives chats and social networks a complete card", () => {
+  const page = {
+    display_name: "Ada",
+    bio: "One\n\ntwo",
+    lang: "it",
+    other_lang: "en",
+    slug: null,
+    updated_at: new Date(1000),
+  }
+  expect(bioMetadata(page, "a.it", false)).toMatchObject({
+    description: "One two",
+    alternates: { canonical: "/", languages: { en: "/links?lang=en" } },
+    openGraph: {
+      siteName: "a.it",
+      url: "/",
+      locale: "it_IT",
+      alternateLocale: "en_US",
+      images: [{ url: "/preview.png?lang=it&v=1-1000", width: 1200 }],
+    },
+    twitter: { card: "summary_large_image" },
+  })
+  const cv = { ...page, bio: "", slug: "cv", lang: "not a tag" }
+  expect(bioMetadata(cv, "a.it", true)).toMatchObject({
+    description: null,
+    openGraph: { url: "/p/cv?lang=not%20a%20tag", description: "Ada" },
+  })
+  expect(bioMetadata(cv, "a.it", true).openGraph).toMatchObject({
+    locale: undefined,
+  })
+})

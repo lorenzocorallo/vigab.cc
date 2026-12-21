@@ -11,8 +11,8 @@ describe("bio extras", () => {
     const bio = new BioService({ pool })
     const analytics = new AnalyticsService({ pool, secret: "test" })
     const vcard = { email: "a@b.it", phone: "", organization: "", title: "" }
-    const page = await bio.upsertRootBioPage({ display_name: "A", vcard })
-    expect((await bio.getRootBioPage())?.page.vcard).toEqual(vcard)
+    const page = await bio.upsertBioPage({ display_name: "A", vcard })
+    expect((await bio.getBioPage())?.page.vcard).toEqual(vcard)
 
     const at = new Date("2026-05-10T12:00:00Z")
     for (const ip of ["1.1.1.1", "1.1.1.1", "2.2.2.2"]) {
