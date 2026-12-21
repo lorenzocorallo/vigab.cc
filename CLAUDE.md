@@ -92,7 +92,7 @@ OIDC with PKCE `S256` (`openid-client` v6) and encrypted cookies (`iron-session`
 
 For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` while `NODE_ENV=development`. Both conditions are required; in production `/admin`, Server Actions (`src/lib/actions.ts`), and `/api/*` (`src/app/api/[...ts-rest]/route.ts`) always require an authenticated session with the appropriate `urls:read` / `urls:write` permissions and fail closed if OIDC is unconfigured.
 
-`/api/mcp` authenticates with the `MCP_TOKEN` bearer token (off when unset) and calls the REST handlers in-process as admin through `internalAdmin`; the token is not accepted anywhere else.
+`/api/mcp` is an OAuth resource server (`mcp-auth.ts`, metadata at `/.well-known/oauth-protected-resource`): it accepts only OIDC access tokens whose audience is `https://<DOMAIN>/api/mcp`, resolves roles from userinfo with the same access policy as sign-in, and calls the REST handlers in-process through `mcpCaller`.
 
 ## Routing and URL behaviour
 
@@ -124,7 +124,7 @@ Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `r
 - Access policy (at least one required to sign in): `ALLOWED_EMAILS` (comma-separated), `ROLE_*`.
 - Domain/port: `DOMAIN` (default `vigab.cc`), `PORT` (default `6111`).
 - Database: `DB_URL` or `DATABASE_URL`; or component vars (default `DB_PORT=5432`).
-- Optional: `MCP_TOKEN` (min 32 chars, turns on `/api/mcp`), `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `GEO_COUNTRY_HEADER`.
+- Optional: `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `GEO_COUNTRY_HEADER`.
 
 ## Conventions
 

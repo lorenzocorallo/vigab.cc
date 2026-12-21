@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from "node:crypto"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
 import { NextRequest } from "next/server"
 import {
@@ -9,10 +8,9 @@ import {
   PUT as restPut,
 } from "@/app/api/[...ts-rest]/route"
 import { env } from "@/env"
-import { internalAdmin } from "@/lib/internal-caller"
+import { mcpCaller } from "@/lib/internal-caller"
+import { getMcpMetadataUrl, getMcpRoles, isMcpEnabled } from "@/lib/mcp-auth"
 import { type ApiCall, createMcpServer } from "@/lib/mcp-server"
-
-const MIN_TOKEN_LENGTH = 32
 
 const rest = {
   DELETE: restDelete,
@@ -22,23 +20,38 @@ const rest = {
   PUT: restPut,
 }
 
-const digest = (value: string) => createHash("sha256").update(value).digest()
+/** Tells MCP clients where to sign in (RFC 9728). */
+function unauthorized() {
+  return Response.json(
+    { error: "Authentication required" },
+    {
+      status: 401,
+      headers: {
+        "WWW-Authenticate": `Bearer resource_metadata="${getMcpMetadataUrl()}"`,
+      },
+    }
+  )
+}
 
 export async function POST(request: NextRequest): Promise<Response> {
-  const token = env.MCP_TOKEN
-  if (!token || token.length < MIN_TOKEN_LENGTH) {
+  if (!isMcpEnabled()) {
     return Response.json({ error: "MCP is not enabled" }, { status: 404 })
   }
-  const header = request.headers.get("authorization") ?? ""
-  if (!timingSafeEqual(digest(header), digest(`Bearer ${token}`))) {
+  const token = request.headers
+    .get("authorization")
+    ?.match(/^Bearer (.+)$/i)?.[1]
+  if (!token) return unauthorized()
+  const roles = await getMcpRoles(token)
+  if (!roles) return unauthorized()
+  if (roles.length === 0) {
     return Response.json(
-      { error: "Authentication required" },
-      { status: 401, headers: { "WWW-Authenticate": "Bearer" } }
+      { error: "Insufficient permissions for this operation" },
+      { status: 403 }
     )
   }
 
   const api: ApiCall = (method, path, body) =>
-    internalAdmin.run(true, () =>
+    mcpCaller.run(roles, () =>
       rest[method](
         new NextRequest(new URL(`/api${path}`, request.url), {
           method,

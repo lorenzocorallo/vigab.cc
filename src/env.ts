@@ -62,10 +62,6 @@ export const env = createEnv({
     ROLE_BIO: z.string().min(1).optional(),
     ROLE_VIEWER: z.string().min(1).optional(),
 
-    // Bearer token of the MCP endpoint (/api/mcp), which has full admin access.
-    // Unset keeps the endpoint off.
-    MCP_TOKEN: z.string().min(32).optional(),
-
     // Secret key for the HMAC used to derive the daily, per-link visitor hash
     // that estimates unique clicks without cookies. Keep it secret and stable.
     // Optional: when unset we fall back to SESSION_SECRET so deployments keep
@@ -104,7 +100,6 @@ export const env = createEnv({
     ROLE_URLS: process.env.ROLE_URLS,
     ROLE_BIO: process.env.ROLE_BIO,
     ROLE_VIEWER: process.env.ROLE_VIEWER,
-    MCP_TOKEN: process.env.MCP_TOKEN,
     ANALYTICS_HASH_SECRET: process.env.ANALYTICS_HASH_SECRET,
     GEO_COUNTRY_HEADER: process.env.GEO_COUNTRY_HEADER,
   },

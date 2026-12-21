@@ -1,14 +1,39 @@
+import { generateKeyPair, SignJWT } from "jose"
 import { NextRequest } from "next/server"
 import type { Pool } from "pg"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { resetDatabase } from "@/lib/test-postgres"
 
-const { poolHolder, env } = vi.hoisted(() => ({
+const { poolHolder, env, idp } = vi.hoisted(() => ({
   poolHolder: { current: null as Pool | null },
-  env: { MCP_TOKEN: undefined as string | undefined, DOMAIN: "vigab.cc" },
+  env: {
+    DOMAIN: "vigab.cc",
+    OIDC_URL: "https://auth.example.org" as string | undefined,
+    OIDC_CLIENT_ID: "client",
+    ALLOWED_EMAILS: "me@example.org,viewer@example.org",
+    ROLE_ADMIN: "admins",
+    ROLE_VIEWER: "viewers",
+  },
+  idp: {
+    key: null as CryptoKey | null,
+    user: {} as Record<string, unknown>,
+  },
 }))
 
 vi.mock("@/env", () => ({ env }))
+vi.mock("jose", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("jose")>()),
+  createRemoteJWKSet: () => () => idp.key,
+}))
+vi.mock("openid-client", () => ({
+  discovery: async () => ({
+    serverMetadata: () => ({
+      issuer: "https://auth.example.org",
+      jwks_uri: "https://auth.example.org/jwks",
+    }),
+  }),
+  fetchUserInfo: async () => idp.user,
+}))
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
   unstable_cache: <T>(cb: T) => cb,
@@ -22,10 +47,30 @@ vi.mock("@/lib/db", async (importOriginal) => ({
   }),
 }))
 
+import { GET as metadata } from "@/app/.well-known/oauth-protected-resource/[[...path]]/route"
 import { GET as restGet } from "@/app/api/[...ts-rest]/route"
 import { POST } from "./route"
 
-const TOKEN = "t".repeat(32)
+const RESOURCE = "https://vigab.cc/api/mcp"
+let privateKey: CryptoKey
+let TOKEN: string
+
+function sign({ audience = RESOURCE, typ = "at+jwt", key = privateKey } = {}) {
+  return new SignJWT({})
+    .setProtectedHeader({ alg: "RS256", typ })
+    .setIssuer("https://auth.example.org")
+    .setAudience(audience)
+    .setSubject("user-1")
+    .setExpirationTime("5m")
+    .sign(key)
+}
+
+beforeAll(async () => {
+  const pair = await generateKeyPair("RS256")
+  privateKey = pair.privateKey
+  idp.key = pair.publicKey
+  TOKEN = await sign()
+})
 
 function rpc(method: string, params: object, token = TOKEN) {
   return POST(
@@ -56,17 +101,49 @@ async function ok(name: string, args: object = {}) {
 
 beforeEach(async () => {
   poolHolder.current = await resetDatabase()
-  env.MCP_TOKEN = TOKEN
+  env.OIDC_URL = "https://auth.example.org"
+  idp.user = { sub: "user-1", email: "me@example.org", groups: ["admins"] }
+  vi.spyOn(console, "warn").mockImplementation(() => {})
 })
 
 describe("MCP endpoint", () => {
-  it("is off without a token and rejects a wrong one", async () => {
-    expect((await rpc("tools/list", {}, "wrong")).status).toBe(401)
-    env.MCP_TOKEN = undefined
+  it("points anonymous clients to the sign-in metadata", async () => {
+    const response = await rpc("tools/list", {}, "")
+    expect(response.status).toBe(401)
+    expect(response.headers.get("www-authenticate")).toContain(
+      "https://vigab.cc/.well-known/oauth-protected-resource/api/mcp"
+    )
+    expect(await (await metadata()).json()).toMatchObject({
+      resource: RESOURCE,
+      authorization_servers: ["https://auth.example.org"],
+    })
+  })
+
+  it("rejects tokens not issued for this server", async () => {
+    const other = (await generateKeyPair("RS256")).privateKey
+    for (const token of [
+      "garbage",
+      await sign({ audience: "https://other.example.org" }),
+      await sign({ typ: "JWT" }),
+      await sign({ key: other }),
+    ]) {
+      expect((await rpc("tools/list", {}, token)).status).toBe(401)
+    }
+    env.OIDC_URL = undefined
     expect((await rpc("tools/list", {})).status).toBe(404)
   })
 
-  it("does not let the token open the REST API", async () => {
+  it("applies the dashboard access policy", async () => {
+    idp.user = { email: "stranger@example.org", groups: ["admins"] }
+    expect((await rpc("tools/list", {})).status).toBe(403)
+    idp.user = { email: "viewer@example.org", groups: ["viewers"] }
+    await ok("list_links")
+    const denied = await call("create_link", { url: "https://example.org" })
+    expect(denied.isError).toBe(true)
+    expect(denied.text).toContain("Insufficient permissions")
+  })
+
+  it("does not let an MCP token open the REST API", async () => {
     const response = await restGet(
       new NextRequest("http://localhost:6111/api/urls", {
         headers: { authorization: `Bearer ${TOKEN}` },
