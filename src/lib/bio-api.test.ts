@@ -62,6 +62,7 @@ const FULL_PAGE = {
   avatar_url: "/bio-assets/me.png",
   avatar_alt: "Portrait",
   style: bioStyleSchema.parse({}),
+  vcard: null,
 }
 
 function setCaller(roles: Role[] | null) {

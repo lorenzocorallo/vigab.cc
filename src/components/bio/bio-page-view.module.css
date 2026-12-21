@@ -1046,3 +1046,50 @@
     transform: none;
   }
 }
+
+/* Contact card and share */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+button.socialLink {
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.shareDialog {
+  margin: auto;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 20px;
+  border: 1px solid var(--bio-border);
+  border-radius: var(--bio-radius);
+  background: var(--bio-surface);
+  color: var(--bio-text);
+  text-align: center;
+}
+
+.shareDialog::backdrop {
+  background: #000a;
+}
+
+/* A QR code needs a light quiet zone on every theme. */
+.qr {
+  display: grid;
+  place-items: center;
+  width: 256px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  margin: 0 auto 12px;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.qr :is(svg, canvas) {
+  max-width: 100%;
+  height: auto;
+}

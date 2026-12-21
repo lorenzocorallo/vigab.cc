@@ -191,8 +191,21 @@ export const bioStyleSchema = z.object({
   socials: z.enum(["labels", "icons"]).default("labels"),
   profile: z.enum(["side", "top"]).default("side"),
   motion: z.boolean().default(true),
+  /** Public "Share" button with a QR code of the page. */
+  share: z.boolean().default(false),
 })
 export type BioStyle = z.infer<typeof bioStyleSchema>
+
+/** Contact card offered at /contact.vcf. Everything in it is public. */
+export const bioVcardSchema = z
+  .object({
+    email: z.string().max(140).default(""),
+    phone: z.string().max(40).default(""),
+    organization: z.string().max(100).default(""),
+    title: z.string().max(100).default(""),
+  })
+  .strict()
+export type BioVcard = z.infer<typeof bioVcardSchema>
 
 export const bioPageSchema = z
   .object({
@@ -207,6 +220,7 @@ export const bioPageSchema = z
     avatar_url: imageUrl.nullable().default(null),
     avatar_alt: z.string().max(140).default(""),
     style: bioStyleSchema.default({}),
+    vcard: bioVcardSchema.nullable().default(null),
   })
   .strict()
 

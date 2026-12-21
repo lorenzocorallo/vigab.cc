@@ -244,6 +244,64 @@ export class AnalyticsService {
     }
   }
 
+  /**
+   * Count one view of the bio page. Like clicks, the IP and User-Agent are
+   * only used to derive a daily hash. Never throws.
+   */
+  async recordBioViewSafely(input: {
+    pageId: number
+    ip: string
+    userAgent: string
+    at?: Date
+  }): Promise<void> {
+    try {
+      const dateStr = utcDateString(input.at ?? new Date())
+      const hash = computeDailyVisitorHash(this.getSecret(), {
+        scopeToken: `bio-page:${input.pageId}`,
+        dateStr,
+        ip: input.ip,
+        userAgent: input.userAgent,
+      })
+      await this.pool.query(
+        `WITH fresh AS (
+           INSERT INTO bio_page_view_dedup VALUES ($1, $2, $3)
+           ON CONFLICT DO NOTHING RETURNING 1
+         )
+         INSERT INTO bio_page_views
+         SELECT $1, $2, 1, COUNT(*) FROM fresh
+         ON CONFLICT (page_id, bucket_date) DO UPDATE SET
+           views_count = bio_page_views.views_count + 1,
+           unique_estimated_count = bio_page_views.unique_estimated_count
+             + EXCLUDED.unique_estimated_count`,
+        [input.pageId, dateStr, hash]
+      )
+      if (Math.random() < PURGE_PROBABILITY) {
+        await this.purgeExpiredDedup({ at: input.at })
+      }
+    } catch {
+      console.error("Failed to record bio page view")
+    }
+  }
+
+  /** Page views and bio short link clicks over the last N UTC days. */
+  async getBioStats(days = 30, at = new Date()) {
+    const since = utcDateString(
+      new Date(at.getTime() - (days - 1) * 86_400_000)
+    )
+    const { rows } = await this.pool.query(
+      `SELECT
+         (SELECT COALESCE(SUM(views_count), 0)::int FROM bio_page_views
+           WHERE bucket_date >= $1) AS views,
+         (SELECT COALESCE(SUM(unique_estimated_count), 0)::int FROM bio_page_views
+           WHERE bucket_date >= $1) AS unique_views,
+         (SELECT COALESCE(SUM(clicks_count), 0)::int FROM click_analytics_buckets
+           WHERE alias_id = $2 AND bucket_type = 'day'
+             AND bucket_start >= $3) AS clicks`,
+      [since, BIO_SCOPE, new Date(`${since}T00:00:00Z`)]
+    )
+    return rows[0] as { views: number; unique_views: number; clicks: number }
+  }
+
   /** Delete deduplication rows older than the retention window. */
   async purgeExpiredDedup(opts?: {
     at?: Date
@@ -258,7 +316,11 @@ export class AnalyticsService {
       "DELETE FROM daily_unique_click_dedup WHERE bucket_date < $1",
       [cutoff]
     )
-    return res.rowCount ?? 0
+    const views = await this.pool.query(
+      "DELETE FROM bio_page_view_dedup WHERE bucket_date < $1",
+      [cutoff]
+    )
+    return (res.rowCount ?? 0) + (views.rowCount ?? 0)
   }
 
   /**

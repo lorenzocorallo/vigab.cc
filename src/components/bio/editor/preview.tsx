@@ -143,7 +143,7 @@ export function Preview({
               <span className="size-2.5 rounded-full bg-foreground/20" />
               <span className="size-2.5 rounded-full bg-foreground/20" />
               <span className="mx-auto rounded-full bg-background px-6 py-0.5">
-                {env.NEXT_PUBLIC_DOMAIN}/links
+                {env.NEXT_PUBLIC_DOMAIN}
               </span>
             </div>
           )}

@@ -52,6 +52,7 @@ import {
 import { Preview } from "./preview"
 import { ProfilePanel } from "./profile-panel"
 import { BioEditorSkeleton } from "./skeleton"
+import { Stats } from "./stats"
 
 type Saved = { doc: Doc; revision: string | null }
 type Tab = "content" | "design"
@@ -320,6 +321,7 @@ function Editor({
         ) : (
           <span className="text-xs text-muted-foreground">Read-only</span>
         )}
+        <Stats />
         <div className="ml-auto flex items-center gap-2">
           <label
             htmlFor="bio-published"
@@ -339,15 +341,13 @@ function Editor({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() =>
-                  copyToClipboard(new URL("/links", window.location.href).href)
-                }
+                onClick={() => copyToClipboard(window.location.origin)}
               >
                 <Copy />
                 <span className="max-sm:sr-only">Copy link</span>
               </Button>
               <Button asChild variant="ghost" size="sm">
-                <a href="/links" target="_blank" rel="noopener">
+                <a href="/" target="_blank" rel="noopener">
                   <ExternalLink />
                   <span className="max-sm:sr-only">View page</span>
                 </a>

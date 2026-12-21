@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS bio_pages (
   avatar_url    TEXT,
   avatar_alt    VARCHAR(140) NOT NULL DEFAULT '',
   style         JSONB NOT NULL DEFAULT '{}'::jsonb,
+  vcard         JSONB,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -84,8 +85,24 @@ CREATE TABLE IF NOT EXISTS bio_assets (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Aggregated page views; the dedup table holds rotating daily hashes only
+CREATE TABLE IF NOT EXISTS bio_page_views (
+  page_id      INTEGER NOT NULL REFERENCES bio_pages(id) ON DELETE CASCADE,
+  bucket_date  DATE NOT NULL,
+  views_count  INTEGER NOT NULL DEFAULT 0,
+  unique_estimated_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (page_id, bucket_date)
+);
+CREATE TABLE IF NOT EXISTS bio_page_view_dedup (
+  page_id      INTEGER NOT NULL REFERENCES bio_pages(id) ON DELETE CASCADE,
+  bucket_date  DATE NOT NULL,
+  daily_visitor_hash CHAR(64) NOT NULL,
+  PRIMARY KEY (page_id, bucket_date, daily_visitor_hash)
+);
+
 -- Compatibility changes for databases created before these options existed
 ALTER TABLE bio_pages ADD COLUMN IF NOT EXISTS style JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE bio_pages ADD COLUMN IF NOT EXISTS vcard JSONB;
 ALTER TABLE bio_blocks ADD COLUMN IF NOT EXISTS color CHAR(7)
   CONSTRAINT bio_blocks_color_chk CHECK (color ~ '^#[0-9a-fA-F]{6}$');
 ALTER TABLE bio_pages DROP CONSTRAINT IF EXISTS bio_pages_theme_chk;

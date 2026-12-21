@@ -34,10 +34,12 @@ src/app/auth/login/route.ts           OIDC PKCE S256 login redirect
 src/app/auth/openiddict/route.ts      OIDC callback (also aliased at /auth/callback)
 src/app/auth/logout/route.ts          session logout
 src/app/session/route.ts              session inspection endpoint
-src/app/(bio)/links/page.tsx          public bio page (/ is still rewritten elsewhere)
+src/app/(bio)/page.tsx          public bio page, also served at /links
 src/app/bio-assets/[name]/route.ts    uploaded bio images, read from PostgreSQL
 src/app/api/route.tsx                 Scalar API docs at /api
 src/app/openapi.json/route.ts         OpenAPI doc generated from contract
+src/app/(bio)/contact.vcf/route.ts   public contact card, only when enabled in the editor
+src/app/(bio)/opengraph-image.tsx    link preview image of the bio page
 ```
 
 ### Library
@@ -78,6 +80,7 @@ Tables and their cascade behaviour:
 - `bio_assets` — uploaded bio images (max 1 MiB); unused ones are purged a day later, on the next upload.
 - `click_analytics_buckets` — aggregated click + unique-visitor counts per (url_id, alias_id, bucket_type, bucket_start). `alias_id = -2` tracks clicks from the bio page, `-1` is the link-wide scope, `0` is the primary code, and `>0` is a specific alias id.
 - `click_country_analytics` — per-day country breakdown (no PII stored).
+- `bio_page_views` / `bio_page_view_dedup` — daily bio page view totals and their same-day dedup hashes (purged with the click ones).
 - `daily_unique_click_dedup` — transient HMAC hashes used for same-day unique dedup; purged after `DEDUP_RETENTION_DAYS` (1 day). IPs and User-Agents are **never written to any table**.
 
 Schema changes go in `DATABASE_BOOTSTRAP_SQL` in `db-schema.ts` as idempotent SQL; there is no migration history. It runs via `pnpm db:migrate` (production Vercel builds run it after `next build`) and, outside Vercel, once at startup from `src/instrumentation.ts`. Code must therefore not query new tables during `next build`. `SKIP_ENV_VALIDATION` also skips startup initialization (suitable for builds, not runtime).
@@ -92,7 +95,7 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 
 - Static Next routes take precedence over `[shortCode]`.
 - `getUrlByShortCode()` accepts both primary codes and alias codes.
-- `next.config.ts` has a `beforeFiles` rewrite mapping `/` to `https://vigab-links.vercel.app`.
+- `/` serves the published bio page (404 while it is a draft); `/links` is the same page.
 - Short URLs are always `https://${env.NEXT_PUBLIC_DOMAIN}/${short_code}`. `NEXT_PUBLIC_DOMAIN` is read from `process.env.DOMAIN` in `src/env.ts`; setting only `NEXT_PUBLIC_DOMAIN` is ineffective.
 - Custom codes: 2–25 chars `[a-zA-Z0-9_-]`; `admin`, `api`, `auth`, `privacy`, `session`, `_next` are reserved for new codes/aliases/renames (`RESERVED_SHORT_CODES` in `validations.ts`). Generated codes: 8-char nanoid. Alias codes use the same validation and are checked against both primary codes and other aliases. Generated codes are redrawn up to 5 times on collision.
 - `PUT`/`DELETE` on `/urls/:shortCode` targets the **primary** code; they do not work via alias.

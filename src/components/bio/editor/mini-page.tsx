@@ -60,7 +60,11 @@ export function MiniPage({
         }
       >
         <BioPageView
-          page={{ ...page, style: { ...page.style, motion: false } }}
+          page={{
+            ...page,
+            vcard: null,
+            style: { ...page.style, motion: false, share: false },
+          }}
           blocks={only === "header" ? [] : cards}
         />
       </span>

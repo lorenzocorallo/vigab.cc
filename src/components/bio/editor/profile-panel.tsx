@@ -10,8 +10,16 @@ import {
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import type { BioPagePutInput } from "@/lib/bio-contract"
-import { Field, Group, ImageField, More } from "./fields"
+import { Field, Group, ImageField, More, SwitchField } from "./fields"
 import { Order } from "./order"
+
+const emptyVcard = { email: "", phone: "", organization: "", title: "" }
+const vcardFields = [
+  ["email", "Email", 140],
+  ["phone", "Phone", 40],
+  ["organization", "Organization", 100],
+  ["title", "Job title", 100],
+] as const
 
 const languages: Record<string, string> = {
   it: "Italiano",
@@ -33,6 +41,9 @@ export function ProfilePanel({
   close: () => void
   addIcon: () => void
 }) {
+  const sharing = [page.style.share && "Share button", page.vcard && "Contact"]
+    .filter(Boolean)
+    .join(", ")
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-1">
@@ -96,6 +107,44 @@ export function ProfilePanel({
           <Plus /> Add an icon
         </Button>
       </Group>
+      <More title="Sharing" summary={sharing || "Off"}>
+        <SwitchField
+          label="Share button"
+          hint="Shows a QR code of the page and copies its address."
+          checked={page.style.share}
+          onChange={(share) => update({ style: { ...page.style, share } })}
+        />
+        <SwitchField
+          label="Save contact button"
+          hint="Visitors can download these details. Everything here is public."
+          checked={page.vcard !== null}
+          onChange={(on) => update({ vcard: on ? emptyVcard : null })}
+        />
+        {page.vcard &&
+          vcardFields.map(([key, label, max]) => (
+            <Field key={key} label={label}>
+              {(id) => (
+                <Input
+                  id={id}
+                  maxLength={max}
+                  value={page.vcard?.[key] ?? ""}
+                  onChange={(e) =>
+                    update(
+                      {
+                        vcard: {
+                          ...emptyVcard,
+                          ...page.vcard,
+                          [key]: e.target.value,
+                        },
+                      },
+                      `vcard.${key}`
+                    )
+                  }
+                />
+              )}
+            </Field>
+          ))}
+      </More>
       <More title="More" summary={languages[page.lang] ?? page.lang}>
         {page.avatar_url && (
           <Field

@@ -12,6 +12,7 @@ import {
   splitBioSections,
 } from "./bio-presentation"
 import { CopyCard } from "./copy-card"
+import { ShareButton } from "./share-button"
 
 type Profile = Pick<
   BioPage,
@@ -25,6 +26,7 @@ type Profile = Pick<
   | "theme_preset"
   | "accent_color"
   | "style"
+  | "vcard"
 >
 
 type Block = Pick<
@@ -354,6 +356,23 @@ export function BioPageView({ page, blocks }: BioPageViewProps) {
             blocks={socials}
             iconsOnly={page.style.socials === "icons"}
           />
+          {(page.vcard || page.style.share) && (
+            <div className={styles.actions}>
+              {page.vcard && (
+                <a className={styles.socialLink} href="/contact.vcf">
+                  {page.lang.startsWith("it")
+                    ? "Salva contatto"
+                    : "Save contact"}
+                </a>
+              )}
+              {page.style.share && (
+                <ShareButton
+                  title={page.display_name}
+                  italian={page.lang.startsWith("it")}
+                />
+              )}
+            </div>
+          )}
         </header>
         {sections.length > 0 && (
           <div className={styles.sections}>
