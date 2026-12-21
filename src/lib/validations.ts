@@ -17,6 +17,7 @@ export const shortCodeValidator = z
  */
 export const RESERVED_SHORT_CODES: ReadonlySet<string> = new Set([
   "_next",
+  "404",
   "admin",
   "api",
   "auth",
