@@ -233,7 +233,7 @@
   border-radius: 18px;
 }
 
-.layout[data-layout="list"] .meta span:not(.icon) {
+.layout[data-layout="list"] .metaLabel {
   display: none;
 }
 

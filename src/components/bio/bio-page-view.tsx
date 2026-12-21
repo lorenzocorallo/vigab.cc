@@ -74,13 +74,57 @@ function SocialLinks({ blocks }: { blocks: readonly Block[] }) {
   return links.length > 0 ? <ul className={styles.socials}>{links}</ul> : null
 }
 
+const githubRoutes = new Set([
+  "topics",
+  "features",
+  "collections",
+  "orgs",
+  "users",
+  "settings",
+  "marketplace",
+  "sponsors",
+  "search",
+  "explore",
+  "trending",
+  "enterprise",
+  "events",
+  "apps",
+  "organizations",
+  "login",
+  "security",
+  "about",
+  "resources",
+  "solutions",
+  "site",
+])
+
+function repositoryPath(href: string) {
+  const match = href.match(
+    /^https?:\/\/(?:www\.)?(github\.com|gitlab\.com|codeberg\.org)\/([\w.-]+(?:\/[\w.-]+)+)\/?(?:[?#].*)?$/i
+  )
+  if (!match) return null
+  const host = match[1].toLowerCase()
+  const path = match[2]
+  const parts = path.split("/")
+  if (parts.some((part) => ["-", ".", ".."].includes(part))) return null
+  if (host !== "gitlab.com" && parts.length !== 2) return null
+  if (host === "github.com" && githubRoutes.has(parts[0].toLowerCase()))
+    return null
+  if (
+    host === "gitlab.com" &&
+    ["groups", "users", "explore", "help", "projects"].includes(
+      parts[0].toLowerCase()
+    )
+  )
+    return null
+  return path
+}
+
 function BioCard({ block, italian }: { block: Block; italian: boolean }) {
   const href = block.block_type === "link" ? getBioHref(block) : null
   if (block.block_type === "link" && !href) return null
 
-  const repo = href?.match(
-    /^https?:\/\/(?:www\.)?(github\.com|gitlab\.com|codeberg\.org)\/([\w.-]+\/[\w.-]+)\/?(?:[?#].*)?$/i
-  )
+  const repo = href && repositoryPath(href)
   const kind =
     href && (block.icon_key === "project" || block.icon_key === "repository")
       ? block.icon_key
@@ -89,7 +133,7 @@ function BioCard({ block, italian }: { block: Block; italian: boolean }) {
         : null
   const label =
     kind === "repository"
-      ? repo?.[2] || "Repository"
+      ? repo || "Repository"
       : kind === "project"
         ? italian
           ? "Progetto"
@@ -108,7 +152,7 @@ function BioCard({ block, italian }: { block: Block; italian: boolean }) {
       {(block.icon_key || kind || block.is_featured) && (
         <div className={styles.meta}>
           <BlockIcon name={block.icon_key || kind} />
-          {label && <span>{label}</span>}
+          {label && <span className={styles.metaLabel}>{label}</span>}
           {block.is_featured && (
             <span role="img" aria-label={italian ? "In evidenza" : "Featured"}>
               ★

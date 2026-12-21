@@ -142,3 +142,26 @@ it("identifies repository links and keeps tracked project destinations", () => {
   expect(html).toContain("Progetto")
   expect(html).toContain('href="/demo?src=bio"')
 })
+
+it("recognizes nested GitLab projects and excludes site and project navigation", () => {
+  const html = renderToStaticMarkup(
+    <BioPageView
+      page={page}
+      blocks={[
+        "github.com/topics/typescript",
+        "github.com/orgs/example",
+        "gitlab.com/team/sub/project/-/issues",
+        "gitlab.com/team/sub/project/?ref=home",
+      ].map((path, i) =>
+        block(i, {
+          title: "Link",
+          direct_url: "https://" + path,
+          is_featured: i === 3,
+        })
+      )}
+    />
+  )
+  expect(html.match(/data-kind="repository"/g)).toHaveLength(1)
+  expect(html).toContain(`class="${styles.metaLabel}">team/sub/project</span>`)
+  expect(html).toContain('role="img" aria-label="In evidenza"')
+})
