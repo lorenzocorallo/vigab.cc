@@ -23,6 +23,7 @@ export const RESERVED_SHORT_CODES: ReadonlySet<string> = new Set([
   "opengraph-image",
   "p",
   "privacy",
+  "links",
   "session",
 ])
 
