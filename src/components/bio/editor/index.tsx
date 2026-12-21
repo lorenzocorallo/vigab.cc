@@ -304,7 +304,7 @@ function Editor({
           </label>
           {saved.doc.page.is_published && (
             <Button asChild variant="ghost" size="sm">
-              <a href="/links" target="_blank" rel="noopener">
+              <a href="/" target="_blank" rel="noopener">
                 <ExternalLink />
                 <span className="max-sm:sr-only">View page</span>
               </a>
