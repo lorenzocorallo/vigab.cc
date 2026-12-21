@@ -20,40 +20,13 @@ function extractIp(h: Headers): string {
 
 const noStore = { "Cache-Control": "private, no-store" }
 
-// Route handlers return HTTP responses directly, so Next's not-found UI is
-// not rendered here. Keep this response independent of the redirect runtime.
-const notFoundPage = `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Short URL Not Found | vigab.cc</title>
-  <style>
-    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; }
-    main { box-sizing: border-box; width: min(28rem, calc(100% - 2rem));
-      border: 1px solid GrayText; border-radius: 1rem; padding: 2rem; }
-    h1 { margin: 0; font-size: 1.5rem; }
-    p { line-height: 1.6; }
-    nav { display: flex; flex-wrap: wrap; gap: .75rem 1rem; }
-  </style>
-</head>
-<body>
-  <main>
-    <h1>Short URL Not Found</h1>
-    <p>The short URL you’re looking for doesn’t exist or has been removed.</p>
-    <nav aria-label="Next steps">
-      <a href="/">Go to vigab.cc</a>
-      <a href="/admin">Go to Admin Dashboard</a>
-    </nav>
-  </main>
-</body>
-</html>`
-
 function shortUrlNotFound(request: Request) {
-  return new Response(request.method === "HEAD" ? null : notFoundPage, {
-    status: 404,
-    headers: { ...noStore, "Content-Type": "text/html; charset=utf-8" },
+  if (request.method === "HEAD") {
+    return new Response(null, { status: 404, headers: noStore })
+  }
+  return new Response(null, {
+    status: 307,
+    headers: { ...noStore, Location: "/404" },
   })
 }
 

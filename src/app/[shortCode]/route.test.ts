@@ -70,14 +70,14 @@ it("records analytics for the route actually credited, or none if it vanished", 
   expect(record).toHaveBeenCalledTimes(1)
 })
 it("does not count HEAD, invalid codes, misses or unsafe destinations", async () => {
-  expect((await redirect("wp-login.php")).status).toBe(404)
+  expect((await redirect("wp-login.php")).status).toBe(307)
   expect(lookup).not.toHaveBeenCalled()
   lookup
     .mockResolvedValueOnce(null)
     .mockResolvedValueOnce({ originalUrl: "ftp://example.org" })
     .mockResolvedValueOnce({ originalUrl: "https://example.org" })
-  expect((await redirect("unknown")).status).toBe(404)
-  expect((await redirect("unsafe")).status).toBe(404)
+  expect((await redirect("unknown")).status).toBe(307)
+  expect((await redirect("unsafe")).status).toBe(307)
   expect((await redirect("valid", "HEAD", "?src=bio")).status).toBe(307)
   expect(after).not.toHaveBeenCalled()
 })
@@ -148,12 +148,11 @@ it("counts a bio redirect once on the URL and alias and once per analytics scope
   ).toBe(2)
 })
 
-it("serves an HTML 404 for missing short URLs and leaves HEAD bodyless", async () => {
+it("sends missing short URLs to the styled 404 page and leaves HEAD bodyless", async () => {
   lookup.mockResolvedValue(null)
   const response = await redirect("unknown")
-  expect(response.status).toBe(404)
-  expect(response.headers.get("content-type")).toContain("text/html")
-  expect(await response.text()).toContain("<h1>Short URL Not Found</h1>")
+  expect(response.status).toBe(307)
+  expect(response.headers.get("location")).toBe("/404")
   const head = await redirect("unknown", "HEAD")
   expect(head.status).toBe(404)
   expect(await head.text()).toBe("")
