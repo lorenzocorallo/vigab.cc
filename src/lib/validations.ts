@@ -74,9 +74,23 @@ export const createUrlSchema = z.object({
 
 export type CreateUrlInput = z.infer<typeof createUrlSchema>
 
-export const editUrlSchema = createUrlSchema.extend({
-  shortCode: newShortCodeValidator,
+/**
+ * One save of the link editor, as differences from what the user was editing,
+ * so concurrent changes made elsewhere are not overwritten.
+ */
+export const editUrlSchema = z.object({
+  url: destinationSchema.optional(),
+  is_starred: z.boolean().optional(),
+  /** New primary code: a new code, or one of the link's aliases. */
+  shortCode: shortCodeValidator.optional(),
+  addAliases: z.array(newShortCodeValidator).optional(),
+  /** Codes that stop working; may include the primary code being replaced. */
+  removeCodes: z.array(z.string()).optional(),
+  addTags: z.array(tagValidator).optional(),
+  removeTags: z.array(z.string()).optional(),
 })
+
+export type EditUrlInput = z.infer<typeof editUrlSchema>
 
 export const aliasSchema = z.object({
   aliasCode: newShortCodeValidator,

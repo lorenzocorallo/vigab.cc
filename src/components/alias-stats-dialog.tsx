@@ -1,11 +1,14 @@
 "use client"
 
-import { GitBranch, Pointer, QrCode } from "lucide-react"
+import { Copy, Pointer, QrCode } from "lucide-react"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { getAliasStatsDirect } from "@/lib/actions"
+import { copyToClipboard } from "@/lib/clipboard"
 import type { AliasStatsResult, UrlRecord } from "@/lib/schemas"
-import { makeAliasUrl, makeShortUrl, relativeTime } from "@/lib/utils"
+import { displayUrl, makeAliasUrl, relativeTime } from "@/lib/utils"
+import { IconButton } from "./icon-button"
+import { Badge } from "./ui/badge"
 import { Button } from "./ui/button"
 import {
   Dialog,
@@ -22,57 +25,52 @@ interface AliasStatsDialogProps {
   canWrite?: boolean
   onClose: () => void
   onManageAliases: (url: UrlRecord) => void
-  onQrCode: (url: UrlRecord, aliasCode: string) => void
+  onQrCode: (url: UrlRecord, aliasCode?: string) => void
 }
 
 function ClickRow({
-  label,
-  href,
+  code,
   clicks,
-  lastClicked,
+  lastClick,
   onQr,
   isPrimary,
 }: {
-  label: string
-  href: string
+  code: string
   clicks: number
-  lastClicked: Date | null | undefined
+  /** Omitted when it is not known. */
+  lastClick?: Date | null
   onQr: () => void
   isPrimary?: boolean
 }) {
+  const href = makeAliasUrl(code)
   return (
-    <div className="flex items-center gap-3 px-3 py-2.5 group">
-      <div className="flex flex-col flex-1 min-w-0">
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-mono text-sm text-blue-400 hover:underline truncate"
-        >
-          {label}
-        </a>
-        <span className="text-xs text-muted-foreground opacity-70">
-          last click: {relativeTime(lastClicked)}
+    <li className="flex items-center gap-1 py-2 pr-1 pl-3">
+      <div className="mr-2 flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-0 items-center gap-2">
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={href}
+            className="truncate font-mono text-sm text-blue-400 hover:underline"
+          >
+            /{code}
+          </a>
+          {isPrimary && <Badge variant="secondary">Primary</Badge>}
+        </span>
+        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+          <Pointer className="size-3" />
+          {clicks} {clicks === 1 ? "click" : "clicks"}
+          {clicks > 0 && lastClick && ` · last ${relativeTime(lastClick)}`}
         </span>
       </div>
-      <span className="flex items-center gap-1 text-sm font-medium tabular-nums shrink-0">
-        <Pointer className="h-3 w-3 text-muted-foreground" />
-        {clicks}
-      </span>
-      {!isPrimary ? (
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 shrink-0 transition-opacity opacity-40 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-          onClick={onQr}
-          title={`QR code for ${label}`}
-        >
-          <QrCode className="h-4 w-4" />
-        </Button>
-      ) : (
-        <div className="h-7 w-7 shrink-0" />
-      )}
-    </div>
+      <IconButton label={`Copy /${code}`} onClick={() => copyToClipboard(href)}>
+        <Copy />
+      </IconButton>
+      <IconButton label={`QR code for /${code}`} onClick={onQr}>
+        <QrCode />
+      </IconButton>
+    </li>
   )
 }
 
@@ -99,7 +97,7 @@ export function AliasStatsDialog({
         setData(result)
       })
       .catch(() => {
-        if (!cancelled) toast.error("Failed to load alias stats")
+        if (!cancelled) toast.error("Failed to load the aliases")
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -111,87 +109,69 @@ export function AliasStatsDialog({
 
   if (!url) return null
 
-  // Use server snapshot for consistency; fall back to cached url prop while loading
   const totalClicks = data?.urlClickCount ?? url.click_count
-  const primaryLastClicked = data?.urlLastClickedAt
-    ? new Date(data.urlLastClickedAt)
-    : (url.last_clicked_at ?? null)
-  const aliasClickTotal =
-    data?.aliases.reduce((s, r) => s + r.click_count, 0) ?? 0
-  const primaryClicks = Math.max(0, totalClicks - aliasClickTotal)
+  const aliasClicks =
+    data?.aliases.reduce((sum, alias) => sum + alias.click_count, 0) ?? 0
+  // Only the link-wide last click is stored. It belongs to the primary code
+  // when it is more recent than the last click of every alias.
+  const lastClick = data?.urlLastClickedAt
+  const primaryLastClick =
+    lastClick &&
+    data.aliases.every(
+      (alias) => !alias.last_clicked_at || alias.last_clicked_at < lastClick
+    )
+      ? lastClick
+      : null
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 font-mono">
-            <GitBranch className="h-4 w-4 shrink-0 text-muted-foreground" />/
-            {url.short_code}
-          </DialogTitle>
-          <DialogDescription className="text-xs break-all">
-            {makeShortUrl(url)}
+          <DialogTitle>Links to this destination</DialogTitle>
+          <DialogDescription className="break-all">
+            {displayUrl(url.original_url)}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-3">
-          {/* Aggregate */}
-          <div className="flex items-center justify-between rounded-md border bg-muted/40 px-3 py-2.5">
-            <span className="text-sm text-muted-foreground">Total clicks</span>
-            <span className="flex items-center gap-1.5 text-xl font-semibold tabular-nums">
-              <Pointer className="h-4 w-4 text-muted-foreground" />
-              {totalClicks}
-            </span>
-          </div>
-
-          {/* Per-route breakdown */}
-          {loading ? (
-            <p className="text-sm text-muted-foreground text-center py-3">
-              Loading…
-            </p>
-          ) : data !== null ? (
-            <div className="flex flex-col rounded-md border overflow-hidden divide-y">
-              {/* Primary route */}
-              <ClickRow
-                label={`/${url.short_code}`}
-                href={makeShortUrl(url)}
-                clicks={primaryClicks}
-                lastClicked={primaryLastClicked}
-                onQr={() => {}}
-                isPrimary
-              />
-              {/* Alias rows */}
-              {data.aliases.map((s) => (
-                <ClickRow
-                  key={s.alias_code}
-                  label={`/${s.alias_code}`}
-                  href={makeAliasUrl(s.alias_code)}
-                  clicks={s.click_count}
-                  lastClicked={
-                    s.last_clicked_at ? new Date(s.last_clicked_at) : null
-                  }
-                  onQr={() => onQrCode(url, s.alias_code)}
-                />
-              ))}
-              {data.aliases.length === 0 && (
-                <p className="text-sm text-muted-foreground text-center py-3">
-                  No aliases
-                </p>
-              )}
-            </div>
-          ) : null}
-
-          <p className="text-xs text-muted-foreground opacity-60">
-            Per-route click counts reflect visits since tracking was enabled.
-            Primary = total − alias clicks.
+        {loading ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            Loading…
           </p>
-        </div>
+        ) : (
+          data && (
+            <>
+              <ul className="divide-y rounded-md border">
+                <ClickRow
+                  code={url.short_code}
+                  clicks={Math.max(0, totalClicks - aliasClicks)}
+                  lastClick={primaryLastClick}
+                  onQr={() => onQrCode(url)}
+                  isPrimary
+                />
+                {data.aliases.map((alias) => (
+                  <ClickRow
+                    key={alias.alias_code}
+                    code={alias.alias_code}
+                    clicks={alias.click_count}
+                    lastClick={alias.last_clicked_at}
+                    onQr={() => onQrCode(url, alias.alias_code)}
+                  />
+                ))}
+              </ul>
+              <p className="text-xs text-muted-foreground">
+                Total: {totalClicks}. Clicks from deleted aliases count towards
+                the primary link.
+              </p>
+            </>
+          )
+        )}
 
-        <DialogFooter className="gap-2">
+        <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
           {canWrite && (
-            <Button onClick={() => onManageAliases(url)}>Manage aliases</Button>
+            <Button onClick={() => onManageAliases(url)}>Edit aliases</Button>
           )}
         </DialogFooter>
       </DialogContent>

@@ -11,7 +11,11 @@ import {
   URLRecords,
   type UrlRecord,
 } from "./schemas"
-import { destinationSchema, newShortCodeValidator } from "./validations"
+import {
+  destinationSchema,
+  type EditUrlInput,
+  newShortCodeValidator,
+} from "./validations"
 
 export interface ClickTarget {
   urlId: number
@@ -203,10 +207,12 @@ export class UrlService {
     const filterParams: unknown[] = []
 
     if (search) {
-      filterParams.push(`%${search}%`)
+      // "_" is common in short codes, so LIKE wildcards must match literally.
+      filterParams.push(`%${search.replace(/[\\%_]/g, "\\$&")}%`)
       const idx = filterParams.length
       conditions.push(
-        `(u.original_url ILIKE $${idx} OR u.short_code ILIKE $${idx})`
+        `(u.original_url ILIKE $${idx} OR u.short_code ILIKE $${idx}
+          OR u.id IN (SELECT url_id FROM url_aliases WHERE alias_code ILIKE $${idx}))`
       )
     }
     if (customOnly) {
@@ -234,7 +240,7 @@ export class UrlService {
            SELECT u.*
            FROM urls u
            ${whereClause}
-           ORDER BY u.${sb} ${dir}
+           ORDER BY u.${sb} ${dir}, u.id ${dir}
            LIMIT $${limitIdx} OFFSET $${offsetIdx}
          )
          SELECT p.*, t.tags, a.aliases
@@ -251,7 +257,7 @@ export class UrlService {
            WHERE url_id IN (SELECT id FROM page)
            GROUP BY url_id
          ) a ON a.url_id = p.id
-         ORDER BY p.${sb} ${dir}`,
+         ORDER BY p.${sb} ${dir}, p.id ${dir}`,
         pageParams
       ),
       this.pool.query(
@@ -653,81 +659,10 @@ export class UrlService {
     const client = await this.pool.connect()
     try {
       await client.query("BEGIN")
-
-      const urlRes = await client.query(
-        "SELECT short_code, click_count, last_clicked_at FROM urls WHERE id = $1 FOR UPDATE",
-        [urlId]
-      )
-      if (!urlRes.rows[0]) {
+      if (!(await this.swapPrimary(client, urlId, aliasCode))) {
         await client.query("ROLLBACK")
         return null
       }
-      const {
-        short_code: oldPrimary,
-        click_count: totalClicks,
-        last_clicked_at: urlLastClickedAt,
-      } = urlRes.rows[0]
-
-      const aliasRes = await client.query(
-        "SELECT id FROM url_aliases WHERE url_id = $1 AND alias_code = $2 FOR UPDATE",
-        [urlId, aliasCode]
-      )
-      if (!aliasRes.rows[0]) {
-        await client.query("ROLLBACK")
-        return null
-      }
-      const oldAliasId: number = aliasRes.rows[0].id
-
-      // Direct clicks on the current primary = total – sum of all alias clicks
-      const aliasRowsRes = await client.query(
-        "SELECT click_count FROM url_aliases WHERE url_id = $1 FOR UPDATE",
-        [urlId]
-      )
-      const aliasClicks = aliasRowsRes.rows.reduce(
-        (total, alias) => total + Number(alias.click_count),
-        0
-      )
-      const directClicks = Math.max(0, Number(totalClicks) - aliasClicks)
-
-      // Demote current primary: insert it as a new alias
-      const newAliasRes = await client.query(
-        `INSERT INTO url_aliases (url_id, alias_code, click_count, last_clicked_at)
-         VALUES ($1, $2, $3, $4) RETURNING id`,
-        [urlId, oldPrimary, directClicks, urlLastClickedAt]
-      )
-      const newAliasId: number = newAliasRes.rows[0].id
-
-      // Reroute analytics: old primary scope (0) → new alias id
-      for (const table of [
-        "click_analytics_buckets",
-        "click_country_analytics",
-        "daily_unique_click_dedup",
-      ]) {
-        await client.query(
-          `UPDATE ${table} SET alias_id = $1 WHERE url_id = $2 AND alias_id = 0`,
-          [newAliasId, urlId]
-        )
-      }
-
-      // Reroute analytics: old alias id → primary scope (0)
-      for (const table of [
-        "click_analytics_buckets",
-        "click_country_analytics",
-        "daily_unique_click_dedup",
-      ]) {
-        await client.query(
-          `UPDATE ${table} SET alias_id = 0 WHERE url_id = $1 AND alias_id = $2`,
-          [urlId, oldAliasId]
-        )
-      }
-
-      // Remove the promoted alias entry and update the primary code
-      await client.query("DELETE FROM url_aliases WHERE id = $1", [oldAliasId])
-      await client.query(
-        "UPDATE urls SET short_code = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
-        [aliasCode, urlId]
-      )
-
       // Read the result before COMMIT: if this fails the promotion rolls back,
       // so callers never miss invalidating codes that actually changed.
       const promoted = await this.loadRecordById(client, urlId)
@@ -739,6 +674,82 @@ export class UrlService {
     } finally {
       client.release()
     }
+  }
+
+  /** Promotion itself, inside the caller's transaction. False if not found. */
+  private async swapPrimary(
+    client: PoolClient,
+    urlId: number,
+    aliasCode: string
+  ): Promise<boolean> {
+    const urlRes = await client.query(
+      "SELECT short_code, click_count, last_clicked_at FROM urls WHERE id = $1 FOR UPDATE",
+      [urlId]
+    )
+    if (!urlRes.rows[0]) return false
+    const {
+      short_code: oldPrimary,
+      click_count: totalClicks,
+      last_clicked_at: urlLastClickedAt,
+    } = urlRes.rows[0]
+
+    const aliasRes = await client.query(
+      "SELECT id FROM url_aliases WHERE url_id = $1 AND alias_code = $2 FOR UPDATE",
+      [urlId, aliasCode]
+    )
+    if (!aliasRes.rows[0]) return false
+    const oldAliasId: number = aliasRes.rows[0].id
+
+    // Direct clicks on the current primary = total – sum of all alias clicks
+    const aliasRowsRes = await client.query(
+      "SELECT click_count FROM url_aliases WHERE url_id = $1 FOR UPDATE",
+      [urlId]
+    )
+    const aliasClicks = aliasRowsRes.rows.reduce(
+      (total, alias) => total + Number(alias.click_count),
+      0
+    )
+    const directClicks = Math.max(0, Number(totalClicks) - aliasClicks)
+
+    // Demote current primary: insert it as a new alias
+    const newAliasRes = await client.query(
+      `INSERT INTO url_aliases (url_id, alias_code, click_count, last_clicked_at)
+       VALUES ($1, $2, $3, $4) RETURNING id`,
+      [urlId, oldPrimary, directClicks, urlLastClickedAt]
+    )
+    const newAliasId: number = newAliasRes.rows[0].id
+
+    // Reroute analytics: old primary scope (0) → new alias id
+    for (const table of [
+      "click_analytics_buckets",
+      "click_country_analytics",
+      "daily_unique_click_dedup",
+    ]) {
+      await client.query(
+        `UPDATE ${table} SET alias_id = $1 WHERE url_id = $2 AND alias_id = 0`,
+        [newAliasId, urlId]
+      )
+    }
+
+    // Reroute analytics: old alias id → primary scope (0)
+    for (const table of [
+      "click_analytics_buckets",
+      "click_country_analytics",
+      "daily_unique_click_dedup",
+    ]) {
+      await client.query(
+        `UPDATE ${table} SET alias_id = 0 WHERE url_id = $1 AND alias_id = $2`,
+        [urlId, oldAliasId]
+      )
+    }
+
+    // Remove the promoted alias entry and update the primary code
+    await client.query("DELETE FROM url_aliases WHERE id = $1", [oldAliasId])
+    await client.query(
+      "UPDATE urls SET short_code = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
+      [aliasCode, urlId]
+    )
+    return true
   }
 
   async removeAlias(urlId: number, aliasCode: string): Promise<boolean> {
@@ -775,39 +786,119 @@ export class UrlService {
     })
   }
 
-  async renameShortCode(
-    oldCode: string,
-    newCode: string
-  ): Promise<UrlRecord | null> {
-    newShortCodeValidator.parse(newCode)
-    if (newCode === oldCode) return this.getUrlByShortCode(oldCode)
-    const [inUrls, inAliases] = await Promise.all([
-      this.pool.query("SELECT 1 FROM urls WHERE short_code = $1", [newCode]),
-      this.pool.query("SELECT url_id FROM url_aliases WHERE alias_code = $1", [
-        newCode,
-      ]),
-    ])
-    if (inUrls.rows.length > 0) {
-      throw new Error(`"${newCode}" is already used as a short code.`)
-    }
-    if (inAliases.rows.length > 0) {
-      const isOwnAlias =
-        inAliases.rows[0].url_id ===
-        (
-          await this.pool.query("SELECT id FROM urls WHERE short_code = $1", [
-            oldCode,
-          ])
-        ).rows[0]?.id
-      throw new Error(
-        isOwnAlias
-          ? `"${newCode}" is already one of this URL's aliases. Use "set as primary" on that alias to swap.`
-          : `"${newCode}" is already used as an alias.`
+  /**
+   * Apply every change made in the link editor in one transaction: either all
+   * of them are saved or none is. Returns the saved record and each code whose
+   * cached target may have changed, or `null` if the link does not exist.
+   */
+  async editUrl(
+    urlId: number,
+    input: EditUrlInput,
+    allowBioLinkMerge = false
+  ): Promise<{ record: UrlRecord; affectedCodes: string[] } | null> {
+    const { shortCode, addAliases = [], removeCodes = [] } = input
+    const client = await this.pool.connect()
+    try {
+      await client.query("BEGIN")
+      const current = await client.query(
+        "SELECT short_code FROM urls WHERE id = $1 FOR UPDATE",
+        [urlId]
       )
+      if (!current.rows[0]) {
+        await client.query("ROLLBACK")
+        return null
+      }
+      const before = await this.loadRecordById(client, urlId)
+      const affected = new Set([before.short_code, ...before.aliases])
+
+      await client.query(
+        `UPDATE urls
+         SET original_url = COALESCE($2, original_url),
+             is_starred = COALESCE($3, is_starred),
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $1`,
+        [urlId, input.url ?? null, input.is_starred ?? null]
+      )
+      if (input.removeTags?.length) {
+        await client.query(
+          "DELETE FROM url_tags WHERE url_id = $1 AND tag_name = ANY($2::text[])",
+          [urlId, input.removeTags]
+        )
+      }
+      if (input.addTags?.length) {
+        await client.query(
+          "INSERT INTO url_tags (url_id, tag_name) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING",
+          [urlId, input.addTags]
+        )
+      }
+
+      for (const alias of addAliases) {
+        const codes = await this.insertAlias(
+          client,
+          urlId,
+          alias,
+          allowBioLinkMerge
+        )
+        for (const code of codes) affected.add(code)
+      }
+
+      let primary = before.short_code
+      if (shortCode && shortCode !== primary) {
+        if (!(await this.swapPrimary(client, urlId, shortCode))) {
+          // A new code: rename in place, or keep the old one as an alias.
+          await this.assertCodeIsFree(client, shortCode)
+          if (removeCodes.includes(primary)) {
+            await client.query(
+              "UPDATE urls SET short_code = $1 WHERE id = $2",
+              [shortCode, urlId]
+            )
+          } else {
+            await this.insertAlias(client, urlId, shortCode, false)
+            await this.swapPrimary(client, urlId, shortCode)
+          }
+        }
+        primary = shortCode
+        affected.add(shortCode)
+      }
+
+      if (removeCodes.includes(primary)) {
+        throw new Error(
+          `"${primary}" is now the primary link and cannot be removed. Reload and try again.`
+        )
+      }
+      if (removeCodes.length) {
+        await client.query(
+          "DELETE FROM url_aliases WHERE url_id = $1 AND alias_code = ANY($2::text[])",
+          [urlId, removeCodes]
+        )
+      }
+
+      const record = await this.loadRecordById(client, urlId)
+      await client.query("COMMIT")
+      return { record, affectedCodes: [...affected] }
+    } catch (e) {
+      await client.query("ROLLBACK")
+      throw e
+    } finally {
+      client.release()
     }
-    return this.updateAndLoad(
-      "UPDATE urls SET short_code = $1, updated_at = CURRENT_TIMESTAMP WHERE short_code = $2 RETURNING id",
-      [newCode, oldCode]
+  }
+
+  /** Validate a code about to become primary and reject it if it is taken. */
+  private async assertCodeIsFree(
+    client: PoolClient,
+    code: string
+  ): Promise<void> {
+    newShortCodeValidator.parse(code)
+    const taken = await client.query(
+      `SELECT 1 FROM urls WHERE short_code = $1
+       UNION ALL
+       SELECT 1 FROM url_aliases WHERE alias_code = $1
+       LIMIT 1`,
+      [code]
     )
+    if (taken.rows.length > 0)
+      throw new Error(`"${code}" is already used by another link.`)
   }
 
   async getAliasRow(
