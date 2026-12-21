@@ -1,6 +1,11 @@
 "use client"
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import {
   ExternalLink,
   Loader2,
@@ -43,6 +48,7 @@ import {
 } from "./model"
 import { Preview } from "./preview"
 import { ProfilePanel } from "./profile-panel"
+import { BioEditorSkeleton } from "./skeleton"
 
 type Saved = { doc: Doc; revision: string | null }
 type Tab = "content" | "profile" | "design"
@@ -60,31 +66,32 @@ function toSaved(data: BioPageWithBlocksApiResponse | null): Saved {
   }
 }
 
-export function BioEditor(props: DashboardProps) {
-  const query = useQuery({
-    queryKey: ["bio", props.readUrls],
+/** Shared with the dashboard, which prefetches it before the Bio tab opens. */
+export const bioQuery = (readUrls: boolean) =>
+  queryOptions({
+    queryKey: ["bio", readUrls],
     queryFn: loadBio,
+    // Keep the data for the whole session and revalidate in the background on
+    // open, so switching tabs never falls back to the loading state.
+    gcTime: Number.POSITIVE_INFINITY,
+    staleTime: 0,
   })
+
+export function BioEditor(props: DashboardProps) {
+  const query = useQuery(bioQuery(props.readUrls))
   if (query.data === undefined) {
+    if (!query.error) return <BioEditorSkeleton />
     return (
-      <div className="container mx-auto p-6 text-sm">
-        {query.error ? (
-          <p role="alert">
-            The bio could not be loaded: {query.error.message}{" "}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void query.refetch()}
-            >
-              Try again
-            </Button>
-          </p>
-        ) : (
-          <p className="flex items-center gap-2 text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" /> Loading bio…
-          </p>
-        )}
-      </div>
+      <p role="alert" className="container mx-auto p-6 text-sm">
+        The bio could not be loaded: {query.error.message}{" "}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void query.refetch()}
+        >
+          Try again
+        </Button>
+      </p>
     )
   }
   return <Editor {...props} initial={toSaved(query.data)} />
@@ -154,7 +161,7 @@ function Editor({
     mutationFn: loadBio,
     onSuccess: (data) => {
       const fresh = toSaved(data)
-      client.setQueryData(["bio", readUrls], data)
+      client.setQueryData(bioQuery(readUrls).queryKey, data)
       setSaved(fresh)
       dispatch({ type: "reset", doc: fresh.doc })
     },
@@ -180,7 +187,7 @@ function Editor({
         doc: withIds(doc, ids),
         revision: result.page.updated_at.toISOString(),
       })
-      client.setQueryData(["bio", readUrls], result)
+      client.setQueryData(bioQuery(readUrls).queryKey, result)
       toast.success(
         doc.page.is_published ? "Saved. Your page is updated." : "Draft saved."
       )
@@ -196,6 +203,15 @@ function Editor({
             : undefined,
       }),
   })
+
+  // The first data can come from the cache. Take over the background refresh,
+  // or the first save would be refused as stale; never replace a draft.
+  useEffect(() => {
+    if (dirty || saving.isPending) return
+    if ((initial.revision ?? "") <= (saved.revision ?? "")) return
+    setSaved(initial)
+    dispatch({ type: "reset", doc: initial.doc })
+  }, [initial, saved.revision, dirty, saving.isPending])
 
   const save = () => {
     if (!writeBio || !dirty || saving.isPending) return
