@@ -33,7 +33,7 @@ export async function resolveClickTargetCached(
         if (!target) throw missingRedirect
         return target
       },
-      ["url-target-v2", code],
+      ["url-target-v3", code],
       {
         tags: [URL_CACHE_TAG_ALL, urlCodeCacheTag(code)],
         revalidate: URL_CACHE_REVALIDATE_SECONDS,

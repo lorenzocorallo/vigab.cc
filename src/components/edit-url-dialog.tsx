@@ -35,6 +35,7 @@ export function EditUrlDialog({
       removeCodes: missingFrom(before, after),
       addTags: missingFrom(values.tags, url.tags),
       removeTags: missingFrom(url.tags, values.tags),
+      settings: values.settings,
     })
     if (error) return error
     toast.success("Changes saved")

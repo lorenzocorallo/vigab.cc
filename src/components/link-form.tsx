@@ -3,13 +3,16 @@
 import { ArrowUpToLine, Plus, TriangleAlert, X } from "lucide-react"
 import { useId, useState } from "react"
 import { env } from "@/env"
+import { accessChanges, accessDraft } from "@/lib/link-access-draft"
 import type { UrlRecord } from "@/lib/schemas"
 import {
   destinationSchema,
+  type LinkAccessInput,
   newShortCodeValidator,
   tagSchema,
 } from "@/lib/validations"
 import { IconButton } from "./icon-button"
+import { LinkAccessFields } from "./link-access-fields"
 import { TagChip } from "./tag-chip"
 import { Button } from "./ui/button"
 import { DialogFooter } from "./ui/dialog"
@@ -23,6 +26,8 @@ export type LinkFormValues = {
   shortCode: string
   aliases: string[]
   tags: string[]
+  /** Only the settings that changed. */
+  settings: LinkAccessInput
 }
 
 type Field = "url" | "shortCode" | "alias" | "tag"
@@ -81,6 +86,8 @@ export function LinkForm({
   const [shortCode, setShortCode] = useState(initial?.short_code ?? "")
   const [aliases, setAliases] = useState(initial?.aliases ?? [])
   const [tags, setTags] = useState(initial?.tags ?? [])
+  const [savedAccess] = useState(() => accessDraft(initial))
+  const [access, setAccess] = useState(savedAccess)
   const [aliasDraft, setAliasDraft] = useState("")
   const [tagDraft, setTagDraft] = useState("")
   const [keepOldCode, setKeepOldCode] = useState(true)
@@ -192,6 +199,7 @@ export function LinkForm({
           shortCode: code,
           aliases: alias.aliases,
           tags: tag.tags,
+          settings: accessChanges(access, savedAccess),
         })
       )
     } catch {
@@ -368,6 +376,22 @@ export function LinkForm({
         </div>
         <FieldError id={`${id}-tag-error`} error={errors.tag} />
       </div>
+
+      <details>
+        <summary className="cursor-pointer text-sm font-medium">
+          Expiry, click limit and password
+        </summary>
+        <div className="mt-2">
+          <LinkAccessFields
+            draft={access}
+            link={initial}
+            onChange={(draft) => {
+              setAccess(draft)
+              setFormError(null)
+            }}
+          />
+        </div>
+      </details>
 
       {removed.length > 0 && (
         <p className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">

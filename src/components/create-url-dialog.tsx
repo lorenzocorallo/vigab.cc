@@ -24,17 +24,22 @@ export function CreateUrlDialog({
   onOpenChange,
   onSuccess,
 }: CreateUrlDialogProps) {
-  const create = async ({ shortCode, ...values }: LinkFormValues) => {
+  const create = async ({ shortCode, settings, ...values }: LinkFormValues) => {
     const response = await fetch("/api/urls", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...values, shortCode: shortCode || undefined }),
+      body: JSON.stringify({
+        ...values,
+        ...settings,
+        shortCode: shortCode || undefined,
+      }),
     })
     const body = await response.json().catch(() => null)
     if (!response.ok) {
       return typeof body?.error === "string"
         ? body.error
-        : "Failed to create the link"
+        : (body?.bodyErrors?.issues?.[0]?.message ??
+            "Failed to create the link")
     }
     const shortUrl = makeShortUrl(URLRecord.parse(body))
     toast.success("Short link created", {

@@ -53,6 +53,8 @@ src/lib/analytics-schema.ts  Zod schemas for analytics tables
 src/lib/geo.ts               country detection from request IP
 src/lib/db.ts                pg.Pool singleton (serverless-tuned); ensureDatabaseInitialized()
 src/lib/db-schema.ts         DATABASE_BOOTSTRAP_SQL: the whole idempotent schema
+src/lib/link-access.ts       online window, click limit and password rules (client-safe)
+src/lib/link-pages.ts        self-contained HTML pages answered by the redirect route
 src/lib/url-cache.ts         Data Cache for redirect lookups + per-code invalidation
 src/lib/auth.ts              OIDC (openid-client v6 + iron-session v9) and role/permission mapping
 src/lib/api-auth.ts          REST API session/role authorization helper
@@ -75,6 +77,7 @@ Uses `pg.Pool` with raw SQL; no ORM. Connection: `DB_URL` (or `DATABASE_URL`), o
 Tables and their cascade behaviour:
 
 - `urls` — primary records; `url_aliases.url_id` and `url_tags.url_id` cascade on delete.
+- `url_password_attempts` — password rate limit per 15-minute window; visitors are daily HMACs, purged after a day.
 - `url_aliases` — alias codes pointing to a `urls` row.
 - `url_tags` — tags per URL.
 - `bio_pages` / `bio_blocks` — the bio page (`style` JSONB holds the look options) and its ordered blocks.
@@ -101,7 +104,8 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 - `/` serves the published bio page (404 while it is a draft); `/links` is the same page.
 - Short URLs are always `https://${env.NEXT_PUBLIC_DOMAIN}/${short_code}`. `NEXT_PUBLIC_DOMAIN` is read from `process.env.DOMAIN` in `src/env.ts`; setting only `NEXT_PUBLIC_DOMAIN` is ineffective.
 - Custom codes: 2–25 chars `[a-zA-Z0-9_-]`; `admin`, `api`, `auth`, `privacy`, `session`, `_next` are reserved for new codes/aliases/renames (`RESERVED_SHORT_CODES` in `validations.ts`). Generated codes: 8-char nanoid. Alias codes use the same validation and are checked against both primary codes and other aliases. Generated codes are redrawn up to 5 times on collision.
-- `PUT`/`DELETE` on `/urls/:shortCode` targets the **primary** code; they do not work via alias.
+- Access rules live on `urls` and apply to the primary code and every alias: `active_from`/`expires_at`, `max_clicks`, `password_hash`, and `fallback_url` for when the link is not available. The cached target carries only the rules: check dates per request, take limited clicks with `consumeLimitedClick()` before redirecting, and never reveal the destination of a protected or limited link to `HEAD`, crawlers or prefetches.
+- `PUT`/`PATCH`/`DELETE` on `/urls/:shortCode` targets the **primary** code; they do not work via alias.
 - The dashboard's link editor sends only what changed to `editUrlAction`, which applies it in one transaction (`urlService.editUrl()`). Server Actions must return expected errors, not throw them: Next hides thrown messages in production.
 - Click recording is fire-and-forget (`recordClickSafely` never throws; errors only log).
 

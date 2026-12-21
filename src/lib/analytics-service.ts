@@ -144,6 +144,16 @@ export class AnalyticsService {
     return "dev-only-unconfigured-analytics-secret"
   }
 
+  /** Hash of a visitor of one link, for rate limits. Rotates every day. */
+  hashVisitor(scopeToken: string, ip: string, at = new Date()): string {
+    return computeDailyVisitorHash(this.getSecret(), {
+      scopeToken,
+      dateStr: utcDateString(at),
+      ip,
+      userAgent: "",
+    })
+  }
+
   /**
    * Record a single click into the aggregated analytics tables.
    *
@@ -318,6 +328,10 @@ export class AnalyticsService {
     )
     const views = await this.pool.query(
       "DELETE FROM bio_page_view_dedup WHERE bucket_date < $1",
+      [cutoff]
+    )
+    await this.pool.query(
+      "DELETE FROM url_password_attempts WHERE window_start < $1",
       [cutoff]
     )
     return (res.rowCount ?? 0) + (views.rowCount ?? 0)

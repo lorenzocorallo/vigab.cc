@@ -10,6 +10,7 @@ import {
 } from "./auth"
 import { revalidateBio } from "./bio-cache"
 import { BioError } from "./bio-service"
+import { LinkWindowError } from "./link-access"
 import { revalidateUrlCodes } from "./url-cache"
 import { LinkEditError, urlService } from "./url-service"
 import {
@@ -83,7 +84,7 @@ export async function editUrlAction(
     if (error instanceof z.ZodError) return { error: error.issues[0].message }
     return {
       error:
-        error instanceof LinkEditError
+        error instanceof LinkEditError || error instanceof LinkWindowError
           ? error.message
           : "Failed to save the link",
     }

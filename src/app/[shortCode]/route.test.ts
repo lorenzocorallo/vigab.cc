@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   AnalyticsService,
   BIO_SCOPE,
@@ -7,9 +7,18 @@ import {
 } from "@/lib/analytics-service"
 import { resetDatabase } from "@/lib/test-postgres"
 import { UrlService } from "@/lib/url-service"
-import { GET, HEAD } from "./route"
+import { GET, HEAD, POST } from "./route"
 
-const { after, lookup, countClick, record } = vi.hoisted(() => ({
+const {
+  after,
+  lookup,
+  countClick,
+  record,
+  consumeLimitedClick,
+  checkPassword,
+} = vi.hoisted(() => ({
+  consumeLimitedClick: vi.fn(),
+  checkPassword: vi.fn(),
   after: vi.fn(),
   lookup: vi.fn(),
   countClick: vi.fn(),
@@ -19,11 +28,11 @@ vi.mock("next/server", () => ({ after }))
 vi.mock("@/lib/url-cache", () => ({ resolveClickTargetCached: lookup }))
 vi.mock("@/lib/url-service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/url-service")>()),
-  urlService: { countClick },
+  urlService: { countClick, consumeLimitedClick, checkPassword },
 }))
 vi.mock("@/lib/analytics-service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/analytics-service")>()),
-  analyticsService: { recordClickSafely: record },
+  analyticsService: { recordClickSafely: record, hashVisitor: () => "visitor" },
 }))
 
 function redirect(shortCode: string, method = "GET", query = "") {
@@ -157,4 +166,113 @@ it("sends missing short URLs to the styled 404 page and leaves HEAD bodyless", a
   expect(head.status).toBe(404)
   expect(await head.text()).toBe("")
   expect(after).not.toHaveBeenCalled()
+})
+
+describe("restricted links", () => {
+  const access = {
+    activeFrom: null,
+    expiresAt: null,
+    fallbackUrl: null,
+    limited: false,
+    protected: false,
+  }
+  const target = (rules: object) =>
+    lookup.mockResolvedValue({
+      urlId: 42,
+      aliasId: null,
+      originalUrl: "https://example.org/secret",
+      access: { ...access, ...rules },
+    })
+  const browser = { "user-agent": "Mozilla/5.0 Firefox/130.0" }
+  const call = (method: string, headers: object = browser, body?: string) =>
+    (method === "POST" ? POST : GET)(
+      new Request("https://example.org/code", {
+        method,
+        headers: {
+          ...headers,
+          ...(body !== undefined && {
+            "content-type": "application/x-www-form-urlencoded",
+          }),
+        },
+        body,
+      }),
+      { params: Promise.resolve({ shortCode: "code" }) }
+    )
+
+  it("checks the dates on every request, not only when caching", async () => {
+    vi.useFakeTimers({ now: new Date("2026-05-10T12:00:00Z") })
+    try {
+      target({
+        activeFrom: "2026-05-10T12:10:00Z",
+        expiresAt: "2026-05-10T13:00:00Z",
+        fallbackUrl: "https://fallback.example/",
+      })
+      const location = async () => (await call("GET")).headers.get("location")
+      expect(await location()).toBe("https://fallback.example/")
+      vi.setSystemTime(new Date("2026-05-10T12:10:00Z"))
+      expect(await location()).toBe("https://example.org/secret")
+      vi.setSystemTime(new Date("2026-05-10T13:00:00Z"))
+      expect(await location()).toBe("https://fallback.example/")
+      expect(after).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("answers 404 without a fallback and never counts a click", async () => {
+    target({ expiresAt: "2020-01-01T00:00:00Z" })
+    expect((await call("GET")).headers.get("location")).toBe("/404")
+    expect((await call("HEAD")).status).toBe(404)
+    expect(after).not.toHaveBeenCalled()
+  })
+
+  it("takes a click before redirecting and stops at the limit", async () => {
+    target({ limited: true })
+    consumeLimitedClick.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+    expect((await call("GET")).headers.get("location")).toBe(
+      "https://example.org/secret"
+    )
+    expect((await call("GET")).headers.get("location")).toBe("/404")
+    expect(after).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not spend a limited click on crawlers, prefetches or HEAD", async () => {
+    target({ limited: true })
+    for (const response of [
+      await call("GET", { "user-agent": "WhatsApp/2.0" }),
+      await call("GET", { ...browser, "sec-purpose": "prefetch" }),
+      await call("HEAD"),
+    ]) {
+      expect(response.headers.get("location")).toBeNull()
+      expect(await response.text()).not.toContain("secret")
+    }
+    expect(consumeLimitedClick).not.toHaveBeenCalled()
+
+    consumeLimitedClick.mockResolvedValueOnce(true)
+    const pressed = await call("POST", { "user-agent": "Telegram-Android" }, "")
+    expect(pressed.status).toBe(303)
+  })
+
+  it("asks for the password without leaking the destination", async () => {
+    target({ protected: true, limited: true })
+    for (const method of ["GET", "HEAD"]) {
+      const page = await call(method)
+      expect(page.headers.get("location")).toBeNull()
+      expect(await page.text()).not.toContain("example.org")
+    }
+
+    checkPassword.mockResolvedValueOnce("wrong")
+    expect((await call("POST", browser, "password=no")).status).toBe(403)
+    checkPassword.mockResolvedValueOnce("limited")
+    expect((await call("POST", browser, "password=no")).status).toBe(429)
+    expect(consumeLimitedClick).not.toHaveBeenCalled()
+
+    checkPassword.mockResolvedValueOnce("ok")
+    consumeLimitedClick.mockResolvedValueOnce(true)
+    const opened = await call("POST", browser, "password=yes")
+    expect(opened.status).toBe(303)
+    expect(opened.headers.get("location")).toBe("https://example.org/secret")
+    expect(checkPassword).toHaveBeenLastCalledWith(42, "yes", "visitor")
+    expect(after).toHaveBeenCalledTimes(1)
+  })
 })

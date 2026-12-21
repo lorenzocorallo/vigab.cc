@@ -19,6 +19,14 @@ export const URLRecord = z.object({
   click_count: z.number().int().nonnegative(),
   last_clicked_at: z.coerce.date().nullable().optional().default(null),
   aliases: z.array(z.string()).optional().default([]),
+  active_from: z.coerce.date().nullable().default(null),
+  expires_at: z.coerce.date().nullable().default(null),
+  /** Where the link goes while it is not available. */
+  fallback_url: z.string().nullable().default(null),
+  max_clicks: z.number().int().positive().nullable().default(null),
+  /** Clicks taken since the limit was set. */
+  limited_clicks: z.number().int().nonnegative().default(0),
+  has_password: z.boolean().default(false),
 })
 export const URLRecords = z.array(URLRecord)
 

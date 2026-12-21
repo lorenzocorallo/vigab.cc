@@ -1,9 +1,11 @@
 import { after } from "next/server"
 import { analyticsService, PRIMARY_SCOPE } from "@/lib/analytics-service"
 import { getCountryFromHeaders } from "@/lib/geo"
-import { extractIp } from "@/lib/request-ip"
+import { type LinkAccess, windowState } from "@/lib/link-access"
+import { limitedClicksPage, passwordPage } from "@/lib/link-pages"
+import { extractIp, isVisit } from "@/lib/request-ip"
 import { resolveClickTargetCached } from "@/lib/url-cache"
-import { urlService } from "@/lib/url-service"
+import { type ClickTarget, urlService } from "@/lib/url-service"
 import { isLookupableShortCode, isSafeHttpUrl } from "@/lib/validations"
 
 interface Props {
@@ -14,34 +16,43 @@ interface Props {
 
 const noStore = { "Cache-Control": "private, no-store" }
 
+// After a POST only 303 makes the browser open the destination with a GET.
+function redirectTo(request: Request, location: string) {
+  return new Response(null, {
+    status: request.method === "POST" ? 303 : 307,
+    headers: { ...noStore, Location: location },
+  })
+}
+
 function shortUrlNotFound(request: Request) {
   if (request.method === "HEAD") {
     return new Response(null, { status: 404, headers: noStore })
   }
-  return new Response(null, {
-    status: 307,
-    headers: { ...noStore, Location: "/404" },
-  })
+  return redirectTo(request, "/404")
 }
 
-export async function GET(request: Request, { params }: Props) {
-  const { shortCode } = await params
+/** The link exists but is scheduled, expired or out of clicks. */
+function unavailable(request: Request, { fallbackUrl }: LinkAccess) {
+  return fallbackUrl && isSafeHttpUrl(fallbackUrl)
+    ? redirectTo(request, new URL(fallbackUrl).href)
+    : shortUrlNotFound(request)
+}
 
+async function findTarget(shortCode: string) {
   // Reject impossible codes (e.g. scanner probes like /wp-login.php or /robots.txt)
   // before hitting the cache or waking up Postgres.
-  if (!isLookupableShortCode(shortCode)) {
-    return shortUrlNotFound(request)
-  }
-
+  if (!isLookupableShortCode(shortCode)) return null
   const target = await resolveClickTargetCached(shortCode)
-  if (!target || !isSafeHttpUrl(target.originalUrl)) {
-    return shortUrlNotFound(request)
-  }
+  return target && isSafeHttpUrl(target.originalUrl) ? target : null
+}
 
-  const response = new Response(null, {
-    status: 307,
-    headers: { ...noStore, Location: new URL(target.originalUrl).href },
-  })
+function isOnline({ activeFrom, expiresAt }: LinkAccess) {
+  return windowState(activeFrom, expiresAt, new Date()) === "online"
+}
+
+/** Redirect to the destination and count the click after the response. */
+function openLink(request: Request, shortCode: string, target: ClickTarget) {
+  const response = redirectTo(request, new URL(target.originalUrl).href)
   if (request.method === "HEAD") return response
 
   // Read request metadata transiently. The IP and User-Agent live only inside
@@ -83,4 +94,58 @@ export async function GET(request: Request, { params }: Props) {
   return response
 }
 
+export async function GET(request: Request, { params }: Props) {
+  const { shortCode } = await params
+  const target = await findTarget(shortCode)
+  if (!target) return shortUrlNotFound(request)
+
+  const { access } = target
+  if (access) {
+    if (!isOnline(access)) return unavailable(request, access)
+    if (access.protected) return passwordPage()
+    if (access.limited) {
+      if (request.method === "HEAD" || !isVisit(request.headers))
+        return limitedClicksPage()
+      if (!(await urlService.consumeLimitedClick(target.urlId)))
+        return unavailable(request, access)
+    }
+  }
+  return openLink(request, shortCode, target)
+}
+
 export const HEAD = GET
+
+async function readPassword(request: Request) {
+  if (Number(request.headers.get("content-length") ?? 0) > 4096) return ""
+  const form = await request.formData().catch(() => null)
+  const password = form?.get("password")
+  return typeof password === "string" ? password.slice(0, 128) : ""
+}
+
+/** Submits of the password page and of the limited clicks page. */
+export async function POST(request: Request, { params }: Props) {
+  const { shortCode } = await params
+  const target = await findTarget(shortCode)
+  if (!target) return shortUrlNotFound(request)
+
+  const { access } = target
+  if (access) {
+    if (!isOnline(access)) return unavailable(request, access)
+    if (access.protected) {
+      const password = await readPassword(request)
+      if (!password) return passwordPage("wrong")
+      const result = await urlService.checkPassword(
+        target.urlId,
+        password,
+        analyticsService.hashVisitor(
+          `password:${target.urlId}`,
+          extractIp(request.headers)
+        )
+      )
+      if (result !== "ok") return passwordPage(result)
+    }
+    if (access.limited && !(await urlService.consumeLimitedClick(target.urlId)))
+      return unavailable(request, access)
+  }
+  return openLink(request, shortCode, target)
+}

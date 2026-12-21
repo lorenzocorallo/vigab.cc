@@ -583,3 +583,23 @@ describe("UrlService (PostgreSQL)", () => {
     expect(seen).toEqual(["three", "myxwiki", "one"])
   })
 })
+
+it("saves access settings with the other edits, or none of them", async () => {
+  const service = new UrlService({ pool: await resetDatabase() })
+  const { id } = await service.createShortUrl("https://a.it", "one")
+  const edited = await service.editUrl(id, {
+    shortCode: "two",
+    settings: { max_clicks: 3 },
+  })
+  expect(edited?.record).toMatchObject({ short_code: "two", max_clicks: 3 })
+  await expect(
+    service.editUrl(id, {
+      shortCode: "three",
+      settings: {
+        active_from: "2030-01-02T00:00:00Z",
+        expires_at: "2030-01-01T00:00:00Z",
+      },
+    })
+  ).rejects.toThrow("must expire after")
+  expect((await service.getUrlByShortCode("two"))?.max_clicks).toBe(3)
+})

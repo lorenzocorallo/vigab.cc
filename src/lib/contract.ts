@@ -53,8 +53,8 @@ export const contract = c.router(
       method: "PATCH",
       path: "/urls/:shortCode",
       body: patchUrlSchema,
-      responses: { 200: URLRecord, 404: APIError },
-      summary: "Partially update a URL (star toggle)",
+      responses: { 200: URLRecord, 400: APIError, 404: APIError },
+      summary: "Update the star, online window, click limit or password",
     },
     deleteUrl: {
       method: "DELETE",

@@ -44,6 +44,9 @@ That makes the codebase easy to inspect, change, and operate.
   the same destination; clicks are counted on the owning link.
 - **Link management** — Create, rename, delete, tag, star, and search links
   from the authenticated dashboard.
+- **Expiry and access** — Keep a link online for a few hours or between two
+  dates, limit its clicks (1 makes a one-time link), protect it with a password
+  and choose where it goes when it is not available.
 - **Analytics** — See click volume, recent activity, and per-route aggregates.
 - **QR codes** — Generate canvas-based QR codes with plain/styled and
   white/transparent variants.

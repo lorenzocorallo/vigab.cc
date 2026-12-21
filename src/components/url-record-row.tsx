@@ -1,8 +1,10 @@
 import {
   ChartColumn,
+  Clock,
   Copy,
   CornerDownRight,
   Edit,
+  Lock,
   Pointer,
   QrCode,
   Star,
@@ -10,10 +12,12 @@ import {
 } from "lucide-react"
 import { env } from "@/env"
 import { copyToClipboard } from "@/lib/clipboard"
+import { linkState } from "@/lib/link-access"
 import type { UrlRecord } from "@/lib/schemas"
 import { displayUrl, makeShortUrl, relativeTime } from "@/lib/utils"
 import { IconButton } from "./icon-button"
 import { TagChip } from "./tag-chip"
+import { Badge } from "./ui/badge"
 import { TableCell, TableRow } from "./ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip"
 
@@ -32,6 +36,43 @@ export type UrlRecordRowProps = {
   onAliases: (url: UrlRecord) => void
   onAnalytics: (url: UrlRecord) => void
   onTag: (tag: string) => void
+}
+
+/** What restricts a link, e.g. "Expired" or "2/10 clicks". */
+function AccessBadges({ url }: { url: UrlRecord }) {
+  const state = linkState(url)
+  const offline = state !== "online"
+  const label =
+    state === "used-up"
+      ? "No clicks left"
+      : state === "expired"
+        ? "Expired"
+        : state === "scheduled"
+          ? `From ${url.active_from?.toLocaleString()}`
+          : url.expires_at
+            ? `Until ${url.expires_at.toLocaleString()}`
+            : null
+  return (
+    <>
+      {label && (
+        <Badge variant={offline ? "destructive" : "secondary"}>
+          <Clock className="h-3 w-3" />
+          {label}
+        </Badge>
+      )}
+      {url.max_clicks !== null && state !== "used-up" && (
+        <Badge variant="secondary">
+          {url.limited_clicks}/{url.max_clicks} clicks
+        </Badge>
+      )}
+      {url.has_password && (
+        <Badge variant="secondary">
+          <Lock className="h-3 w-3" />
+          Password
+        </Badge>
+      )}
+    </>
+  )
 }
 
 function StarButton({
@@ -104,13 +145,12 @@ function ShortLink({ url, search, onAliases, onTag }: UrlRecordRowProps) {
           {hidden > 0 && <span className="shrink-0">+{hidden} more</span>}
         </button>
       )}
-      {url.tags.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {url.tags.map((tag) => (
-            <TagChip key={tag} tag={tag} onClick={() => onTag(tag)} />
-          ))}
-        </div>
-      )}
+      <div className="flex flex-wrap gap-1 empty:hidden">
+        <AccessBadges url={url} />
+        {url.tags.map((tag) => (
+          <TagChip key={tag} tag={tag} onClick={() => onTag(tag)} />
+        ))}
+      </div>
     </div>
   )
 }
