@@ -38,6 +38,8 @@ src/app/(bio)/page.tsx          public bio page, also served at /links
 src/app/bio-assets/[name]/route.ts    uploaded bio images, read from PostgreSQL
 src/app/api/route.tsx                 Scalar API docs at /api
 src/app/openapi.json/route.ts         OpenAPI doc generated from contract
+src/app/(bio)/contact.vcf/route.ts   public contact card, only when enabled in the editor
+src/app/(bio)/opengraph-image.tsx    link preview image of the bio page
 ```
 
 ### Library
@@ -78,6 +80,7 @@ Tables and their cascade behaviour:
 - `bio_assets` — uploaded bio images (max 1 MiB); unused ones are purged a day later, on the next upload.
 - `click_analytics_buckets` — aggregated click + unique-visitor counts per (url_id, alias_id, bucket_type, bucket_start). `alias_id = -2` tracks clicks from the bio page, `-1` is the link-wide scope, `0` is the primary code, and `>0` is a specific alias id.
 - `click_country_analytics` — per-day country breakdown (no PII stored).
+- `bio_page_views` / `bio_page_view_dedup` — daily bio page view totals and their same-day dedup hashes (purged with the click ones).
 - `daily_unique_click_dedup` — transient HMAC hashes used for same-day unique dedup; purged after `DEDUP_RETENTION_DAYS` (1 day). IPs and User-Agents are **never written to any table**.
 
 Schema changes go in `DATABASE_BOOTSTRAP_SQL` in `db-schema.ts` as idempotent SQL; there is no migration history. It runs via `pnpm db:migrate` (production Vercel builds run it after `next build`) and, outside Vercel, once at startup from `src/instrumentation.ts`. Code must therefore not query new tables during `next build`. `SKIP_ENV_VALIDATION` also skips startup initialization (suitable for builds, not runtime).

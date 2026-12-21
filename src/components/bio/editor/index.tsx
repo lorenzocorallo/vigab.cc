@@ -49,6 +49,7 @@ import {
 import { Preview } from "./preview"
 import { ProfilePanel } from "./profile-panel"
 import { BioEditorSkeleton } from "./skeleton"
+import { Stats } from "./stats"
 
 type Saved = { doc: Doc; revision: string | null }
 type Tab = "content" | "profile" | "design"
@@ -288,6 +289,7 @@ function Editor({
         ) : (
           <span className="text-xs text-muted-foreground">Read-only</span>
         )}
+        <Stats />
         <div className="ml-auto flex items-center gap-2">
           <label
             htmlFor="bio-published"

@@ -1,6 +1,7 @@
 import { after } from "next/server"
 import { analyticsService, PRIMARY_SCOPE } from "@/lib/analytics-service"
 import { getCountryFromHeaders } from "@/lib/geo"
+import { extractIp } from "@/lib/request-ip"
 import { resolveClickTargetCached } from "@/lib/url-cache"
 import { urlService } from "@/lib/url-service"
 import { isLookupableShortCode, isSafeHttpUrl } from "@/lib/validations"
@@ -9,13 +10,6 @@ interface Props {
   params: Promise<{
     shortCode: string
   }>
-}
-
-/** First hop of X-Forwarded-For, else X-Real-IP. Used transiently only. */
-function extractIp(h: Headers): string {
-  const fwd = h.get("x-forwarded-for")
-  if (fwd) return fwd.split(",")[0]?.trim() ?? ""
-  return h.get("x-real-ip")?.trim() ?? ""
 }
 
 const noStore = { "Cache-Control": "private, no-store" }

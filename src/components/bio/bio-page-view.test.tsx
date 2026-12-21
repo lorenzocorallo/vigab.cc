@@ -35,6 +35,7 @@ const page: BioPageViewProps["page"] = {
   theme_preset: "warm-editorial",
   avatar_url: null,
   avatar_alt: "",
+  vcard: null,
   accent_color: null,
   style: bioStyleSchema.parse({}),
 }

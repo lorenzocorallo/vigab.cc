@@ -46,6 +46,17 @@ export function serializeBioBlock(
 
 export function createBioHandlers(service: BioService = bioService) {
   return tsr.router(contract.bio, {
+    stats: async () => {
+      const auth = await authorizeApi(canReadBio)
+      if (!auth.ok) return auth.response
+      const stats = await analyticsService.getBioStats()
+      return {
+        status: 200,
+        body: canReadUrls(auth.caller.roles)
+          ? stats
+          : { ...stats, clicks: null },
+      }
+    },
     clickCounts: async ({ body }) => {
       const auth = await authorizeApi(canReadUrls)
       if (!auth.ok) return auth.response
