@@ -1,28 +1,49 @@
 import { createNextHandler } from "@ts-rest/serverless/next"
+import type { NextRequest } from "next/server"
 import { analyticsService } from "@/lib/analytics-service"
+import { authorizeApi, UNAUTHENTICATED_RESPONSE } from "@/lib/api-auth"
+import {
+  canReadUrls,
+  canWriteBio,
+  canWriteUrls,
+  getAuthContext,
+} from "@/lib/auth"
+import { revalidateBio } from "@/lib/bio-cache"
+import { bioHandlers } from "@/lib/bio-handlers"
+import { BioError } from "@/lib/bio-service"
 import { contract } from "@/lib/contract"
 import { revalidateUrlCodes } from "@/lib/url-cache"
-import { urlService } from "@/lib/url-service"
+import { BioLinkMergeForbiddenError, urlService } from "@/lib/url-service"
 
 const handler = createNextHandler(
   contract,
   {
-    getAllUrls: async ({ query }) => ({
-      status: 200,
-      body: await urlService.getAllUrls(query),
-    }),
+    getAllUrls: async ({ query }) => {
+      const auth = await authorizeApi(canReadUrls)
+      if (!auth.ok) return auth.response
+      return {
+        status: 200,
+        body: await urlService.getAllUrls(query),
+      }
+    },
 
     createUrl: async ({ body }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       try {
         const urlRecord = await urlService.createShortUrl(
           body.url,
           body.shortCode,
           body.aliases,
-          body.tags
+          body.tags,
+          canWriteBio(auth.caller.roles)
         )
         revalidateUrlCodes([urlRecord.short_code, ...urlRecord.aliases])
+        if (body.aliases?.length) revalidateBio()
         return { status: 201, body: urlRecord }
       } catch (error) {
+        if (error instanceof BioLinkMergeForbiddenError)
+          return { status: 403, body: { error: error.message } }
         return {
           status: 400,
           body: {
@@ -34,12 +55,16 @@ const handler = createNextHandler(
     },
 
     getUrl: async ({ params }) => {
+      const auth = await authorizeApi(canReadUrls)
+      if (!auth.ok) return auth.response
       const urlRecord = await urlService.getUrlByShortCode(params.shortCode)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
       return { status: 200, body: urlRecord }
     },
 
     updateUrl: async ({ params, body }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       const urlRecord = await urlService.updateUrl(params.shortCode, body.url)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
       revalidateUrlCodes([urlRecord.short_code, ...urlRecord.aliases])
@@ -47,25 +72,43 @@ const handler = createNextHandler(
     },
 
     patchUrl: async ({ params, body }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       const urlRecord = await urlService.patchUrl(params.shortCode, body)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
       return { status: 200, body: urlRecord }
     },
 
     deleteUrl: async ({ params }) => {
-      const deletedCodes = await urlService.deleteUrlWithCodes(params.shortCode)
-      if (!deletedCodes)
-        return { status: 404, body: { error: "URL not found" } }
-      revalidateUrlCodes(deletedCodes)
-      return { status: 204, body: undefined }
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
+      try {
+        const deletedCodes = await urlService.deleteUrlWithCodes(
+          params.shortCode
+        )
+        if (!deletedCodes)
+          return { status: 404, body: { error: "URL not found" } }
+        revalidateUrlCodes(deletedCodes)
+        return { status: 204, body: undefined }
+      } catch (error) {
+        if (error instanceof BioError && error.status === 409)
+          return { status: 409, body: { error: error.message } }
+        throw error
+      }
     },
 
-    getAllTags: async () => ({
-      status: 200,
-      body: await urlService.getAllTags(),
-    }),
+    getAllTags: async () => {
+      const auth = await authorizeApi(canReadUrls)
+      if (!auth.ok) return auth.response
+      return {
+        status: 200,
+        body: await urlService.getAllTags(),
+      }
+    },
 
     addTag: async ({ params, body }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       const urlRecord = await urlService.getUrlByShortCode(params.shortCode)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
       try {
@@ -82,6 +125,8 @@ const handler = createNextHandler(
     },
 
     removeTag: async ({ params }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       const urlRecord = await urlService.getUrlByShortCode(params.shortCode)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
       const deleted = await urlService.removeTag(urlRecord.id, params.tagName)
@@ -90,14 +135,18 @@ const handler = createNextHandler(
     },
 
     addAlias: async ({ params, body }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       const urlRecord = await urlService.getUrlByShortCode(params.shortCode)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
       try {
         const affectedCodes = await urlService.addAlias(
           urlRecord.id,
-          body.aliasCode
+          body.aliasCode,
+          canWriteBio(auth.caller.roles)
         )
         revalidateUrlCodes(affectedCodes)
+        revalidateBio()
         const aliasRow = await urlService.getAliasRow(
           urlRecord.id,
           body.aliasCode
@@ -109,6 +158,8 @@ const handler = createNextHandler(
           }
         return { status: 201, body: aliasRow }
       } catch (error) {
+        if (error instanceof BioLinkMergeForbiddenError)
+          return { status: 403, body: { error: error.message } }
         return {
           status: 400,
           body: {
@@ -120,6 +171,8 @@ const handler = createNextHandler(
     },
 
     removeAlias: async ({ params }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       const urlRecord = await urlService.getUrlByShortCode(params.shortCode)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
       const deleted = await urlService.removeAlias(
@@ -132,6 +185,8 @@ const handler = createNextHandler(
     },
 
     promoteAlias: async ({ params }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
       const urlRecord = await urlService.getUrlByShortCode(params.shortCode)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
       try {
@@ -141,6 +196,7 @@ const handler = createNextHandler(
         )
         if (!updated) return { status: 404, body: { error: "Alias not found" } }
         revalidateUrlCodes([updated.short_code, ...updated.aliases])
+        revalidateBio()
         return { status: 200, body: updated }
       } catch (error) {
         return {
@@ -156,19 +212,38 @@ const handler = createNextHandler(
     },
 
     getAnalytics: async ({ params }) => {
+      const auth = await authorizeApi(canReadUrls)
+      if (!auth.ok) return auth.response
       const analytics = await analyticsService.getAnalytics(params.shortCode)
       if (!analytics) return { status: 404, body: { error: "URL not found" } }
       return { status: 200, body: analytics }
     },
+
+    bio: bioHandlers,
   },
   { handlerType: "app-router", basePath: "/api" }
 )
 
+/**
+ * ts-rest parses and validates the request body before invoking any route
+ * handler. Reject unauthenticated callers up front so anonymous requests
+ * cannot trigger body parsing on mutating methods.
+ */
+async function guardedHandler(request: NextRequest): Promise<Response> {
+  const ctx = await getAuthContext()
+  if (!ctx.authenticated) {
+    return Response.json(UNAUTHENTICATED_RESPONSE.body, {
+      status: UNAUTHENTICATED_RESPONSE.status,
+    })
+  }
+  return handler(request)
+}
+
 export {
+  guardedHandler as DELETE,
   handler as GET,
-  handler as POST,
-  handler as PUT,
-  handler as PATCH,
-  handler as DELETE,
   handler as OPTIONS,
+  guardedHandler as PATCH,
+  guardedHandler as POST,
+  guardedHandler as PUT,
 }

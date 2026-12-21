@@ -1,4 +1,6 @@
+import { NextRequest } from "next/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { DELETE } from "@/app/api/[...ts-rest]/route"
 import { contract } from "./contract"
 import { isLookupableShortCode, isSafeHttpUrl } from "./validations"
 
@@ -18,12 +20,29 @@ vi.mock("next/cache", () => ({
   unstable_cache: unstableCacheMock,
 }))
 
+// Server actions require an authorized session; sign in as admin by default.
+const { getAuthContextMock } = vi.hoisted(() => ({
+  getAuthContextMock: vi.fn(async () => ({
+    authenticated: true,
+    role: "admin",
+    roles: ["admin"],
+  })),
+}))
+
+vi.mock("./auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./auth")>()),
+  getAuthContext: getAuthContextMock,
+}))
+
 import {
   addAliasDirect,
+  deleteUrlAction,
   promoteAliasAction,
   removeAlias,
   renameShortCodeAction,
 } from "./actions"
+import { BIO_CACHE_TAG } from "./bio-cache"
+import { BioError } from "./bio-service"
 import {
   resolveClickTargetCached,
   revalidateAllUrlTargets,
@@ -144,6 +163,7 @@ describe("url-cache helpers", () => {
     await addAliasDirect(1, "merged")
     expect(revalidateTagMock).toHaveBeenCalledWith("url-code:merged")
     expect(revalidateTagMock).toHaveBeenCalledWith("url-code:reparented")
+    expect(revalidateTagMock).toHaveBeenCalledWith(BIO_CACHE_TAG)
     addSpy.mockRestore()
 
     revalidateTagMock.mockClear()
@@ -152,6 +172,7 @@ describe("url-cache helpers", () => {
       .mockResolvedValue(true)
     await removeAlias(1, "old-alias")
     expect(revalidateTagMock).toHaveBeenCalledWith("url-code:old-alias")
+    expect(revalidateTagMock).not.toHaveBeenCalledWith(BIO_CACHE_TAG)
     removeSpy.mockRestore()
 
     revalidateTagMock.mockClear()
@@ -173,6 +194,7 @@ describe("url-cache helpers", () => {
     await renameShortCodeAction("oldcode", "newcode")
     expect(revalidateTagMock).toHaveBeenCalledWith("url-code:oldcode")
     expect(revalidateTagMock).toHaveBeenCalledWith("url-code:newcode")
+    expect(revalidateTagMock).toHaveBeenCalledWith(BIO_CACHE_TAG)
     renameSpy.mockRestore()
 
     revalidateTagMock.mockClear()
@@ -192,6 +214,48 @@ describe("url-cache helpers", () => {
     await promoteAliasAction(1, "promoted")
     expect(revalidateTagMock).toHaveBeenCalledWith("url-code:promoted")
     expect(revalidateTagMock).toHaveBeenCalledWith("url-code:demoted")
+    expect(revalidateTagMock).toHaveBeenCalledWith(BIO_CACHE_TAG)
     promoteSpy.mockRestore()
+  })
+
+  it("reports blocked and missing deletions through REST and the server action", async () => {
+    const message = "This short link is used by a bio block"
+    const deleteSpy = vi.spyOn(urlService, "deleteUrlWithCodes")
+    const request = (code: string) =>
+      new NextRequest(`https://example.org/api/urls/${code}`, {
+        method: "DELETE",
+      })
+    try {
+      deleteSpy.mockRejectedValue(new BioError(409, message))
+      const blocked = await DELETE(request("used"))
+      expect(blocked.status).toBe(409)
+      expect(await blocked.json()).toEqual({ error: message })
+      expect(await deleteUrlAction("used")).toEqual({ error: message })
+
+      deleteSpy.mockResolvedValue(null)
+      const missing = await DELETE(request("missing"))
+      expect(missing.status).toBe(404)
+      expect(await deleteUrlAction("missing")).toEqual({
+        error: "URL not found",
+      })
+      expect(revalidateTagMock).not.toHaveBeenCalled()
+    } finally {
+      deleteSpy.mockRestore()
+    }
+  })
+
+  it("neither mutates nor invalidates when the caller is not authorized", async () => {
+    revalidateTagMock.mockClear()
+    getAuthContextMock.mockResolvedValueOnce({
+      authenticated: false,
+      reason: "unauthenticated",
+    } as never)
+    const addSpy = vi.spyOn(urlService, "addAlias")
+    await expect(addAliasDirect(1, "blocked")).rejects.toThrow(
+      /Authentication required/
+    )
+    expect(addSpy).not.toHaveBeenCalled()
+    expect(revalidateTagMock).not.toHaveBeenCalled()
+    addSpy.mockRestore()
   })
 })

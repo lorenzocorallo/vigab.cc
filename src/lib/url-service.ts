@@ -1,5 +1,6 @@
 import { nanoid } from "nanoid"
 import type { Pool, PoolClient } from "pg"
+import { toBioError } from "./bio-service"
 import { getPool } from "./db"
 import {
   AliasStatsResult,
@@ -10,7 +11,7 @@ import {
   URLRecords,
   type UrlRecord,
 } from "./schemas"
-import { destinationSchema, shortCodeValidator } from "./validations"
+import { destinationSchema, newShortCodeValidator } from "./validations"
 
 export interface ClickTarget {
   urlId: number
@@ -20,6 +21,12 @@ export interface ClickTarget {
 
 /** Attempts at drawing an unused generated code before giving up. */
 const GENERATED_CODE_ATTEMPTS = 5
+
+export class BioLinkMergeForbiddenError extends Error {
+  constructor() {
+    super("You need permission to edit Bio blocks to merge this short link.")
+  }
+}
 
 export class UrlService {
   private pool: Pool
@@ -34,12 +41,13 @@ export class UrlService {
     originalUrl: string,
     customShortCode?: string,
     aliases?: string[],
-    tags?: string[]
+    tags?: string[],
+    allowBioLinkMerge = false
   ): Promise<UrlRecord> {
     destinationSchema.parse(originalUrl)
     let shortCode: string
     if (customShortCode) {
-      shortCode = shortCodeValidator.parse(customShortCode)
+      shortCode = newShortCodeValidator.parse(customShortCode)
       if (await this.codeExists(shortCode)) {
         throw new Error(
           "Short code already exists. Please choose a different one."
@@ -62,7 +70,7 @@ export class UrlService {
         rows: [row],
       } = await client.query(sql, params)
       for (const alias of aliases ?? []) {
-        await this.insertAlias(client, row.id, alias)
+        await this.insertAlias(client, row.id, alias, allowBioLinkMerge)
       }
       if (tags?.length) {
         await client.query(
@@ -322,7 +330,7 @@ export class UrlService {
       ]
     } catch (e) {
       await client.query("ROLLBACK")
-      throw e
+      throw toBioError(e, "deleteUrl")
     } finally {
       client.release()
     }
@@ -429,11 +437,20 @@ export class UrlService {
    * applicable). Returns every short code / alias whose cached target changed
    * so callers can invalidate them precisely.
    */
-  async addAlias(urlId: number, aliasCode: string): Promise<string[]> {
+  async addAlias(
+    urlId: number,
+    aliasCode: string,
+    allowBioLinkMerge = false
+  ): Promise<string[]> {
     const client = await this.pool.connect()
     try {
       await client.query("BEGIN")
-      const affectedCodes = await this.insertAlias(client, urlId, aliasCode)
+      const affectedCodes = await this.insertAlias(
+        client,
+        urlId,
+        aliasCode,
+        allowBioLinkMerge
+      )
       await client.query("COMMIT")
       return affectedCodes
     } catch (e) {
@@ -447,9 +464,10 @@ export class UrlService {
   private async insertAlias(
     client: PoolClient,
     urlId: number,
-    aliasCode: string
+    aliasCode: string,
+    allowBioLinkMerge: boolean
   ) {
-    shortCodeValidator.parse(aliasCode)
+    newShortCodeValidator.parse(aliasCode)
     const affectedCodes = [aliasCode]
     // Lock both rows inside the transaction to prevent races
     const [currentRes, oldUrlRes] = await Promise.all([
@@ -474,6 +492,13 @@ export class UrlService {
       }
 
       const oldUrlId: number = oldUrlRes.rows[0].id
+      if (!allowBioLinkMerge) {
+        const linked = await client.query(
+          "SELECT 1 FROM bio_blocks WHERE url_id = $1 LIMIT 1",
+          [oldUrlId]
+        )
+        if (linked.rows.length) throw new BioLinkMergeForbiddenError()
+      }
       const oldClickCount: number = oldUrlRes.rows[0].click_count
       const oldLastClickedAt: Date | null = oldUrlRes.rows[0].last_clicked_at
 
@@ -550,6 +575,13 @@ export class UrlService {
       // the target's. Unique counts are summed, so a visitor seen on both
       // links on the same day counts twice in the link-wide scope.
       await this.moveAnalytics(client, oldUrlId, urlId, newAliasId)
+
+      if (allowBioLinkMerge) {
+        await client.query(
+          "UPDATE bio_blocks SET url_id = $1, updated_at = CURRENT_TIMESTAMP WHERE url_id = $2",
+          [urlId, oldUrlId]
+        )
+      }
 
       // Delete the old URL row (url_tags and leftover analytics cascade)
       await client.query("DELETE FROM urls WHERE id = $1", [oldUrlId])
@@ -747,7 +779,7 @@ export class UrlService {
     oldCode: string,
     newCode: string
   ): Promise<UrlRecord | null> {
-    shortCodeValidator.parse(newCode)
+    newShortCodeValidator.parse(newCode)
     if (newCode === oldCode) return this.getUrlByShortCode(oldCode)
     const [inUrls, inAliases] = await Promise.all([
       this.pool.query("SELECT 1 FROM urls WHERE short_code = $1", [newCode]),

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { AnalyticsService } from "./analytics-service"
+import { AnalyticsService, BIO_SCOPE } from "./analytics-service"
+import { BioError, BioService } from "./bio-service"
 import { resetDatabase } from "./test-postgres"
 import { UrlService } from "./url-service"
 
@@ -16,16 +17,33 @@ describe("UrlService (PostgreSQL)", () => {
     ctx = await setup()
   })
 
-  it("rolls back a whole creation on a late collision", async () => {
+  it("rolls back a whole creation and its bio block moves on a late collision", async () => {
     await ctx.service.createShortUrl("https://example.org", "taken")
+    const absorbed = await ctx.service.createShortUrl(
+      "https://another.org",
+      "early"
+    )
+    const bio = new BioService({ pool: ctx.pool })
+    await bio.upsertRootBioPage({ display_name: "Bio" })
+    await bio.createBlock({ block_type: "link", url_id: absorbed.id })
+
     await expect(
-      ctx.service.createShortUrl("https://another.org", "fresh", [
-        "early",
-        "taken",
-      ])
+      ctx.service.createShortUrl(
+        "https://another.org",
+        "fresh",
+        ["early", "taken"],
+        undefined,
+        true
+      )
     ).rejects.toThrow(/different URL/)
-    expect(await ctx.service.resolveClickTarget("early")).toBeNull()
+    expect(await ctx.service.resolveClickTarget("early")).toMatchObject({
+      urlId: absorbed.id,
+      aliasId: null,
+    })
     expect(await ctx.service.resolveClickTarget("fresh")).toBeNull()
+    expect((await bio.getRootBioPage())?.blocks).toMatchObject([
+      { url_id: absorbed.id, short_code: "early" },
+    ])
   })
 
   it("draws a new generated code when the first one is already used", async () => {
@@ -221,20 +239,99 @@ describe("UrlService (PostgreSQL)", () => {
     expect(await ctx.service.deleteUrlWithCodes("primary")).toBeNull()
   })
 
+  it("rejects deletion of a short link used by the bio and keeps the block and alias", async () => {
+    const url = await ctx.service.createShortUrl(
+      "https://example.org",
+      "used",
+      ["used-alias"]
+    )
+    const bio = new BioService({ pool: ctx.pool })
+    await bio.upsertRootBioPage({ display_name: "Bio" })
+    const block = await bio.createBlock({ block_type: "link", url_id: url.id })
+
+    await expect(ctx.service.deleteUrl("used")).rejects.toBeInstanceOf(BioError)
+    await expect(ctx.service.deleteUrlWithCodes("used")).rejects.toMatchObject({
+      status: 409,
+      message: "This short link is used by a bio block",
+    })
+    expect((await bio.getRootBioPage())?.blocks).toMatchObject([
+      { id: block.id, url_id: url.id, short_code: "used" },
+    ])
+    expect(await ctx.service.resolveClickTarget("used-alias")).toMatchObject({
+      urlId: url.id,
+    })
+  })
+
   it("returns affected codes including re-parented aliases when addAlias merges a same-destination URL", async () => {
     const target = await ctx.service.createShortUrl(
       "https://same.example.com",
       "keep"
     )
-    await ctx.service.createShortUrl("https://same.example.com", "merge-me", [
-      "child-alias",
+    const absorbed = await ctx.service.createShortUrl(
+      "https://same.example.com",
+      "merge-me",
+      ["child-alias"]
+    )
+    const bio = new BioService({ pool: ctx.pool })
+    await bio.upsertRootBioPage({ display_name: "Bio" })
+    const block = await bio.createBlock({
+      block_type: "link",
+      url_id: absorbed.id,
+    })
+
+    const other = await ctx.service.createShortUrl(
+      "https://example.org",
+      "other"
+    )
+    await expect(ctx.service.addAlias(other.id, "merge-me")).rejects.toThrow(
+      /different URL/
+    )
+    expect((await bio.getRootBioPage())?.blocks).toMatchObject([
+      { id: block.id, url_id: absorbed.id, short_code: "merge-me" },
     ])
 
-    const affected = await ctx.service.addAlias(target.id, "merge-me")
+    await expect(ctx.service.addAlias(target.id, "merge-me")).rejects.toThrow(
+      /permission to edit Bio blocks/
+    )
+    expect((await bio.getRootBioPage())?.blocks).toMatchObject([
+      { url_id: absorbed.id, short_code: "merge-me" },
+    ])
+    const affected = await ctx.service.addAlias(target.id, "merge-me", true)
     expect(new Set(affected)).toEqual(new Set(["merge-me", "child-alias"]))
 
     const mergedTarget = await ctx.service.resolveClickTarget("child-alias")
     expect(mergedTarget?.urlId).toBe(target.id)
+    expect((await bio.getRootBioPage())?.blocks).toMatchObject([
+      { id: block.id, url_id: target.id, short_code: "keep" },
+    ])
+  })
+
+  it("moves bio blocks when creating a URL that absorbs an initial alias", async () => {
+    const destination = "https://same.example.org"
+    const absorbed = await ctx.service.createShortUrl(destination, "absorbed", [
+      "child-alias",
+    ])
+    const bio = new BioService({ pool: ctx.pool })
+    await bio.upsertRootBioPage({ display_name: "Bio" })
+    await bio.createBlock({ block_type: "link", url_id: absorbed.id })
+
+    await expect(
+      ctx.service.createShortUrl(destination, "created", ["absorbed"])
+    ).rejects.toThrow(/permission to edit Bio blocks/)
+    expect(await ctx.service.resolveClickTarget("created")).toBeNull()
+    const created = await ctx.service.createShortUrl(
+      destination,
+      "created",
+      ["absorbed"],
+      undefined,
+      true
+    )
+    expect(created.aliases).toEqual(
+      expect.arrayContaining(["absorbed", "child-alias"])
+    )
+    expect((await bio.getRootBioPage())?.blocks).toMatchObject([
+      { url_id: created.id, short_code: "created" },
+    ])
   })
 
   it("keeps the absorbed URL's analytics history when addAlias merges it", async () => {
@@ -243,7 +340,13 @@ describe("UrlService (PostgreSQL)", () => {
       secret: "test-secret-0123456789",
     })
     const at = new Date("2026-07-18T10:30:00Z")
-    const visit = (ip: string) => ({ ip, userAgent: "ua", country: "IT", at })
+    const visit = (ip: string) => ({
+      ip,
+      userAgent: "ua",
+      country: "IT",
+      at,
+      fromBio: true,
+    })
 
     const keep = await ctx.service.createShortUrl(
       "https://same.example",
@@ -287,6 +390,10 @@ describe("UrlService (PostgreSQL)", () => {
       clicks_count: 3,
       unique_estimated_count: 3,
     })
+    expect(await day(BIO_SCOPE)).toEqual({
+      clicks_count: 3,
+      unique_estimated_count: 3,
+    })
     expect(await day(0)).toEqual({ clicks_count: 1, unique_estimated_count: 1 })
     expect(await day(newAliasId ?? -99)).toEqual({
       clicks_count: 1,
@@ -302,6 +409,12 @@ describe("UrlService (PostgreSQL)", () => {
       [keep.id]
     )
     expect(countries.rows[0].total).toBe(3)
+
+    await ctx.service.promoteAlias(keep.id, "absorbed")
+    expect(await day(BIO_SCOPE)).toEqual({
+      clicks_count: 3,
+      unique_estimated_count: 3,
+    })
   })
 
   it("rolls back rename, promotion and destination changes if the read-back fails", async () => {
