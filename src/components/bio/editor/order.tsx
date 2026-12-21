@@ -12,31 +12,78 @@ import {
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
-import { GripVertical, Trash2 } from "lucide-react"
+import {
+  Copy,
+  Eye,
+  EyeOff,
+  GripVertical,
+  Heading,
+  ImageIcon,
+  Link2,
+  Star,
+  Trash2,
+  TriangleAlert,
+  Type,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
-import type { Block } from "./model"
+import { cn } from "@/lib/utils"
+import { blockNames } from "./block-panel"
+import { BlockGlyph } from "./fields"
+import { type Block, blockProblem } from "./model"
 
 type Props = {
   blocks: Block[]
   disabled: boolean
   move: (from: number, to: number) => void
   edit: (b: Block) => void
+  toggle: (b: Block) => void
   remove: (b: Block) => void
   counts?: Record<string, number>
 }
+
+const typeIcons = {
+  link: Link2,
+  social: Link2,
+  section: Heading,
+  text: Type,
+  copy: Copy,
+  image: ImageIcon,
+}
+
+function schedule(b: Block) {
+  const now = Date.now()
+  if (b.ends_at && +new Date(b.ends_at) <= now) return "Ended"
+  if (b.starts_at && +new Date(b.starts_at) > now) return "Scheduled"
+  return null
+}
+
 function Row({
-  blocks,
-  index,
+  block: b,
   disabled,
-  move,
   edit,
+  toggle,
   remove,
   counts,
-}: Props & { index: number }) {
-  const b = blocks[index]
-  const { attributes, listeners, setNodeRef, transform, transition } =
-    useSortable({ id: b.id, disabled })
-  const name = b.title || b.block_type
+}: Omit<Props, "blocks" | "move"> & { block: Block }) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: b.key, disabled })
+  const name = b.title || b.subtitle || b.content || blockNames[b.block_type]
+  const problem = blockProblem(b)
+  const TypeIcon = typeIcons[b.block_type]
+  const details = [
+    blockNames[b.block_type],
+    !b.is_active && "Hidden",
+    schedule(b),
+    b.opaque ? "Private short link" : b.short_code && `/${b.short_code}`,
+    counts && b.url_id && `${counts[b.url_id] ?? 0} clicks in 30 days`,
+  ].filter(Boolean)
+
   return (
     <li
       ref={setNodeRef}
@@ -46,50 +93,83 @@ function Row({
           : undefined,
         transition,
       }}
-      className="flex items-center gap-1 rounded-lg border p-2 bg-card"
+      className={cn(
+        "relative flex items-center gap-1 rounded-lg border bg-card p-1.5",
+        b.block_type === "section" && "mt-4 first:mt-0",
+        isDragging && "z-10 border-primary shadow-lg"
+      )}
     >
       <Button
+        type="button"
         variant="ghost"
-        size="icon"
-        className="touch-none"
+        size="icon-sm"
+        className="w-6 cursor-grab touch-none text-muted-foreground"
         {...attributes}
         {...listeners}
         disabled={disabled}
-        aria-label={`Drag ${name}`}
+        aria-label={`Move ${name}`}
       >
         <GripVertical />
       </Button>
       <button
         type="button"
-        className="min-w-0 flex-1 text-left"
-        disabled={disabled || ["copy", "image"].includes(b.block_type)}
+        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md p-1 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        disabled={disabled}
         onClick={() => edit(b)}
       >
-        <strong className="block truncate">{name}</strong>
-        <span className="text-xs text-muted-foreground">
-          {b.bento_size} · {b.is_active ? "Active" : "Inactive"}{" "}
-          {b.opaque
-            ? "· Private short link"
-            : b.short_code && `· /${b.short_code}`}{" "}
-          {counts && b.url_id ? `· ${counts[b.url_id] ?? 0} clicks (30d)` : ""}
+        <span
+          className={cn(
+            "grid size-8 shrink-0 place-items-center rounded-md bg-muted",
+            !b.is_active && "opacity-50"
+          )}
+          style={
+            b.color ? { boxShadow: `inset 0 0 0 2px ${b.color}` } : undefined
+          }
+        >
+          {b.icon_key ? (
+            <BlockGlyph name={b.icon_key} />
+          ) : (
+            <TypeIcon className="size-4" />
+          )}
+        </span>
+        <span className={cn("min-w-0 flex-1", !b.is_active && "opacity-60")}>
+          <span className="flex items-center gap-1.5 text-sm font-medium">
+            <span className="truncate">{name}</span>
+            {b.is_featured && (
+              <Star
+                aria-label="Featured"
+                className="size-3 shrink-0 fill-current"
+              />
+            )}
+          </span>
+          {problem ? (
+            <span className="flex items-center gap-1 text-xs text-amber-300">
+              <TriangleAlert className="size-3" /> {problem}
+            </span>
+          ) : (
+            <span className="block truncate text-xs text-muted-foreground">
+              {details.join(" · ")}
+            </span>
+          )}
         </span>
       </button>
-      {[-1, 1].map((d) => (
-        <Button
-          key={d}
-          variant="outline"
-          size="icon"
-          disabled={disabled || !blocks[index + d]}
-          aria-label={`Move ${name} ${d < 0 ? "up" : "down"}`}
-          onClick={() => move(index, index + d)}
-        >
-          {d < 0 ? "↑" : "↓"}
-        </Button>
-      ))}
       <Button
+        type="button"
         variant="ghost"
-        size="icon"
+        size="icon-sm"
+        aria-label={b.is_active ? `Hide ${name}` : `Show ${name}`}
+        title={b.is_active ? "Hide" : "Show"}
+        disabled={disabled}
+        onClick={() => toggle(b)}
+      >
+        {b.is_active ? <Eye /> : <EyeOff />}
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
         aria-label={`Delete ${name}`}
+        title="Delete"
         disabled={disabled}
         onClick={() => remove(b)}
       >
@@ -98,28 +178,27 @@ function Row({
     </li>
   )
 }
-export function Order(props: Props) {
+
+export function Order({ blocks, move, ...row }: Props) {
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   )
-  const ids = props.blocks.map((b) => b.id)
+  const keys = blocks.map((b) => b.key)
   return (
     <DndContext
+      id="bio-blocks"
       sensors={sensors}
       collisionDetection={closestCenter}
       onDragEnd={({ active, over }) => {
         if (over && active.id !== over.id)
-          props.move(
-            ids.indexOf(Number(active.id)),
-            ids.indexOf(Number(over.id))
-          )
+          move(keys.indexOf(String(active.id)), keys.indexOf(String(over.id)))
       }}
     >
-      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+      <SortableContext items={keys} strategy={verticalListSortingStrategy}>
         <ol className="space-y-2">
-          {ids.map((id, index) => (
-            <Row key={id} {...props} index={index} />
+          {blocks.map((block) => (
+            <Row key={block.key} block={block} {...row} />
           ))}
         </ol>
       </SortableContext>

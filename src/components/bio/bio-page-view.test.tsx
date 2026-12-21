@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
+import { bioStyleSchema } from "@/lib/validations"
 import { BioPageView, type BioPageViewProps } from "./bio-page-view"
 import styles from "./bio-page-view.module.css"
 
@@ -18,6 +19,9 @@ function block(position: number, patch: Partial<Block>): Block {
     icon_key: null,
     url_id: null,
     direct_url: null,
+    image_url: null,
+    image_alt: null,
+    color: null,
     ...patch,
   }
 }
@@ -32,6 +36,7 @@ const page: BioPageViewProps["page"] = {
   avatar_url: null,
   avatar_alt: "",
   accent_color: null,
+  style: bioStyleSchema.parse({}),
 }
 
 const blocks = [
@@ -164,4 +169,38 @@ it("recognizes nested GitLab projects and excludes site and project navigation",
   expect(html.match(/data-kind="repository"/g)).toHaveLength(1)
   expect(html).toContain(`class="${styles.metaLabel}">team/sub/project</span>`)
   expect(html).toContain('role="img" aria-label="In evidenza"')
+})
+
+it("renders image and copy cards, colors and icon-only socials", () => {
+  const html = renderToStaticMarkup(
+    <BioPageView
+      page={{ ...page, style: { ...page.style, socials: "icons" } }}
+      blocks={[
+        block(0, {
+          block_type: "image",
+          image_url: "/bio-assets/cover.webp",
+          image_alt: "Cover",
+          direct_url: "https://example.com/",
+        }),
+        block(1, { block_type: "image", image_url: "https://evil.test/a.png" }),
+        block(2, { block_type: "copy", title: "Discord", content: "me#1" }),
+        block(3, { block_type: "copy", title: "Empty copy" }),
+        block(4, { block_type: "text", title: "Tinted", color: "#ff8800" }),
+        block(5, {
+          block_type: "social",
+          title: "GitHub",
+          icon_key: "github",
+          direct_url: "https://github.com/example",
+        }),
+      ]}
+    />
+  )
+  expect(html).toContain('alt="Cover"')
+  expect(html).toContain('href="https://example.com/"')
+  expect(html).not.toContain("evil.test")
+  expect(html).toMatch(/<button[^>]*>.*Discord.*Copia<\/span><\/button>/s)
+  expect(html).not.toContain("Empty copy")
+  expect(html).toContain("--card-fill:#ff8800;--card-on-fill:#000000")
+  expect(html).toContain('data-icon-only="true"')
+  expect(html).toContain(`class="${styles.hidden}">GitHub</span>`)
 })

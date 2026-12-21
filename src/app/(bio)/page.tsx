@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
+import { bioFontVariables } from "@/app/bio-fonts"
 import { BioPageView } from "@/components/bio/bio-page-view"
 import { getRootBioPageCached } from "@/lib/bio-cache"
 import { selectVisibleBlocks } from "@/lib/bio-visibility"
@@ -22,7 +23,7 @@ export default async function HomePage() {
 
   const blocks = selectVisibleBlocks(data.blocks, new Date())
   return (
-    <div className="grid min-h-svh">
+    <div className={`grid min-h-svh ${bioFontVariables}`}>
       <BioPageView page={data.page} blocks={blocks} />
     </div>
   )

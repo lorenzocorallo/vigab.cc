@@ -1,41 +1,167 @@
 .page {
   container: bio-page / inline-size;
-  background:
-    radial-gradient(
-      ellipse at 12% 0%,
-      color-mix(in srgb, var(--bio-accent) 10%, transparent),
-      transparent 38rem
-    ), var(--bio-background);
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background: var(--bio-background);
   color: var(--bio-text);
   font-family: var(--bio-body-font);
   line-height: 1.5;
   overflow-wrap: anywhere;
   white-space: pre-line;
-}
-
-.page[data-bio-theme="minimal-dark"] {
-  --bio-background: #101113;
-  --bio-surface: #1b1c20;
-  --bio-border: #33353a;
-  --bio-text: #f0f3f1;
-  --bio-muted: #b6bfb8;
-  --bio-detail: #779989;
-  --bio-radius: 22px;
   --bio-body-font: system-ui, sans-serif;
   --bio-heading-font: var(--bio-body-font);
+  --bio-card-background: var(--bio-surface);
+  --bio-card-border: var(--bio-border);
+  --bio-card-shadow: none;
 }
 
-.page[data-bio-theme="warm-editorial"] {
-  --bio-background: #f5f1e8;
-  --bio-surface: #fffaf0;
-  --bio-border: #dfd3bf;
-  --bio-text: #2e261e;
-  --bio-muted: #675b4d;
-  --bio-detail: #c4663b;
-  --bio-radius: 10px;
-  --bio-body-font: system-ui, sans-serif;
-  --bio-heading-font: Georgia, serif;
+/* Fonts */
+
+.page[data-font="grotesk"] {
+  --bio-body-font: var(--bio-font-grotesk), system-ui, sans-serif;
 }
+
+.page[data-font="rounded"] {
+  --bio-body-font: var(--bio-font-rounded), ui-rounded, system-ui, sans-serif;
+}
+
+.page[data-font="serif"] {
+  --bio-heading-font: var(--bio-font-serif), Georgia, serif;
+}
+
+.page[data-font="display"] {
+  --bio-body-font: var(--bio-font-display), system-ui, sans-serif;
+}
+
+.page[data-font="mono"] {
+  --bio-body-font: var(--bio-font-mono), ui-monospace, monospace;
+}
+
+/* Corners */
+
+.page[data-corners="sharp"] {
+  --bio-radius: 0px;
+}
+
+.page[data-corners="soft"] {
+  --bio-radius: 10px;
+}
+
+.page[data-corners="round"] {
+  --bio-radius: 22px;
+}
+
+.page[data-corners="extra"] {
+  --bio-radius: 34px;
+}
+
+/* Card styles */
+
+.page[data-cards="solid"] {
+  --bio-card-shadow: 0 1px 2px #0000000a, 0 8px 24px -12px #00000026;
+}
+
+.page[data-cards="flat"] {
+  --bio-card-border: transparent;
+}
+
+.page[data-cards="outline"] {
+  --bio-card-background: transparent;
+}
+
+.page[data-cards="glass"] {
+  --bio-card-background: color-mix(in srgb, var(--bio-surface) 48%, transparent);
+  --bio-card-border: color-mix(in srgb, var(--bio-text) 18%, transparent);
+  --bio-card-shadow: inset 0 1px 0 #ffffff1f, 0 16px 32px -20px #00000066;
+}
+
+.page[data-cards="glass"] :is(.card, .socialLink) {
+  backdrop-filter: blur(18px) saturate(1.4);
+}
+
+.page[data-cards="pop"] {
+  --bio-card-border: var(--bio-text);
+  --bio-card-shadow: 5px 5px 0 var(--bio-text);
+}
+
+.page[data-cards="pop"] :is(.card, .socialLink) {
+  border-width: 2px;
+}
+
+/* Backgrounds */
+
+.page::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+}
+
+.page[data-background="glow"]::before {
+  background: radial-gradient(
+    ellipse at 12% 0%,
+    color-mix(in srgb, var(--bio-accent) 14%, transparent),
+    transparent 38rem
+  );
+}
+
+.page[data-background="dots"]::before {
+  background:
+    radial-gradient(
+      circle,
+      color-mix(in srgb, var(--bio-text) 18%, transparent) 1.2px,
+      transparent 1.6px
+    )
+    0 0 / 22px 22px;
+}
+
+.page[data-background="grid"]::before {
+  --line: color-mix(in srgb, var(--bio-accent) 20%, transparent);
+  background:
+    linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 44px 44px,
+    linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / 44px 44px;
+  mask-image: linear-gradient(#000, transparent min(100%, 56rem));
+}
+
+.page[data-background="aurora"]::before {
+  inset: -14rem -30%;
+  height: 64rem;
+  background:
+    radial-gradient(
+      ellipse 34% 40% at 30% 38%,
+      color-mix(in srgb, var(--bio-accent) 52%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      ellipse 32% 38% at 68% 34%,
+      oklch(from var(--bio-accent) l c calc(h + 70) / 0.42),
+      transparent
+    ),
+    radial-gradient(
+      ellipse 36% 34% at 52% 66%,
+      oklch(from var(--bio-accent) l c calc(h - 60) / 0.36),
+      transparent
+    );
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .page[data-background="aurora"][data-motion="true"]::before {
+    animation: drift 26s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes drift {
+  from {
+    transform: translate3d(-5%, -2%, 0) rotate(-5deg);
+  }
+  to {
+    transform: translate3d(5%, 4%, 0) rotate(7deg) scale(1.08);
+  }
+}
+
+/* Layout */
 
 .layout {
   display: grid;
@@ -51,6 +177,20 @@
   box-sizing: content-box;
 }
 
+.sections,
+.section,
+.cards {
+  display: grid;
+  min-inline-size: 0;
+  gap: 12px;
+}
+
+.sections {
+  gap: 32px;
+}
+
+/* Profile */
+
 .profile {
   display: grid;
   justify-items: center;
@@ -59,14 +199,24 @@
 }
 
 .avatar {
-  border-radius: 32%;
   box-shadow:
     0 0 0 4px var(--bio-background),
-    0 0 0 5px var(--bio-border);
-  margin-block-end: 8px;
-  border: 1px solid var(--bio-border);
+    0 0 0 6px var(--bio-accent);
+  margin-block-end: 10px;
   background: var(--bio-surface);
   object-fit: cover;
+}
+
+.page[data-avatar="squircle"] .avatar {
+  border-radius: 32%;
+}
+
+.page[data-avatar="circle"] .avatar {
+  border-radius: 50%;
+}
+
+.page[data-avatar="square"] .avatar {
+  border-radius: 6px;
 }
 
 .badge,
@@ -86,12 +236,14 @@
   font-family: var(--bio-heading-font);
   font-size: clamp(2.25rem, 4.5cqi, 3.25rem);
   font-weight: 650;
-  letter-spacing: -0.052em;
+  letter-spacing: -0.04em;
   line-height: 1.08;
+  text-wrap: balance;
 }
 
 .bio {
   max-inline-size: 46ch;
+  text-wrap: pretty;
 }
 
 .bio,
@@ -107,6 +259,7 @@
   justify-content: center;
   gap: 8px;
   list-style: none;
+  margin-block-start: 4px;
 }
 
 .socialLink {
@@ -114,12 +267,38 @@
   align-items: center;
   gap: 6px;
   min-block-size: 44px;
-  border: 1px solid var(--bio-border);
-  border-radius: 99px;
-  background: var(--bio-surface);
-  padding: 6px 12px;
+  border: 1px solid var(--bio-card-border);
+  border-radius: min(99px, calc(var(--bio-radius) * 4));
+  background: var(--bio-card-background);
+  padding: 6px 14px 6px 10px;
   font-size: 0.875rem;
   text-align: start;
+}
+
+.socialLink[data-icon-only="true"] {
+  inline-size: 46px;
+  block-size: 46px;
+  justify-content: center;
+  padding: 0;
+}
+
+.socialLink[data-icon-only="true"] .icon {
+  background: none;
+  color: inherit;
+}
+
+.socialLink[data-icon-only="true"] svg {
+  inline-size: 20px;
+  block-size: 20px;
+}
+
+.hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .icon {
@@ -128,26 +307,14 @@
   flex: none;
   inline-size: 24px;
   block-size: 24px;
-  border-radius: 7px;
-}
-
-.sections,
-.section,
-.cards {
-  display: grid;
-  min-inline-size: 0;
-  gap: 12px;
-}
-
-.sections {
-  gap: 28px;
+  border-radius: min(7px, var(--bio-radius));
 }
 
 .sectionHeader {
   display: grid;
   gap: 4px;
   letter-spacing: -0.02em;
-  padding-block-end: 8px;
+  padding-block-end: 4px;
 }
 
 .sectionHeader h2 {
@@ -156,19 +323,26 @@
   font-weight: 650;
 }
 
+/* Cards */
+
 .card {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
   min-inline-size: 0;
-  min-block-size: 56px;
-  border: 1px solid var(--bio-border);
+  min-block-size: 72px;
+  border: 1px solid var(--bio-card-border);
   border-radius: var(--bio-radius);
-  background: var(--bio-surface);
-  padding: 12px;
+  background-color: var(--bio-card-background);
+  box-shadow: var(--bio-card-shadow);
+  padding: 16px;
+  color: inherit;
+  text-align: start;
 }
 
 .cardCopy {
+  position: relative;
   display: grid;
   min-inline-size: 0;
   gap: 4px;
@@ -184,13 +358,8 @@
   font-size: 0.875rem;
 }
 
-.card {
-  position: relative;
-  padding: 16px;
-  box-shadow: 0 4px 12px #00000008;
-}
-
 .meta {
+  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -202,109 +371,198 @@
 }
 
 .meta .icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 11px;
+  width: 36px;
+  height: 36px;
+  border-radius: min(11px, var(--bio-radius));
+}
+
+.arrow,
+.copyLabel {
+  margin-inline-start: auto;
+  flex: none;
 }
 
 .arrow {
-  margin-inline-start: auto;
   font-size: 1.25rem;
   line-height: 1;
 }
 
-.card[data-featured="true"] {
+.copyLabel {
+  border: 1px solid currentColor;
+  border-radius: 99px;
+  padding: 3px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.copyLabel[data-done="true"] {
+  border-color: transparent;
   background: var(--bio-accent);
   color: var(--bio-on-accent);
+}
+
+.card[data-filled="true"] {
+  --fill: var(--card-fill, var(--bio-accent));
+  --on-fill: var(--card-on-fill, var(--bio-on-accent));
+  background-color: var(--fill);
+  color: var(--on-fill);
+}
+
+.page:not([data-cards="pop"]) .card[data-filled="true"] {
   border-color: transparent;
 }
 
-.card[data-featured="true"] :is(.cardSubtitle, .cardContent) {
+.card[data-filled="true"] :is(.cardSubtitle, .cardContent) {
   color: inherit;
 }
 
-.card[data-featured="true"] .icon {
-  background: var(--bio-on-accent);
-  color: var(--bio-accent);
+.card[data-filled="true"] :is(.icon, .copyLabel[data-done="true"]) {
+  background: var(--on-fill);
+  color: var(--fill);
 }
 
-.layout[data-layout="list"] .card {
-  min-height: 72px;
-  border-radius: 18px;
+.card[data-kind="image"] {
+  overflow: hidden;
+  align-items: end;
+  min-block-size: 200px;
 }
+
+.cover {
+  object-fit: cover;
+  transition: transform 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.card[data-kind="image"] .cardCopy {
+  margin: -16px;
+  padding: 48px 16px 16px;
+  flex: 1;
+  background: linear-gradient(transparent, #000000c7 60%);
+  color: #ffffff;
+}
+
+.card[data-kind="image"] .cardSubtitle {
+  color: #ffffffe0;
+}
+
+.card[data-kind="image"] :is(.meta, .arrow) {
+  position: absolute;
+  inset-block-start: 16px;
+  z-index: 1;
+}
+
+.card[data-kind="image"] .meta {
+  inset-inline-start: 16px;
+}
+
+.card[data-kind="image"] .meta > span:not(.icon),
+.card[data-kind="image"] .arrow {
+  display: grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 99px;
+  background: #0000008c;
+  color: #ffffff;
+  font-size: 1rem;
+}
+
+.card[data-kind="image"] .arrow {
+  inset-inline-end: 16px;
+}
+
+/* List */
 
 .layout[data-layout="list"] .metaLabel {
   display: none;
+}
+
+.layout[data-layout="list"] .meta {
+  flex: none;
 }
 
 .layout[data-layout="list"] .name {
   font-size: clamp(2rem, 6cqi, 2.6rem);
 }
 
+/* Bento */
+
 .layout[data-layout="bento"] .cards {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: minmax(148px, auto);
+  /* Two columns leave holes in an order made for four, so fill them. */
+  grid-auto-flow: dense;
 }
 
-.layout[data-layout="bento"] .card {
+.layout[data-layout="bento"] .card:not([data-kind="image"]) {
   align-items: start;
   flex-direction: column;
   justify-content: end;
   gap: 20px;
   padding: clamp(16px, 2cqi, 24px);
-  background-image: linear-gradient(135deg, #ffffff08, transparent);
 }
 
-.layout[data-layout="bento"] .meta {
+.layout[data-layout="bento"] .card:not([data-kind="image"]) .meta {
   margin-block-end: auto;
   padding-inline-end: 26px;
 }
 
-.layout[data-layout="bento"] .arrow {
+.layout[data-layout="bento"]
+  .card:not([data-kind="image"])
+  :is(.arrow, .copyLabel) {
   position: absolute;
   inset-block-start: 18px;
   inset-inline-end: 18px;
 }
 
-.layout[data-layout="bento"] a.card:not(:has(.meta)) {
+.layout[data-layout="bento"]
+  :is(a, button).card:not([data-kind="image"]):not(:has(.meta)) {
   padding-block-start: 50px;
 }
 
 .layout[data-layout="bento"] .cardTitle {
   font: 650 1.15rem / 1.18 var(--bio-heading-font);
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
 }
 
 .layout[data-layout="bento"]
-  .card[data-rich="true"]:not([data-size="1x1"])
+  .card[data-rich="true"]:not([data-size="1x1"], [data-size="1x2"])
   .cardTitle {
   font-size: clamp(1.6rem, 3cqi, 2.25rem);
 }
 
-.layout[data-layout="bento"] .card:not([data-size="1x1"]) {
+.layout[data-layout="bento"] .card:is([data-size^="2x"], [data-size="4x1"]) {
   grid-column: span 2;
 }
 
-.layout[data-layout="bento"] .card[data-size="2x2"] {
+.layout[data-layout="bento"] .card[data-size$="x2"] {
   grid-row: span 2;
   min-height: 308px;
 }
 
-.layout[data-layout="bento"] .card[data-kind="project"],
-.layout[data-layout="bento"] .card[data-featured="true"] {
-  background-image: repeating-radial-gradient(
+.layout[data-layout="bento"]
+  .card:is([data-kind="project"], [data-filled="true"]) {
+  --ring: color-mix(in srgb, currentColor 13%, transparent);
+  background-image: radial-gradient(
     circle at 100% 0%,
-    transparent 0 11px,
-    color-mix(in srgb, currentColor 12%, transparent) 12px 13px,
-    transparent 14px 18px
+    transparent 29px,
+    var(--ring) 30px 31px,
+    transparent 32px,
+    transparent 49px,
+    var(--ring) 50px 51px,
+    transparent 52px,
+    transparent 69px,
+    var(--ring) 70px 71px,
+    transparent 72px,
+    transparent 89px,
+    var(--ring) 90px 91px,
+    transparent 92px,
+    transparent 109px,
+    var(--ring) 110px 111px,
+    transparent 112px
   );
-  background-size: 160px 125px;
+  background-size: 120px 120px;
   background-repeat: no-repeat;
   background-position: top right;
-}
-
-.layout[data-layout="bento"] .card[data-kind="repository"] {
-  border-block-start: 3px solid var(--bio-detail);
 }
 
 .layout[data-layout="bento"] .card[data-kind="repository"] .meta {
@@ -317,52 +575,102 @@
   }
 }
 
-.page a {
-  transition:
-    border-color 150ms ease,
-    transform 150ms ease;
-}
-
-.page a:hover {
-  border-color: var(--bio-detail);
-  transform: translateY(-2px);
-}
-
-.page a:focus-visible {
-  outline: 2px solid var(--bio-text);
-  outline-offset: 3px;
-}
-
 @container bio-page (min-width: 640px) {
   .layout[data-layout="bento"] .cards {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-flow: row;
+  }
+
+  .layout[data-layout="bento"] .card[data-size="4x1"] {
+    grid-column: span 4;
   }
 }
 
 @container bio-page (min-width: 1024px) {
-  .layout[data-layout="bento"] {
+  .layout[data-layout="bento"][data-profile="side"] {
     grid-template-columns: 300px minmax(0, 1fr);
     gap: 40px;
   }
 
-  .layout[data-layout="bento"] .profile {
+  .layout[data-layout="bento"][data-profile="side"] .profile {
     position: sticky;
     inset-block-start: 24px;
     justify-items: start;
     text-align: start;
   }
 
-  .layout[data-layout="bento"] .socials {
+  .layout[data-layout="bento"][data-profile="side"] .socials {
     justify-content: start;
   }
 }
 
+/* Interaction */
+
+.page :is(a, button) {
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.arrow {
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (hover: hover) {
+  .page :is(a, button):hover {
+    border-color: var(--bio-accent);
+    transform: translateY(-3px);
+  }
+
+  .page[data-cards="pop"] :is(a, button):hover {
+    border-color: var(--bio-text);
+    transform: translate(-2px, -2px);
+  }
+
+  .page[data-cards="pop"] :is(a, button).card:hover {
+    box-shadow: 8px 8px 0 var(--bio-text);
+  }
+
+  .page a:hover .arrow {
+    transform: translate(2px, -2px);
+  }
+
+  .page a:hover .cover {
+    transform: scale(1.04);
+  }
+}
+
+.page :is(a, button):active {
+  transform: scale(0.98);
+}
+
+.page :is(a, button):focus-visible {
+  outline: 2px solid var(--bio-text);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* "backwards" lets go of transform afterwards, so hover still works. */
+  .page[data-motion="true"] :is(.profile, .card, .sectionHeader) {
+    animation: rise 480ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    animation-delay: calc(var(--index, 0) * 40ms);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .page a {
+  .page :is(a, button, .arrow, .cover) {
     transition: none;
   }
 
-  .page a:hover {
+  .page:not(#_) :is(a, button, .arrow, .cover) {
     transform: none;
   }
 }

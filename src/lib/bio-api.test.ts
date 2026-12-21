@@ -44,9 +44,11 @@ vi.mock("./db", async (importOriginal) => ({
 }))
 
 import { DELETE, GET, PATCH, POST, PUT } from "@/app/api/[...ts-rest]/route"
+import { GET as getAsset } from "@/app/bio-assets/[name]/route"
 import { GET as getOpenApi } from "@/app/openapi.json/route"
 import { BIO_CACHE_TAG } from "./bio-cache"
 import { bioService } from "./bio-service"
+import { bioStyleSchema } from "./validations"
 
 const FULL_PAGE = {
   display_name: "Gabriele",
@@ -59,6 +61,7 @@ const FULL_PAGE = {
   bio: "Short bio",
   avatar_url: "/bio-assets/me.png",
   avatar_alt: "Portrait",
+  style: bioStyleSchema.parse({}),
 }
 
 function setCaller(roles: Role[] | null) {
@@ -670,4 +673,114 @@ it("restricts batched bio counts to URL readers", async () => {
   const response = await counts()
   expect(response.status).toBe(200)
   expect(await response.json()).toEqual({})
+})
+
+describe("PUT /bio/document", () => {
+  const text = (title: string) => ({ block_type: "text" as const, title })
+
+  it("creates the page, then patches, adds, reorders and deletes in one save", async () => {
+    poolHolder.current = await resetDatabase()
+    setCaller(["admin"])
+    const first = await callApi("PUT", "/bio/document", {
+      revision: null,
+      page: FULL_PAGE,
+      blocks: ["A", "B"].map((title) => ({ id: null, fields: text(title) })),
+    })
+    expect(first.status).toBe(200)
+    const saved = await first.json()
+    const [a, b] = saved.blocks
+    expect(saved.page.style).toEqual(FULL_PAGE.style)
+
+    const body = {
+      revision: saved.page.updated_at,
+      page: {
+        ...FULL_PAGE,
+        theme_preset: "neo-brutal",
+        style: { ...FULL_PAGE.style, corners: "sharp" },
+      },
+      blocks: [
+        { id: null, fields: text("C") },
+        { id: b.id, fields: { title: "B2", color: "#ff8800" } },
+      ],
+    }
+    const second = await callApi("PUT", "/bio/document", body)
+    const next = await second.json()
+    expect(second.status).toBe(200)
+    expect(next.page).toMatchObject({
+      theme_preset: "neo-brutal",
+      style: { corners: "sharp" },
+    })
+    expect(next.blocks).toMatchObject([
+      { title: "C", position: 0 },
+      { id: b.id, title: "B2", color: "#ff8800", position: 1 },
+    ])
+
+    // The same revision again is stale, and a bad block saves nothing.
+    expect((await callApi("PUT", "/bio/document", body)).status).toBe(409)
+    const bad = await callApi("PUT", "/bio/document", {
+      ...body,
+      revision: next.page.updated_at,
+      page: { ...FULL_PAGE, display_name: "Lost" },
+      blocks: [{ id: a.id, fields: text("Deleted before") }],
+    })
+    expect(bad.status).toBe(404)
+    const root = await bioService.getRootBioPage()
+    expect(root?.page.display_name).toBe(FULL_PAGE.display_name)
+    expect(root?.blocks).toHaveLength(2)
+  })
+
+  it("keeps a short link the caller cannot see and refuses a new one", async () => {
+    const pool = await resetDatabase()
+    poolHolder.current = pool
+    const { page, urlId, shortBlock } = await seedPageWithBlocks(pool)
+    setCaller(["bio"])
+    const save = (fields: object) =>
+      callApi("PUT", "/bio/document", {
+        revision: page.updated_at,
+        page: FULL_PAGE,
+        blocks: [{ id: shortBlock.id, fields }],
+      })
+    expect((await save({ url_id: urlId })).status).toBe(403)
+    const { rows } = await pool.query("SELECT updated_at FROM bio_pages")
+    page.updated_at = new Date(rows[0].updated_at)
+    const response = await save({ title: "Renamed" })
+    expect(response.status).toBe(200)
+    expect((await response.json()).blocks[0]).toMatchObject({
+      title: "Renamed",
+      hasShortLink: true,
+    })
+    expect((await bioService.getRootBioPage())?.blocks[0].url_id).toBe(urlId)
+  })
+})
+
+it("stores uploads by content, serves them and drops old unused ones", async () => {
+  const pool = await resetDatabase()
+  poolHolder.current = pool
+  const png = Buffer.from("\x89PNG\r\n\x1a\nrest", "latin1")
+  const upload = (data: Buffer) =>
+    callApi("POST", "/bio/assets", { data: data.toString("base64") })
+  const read = (url: string) =>
+    getAsset(new Request("http://localhost"), {
+      params: Promise.resolve({ name: url.split("/").at(-1) ?? "" }),
+    })
+
+  setCaller(["viewer"])
+  expect((await upload(png)).status).toBe(403)
+  setCaller(["bio"])
+  expect((await upload(Buffer.from("<svg/>"))).status).toBe(400)
+
+  const { url } = await (await upload(png)).json()
+  expect(url).toMatch(/^\/bio-assets\/u-.*\.png$/)
+  const served = await read(url)
+  expect(served.headers.get("content-type")).toBe("image/png")
+  expect(Buffer.from(await served.arrayBuffer())).toEqual(png)
+
+  await bioService.upsertRootBioPage({ ...FULL_PAGE, avatar_url: url })
+  const unused = (await (await upload(png)).json()).url
+  await pool.query(
+    "UPDATE bio_assets SET created_at = now() - interval '2 day'"
+  )
+  await upload(png)
+  expect((await read(url)).status).toBe(200)
+  expect((await read(unused)).status).toBe(404)
 })

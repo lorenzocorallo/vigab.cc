@@ -2,8 +2,10 @@ import { initContract } from "@ts-rest/core"
 import z from "zod"
 import { BioBlockRecord, BioPageRecord } from "./schemas"
 import {
+  BIO_BENTO_SIZES,
   bioBlockPatchSchema,
   bioBlockSchema,
+  bioDocumentBlocksSchema,
   bioIdSchema,
   bioOrderSchema,
   bioPageSchema,
@@ -61,7 +63,7 @@ export const OpaqueBioBlockRecord = z.object({
   created_at: z.coerce.date(),
   updated_at: z.coerce.date(),
   block_type: z.enum(["link", "social", "image"]),
-  bento_size: z.enum(["1x1", "2x1", "2x2"]),
+  bento_size: z.enum(BIO_BENTO_SIZES),
   is_active: z.boolean(),
   is_featured: z.boolean(),
   starts_at: bioTimestamp.nullable(),
@@ -73,6 +75,7 @@ export const OpaqueBioBlockRecord = z.object({
   icon_key: z.string().max(40).nullable(),
   image_url: z.string().nullable(),
   image_alt: z.string().max(140).nullable(),
+  color: z.string().nullable(),
   hasShortLink: z.literal(true),
 })
 
@@ -83,6 +86,16 @@ export const BioPageWithBlocksResponse = z.object({
   blocks: z.array(BioBlockResponse),
 })
 
+export const bioDocumentPutSchema = z
+  .object({
+    /** `page.updated_at` the edit started from; null when no page existed. */
+    revision: z.string().datetime({ offset: true }).nullable(),
+    page: bioPagePutSchema,
+    blocks: bioDocumentBlocksSchema,
+  })
+  .strict()
+
+export type BioDocumentPutInput = z.infer<typeof bioDocumentPutSchema>
 export type BioPagePutInput = z.infer<typeof bioPagePutSchema>
 export type OpaqueBioBlock = z.infer<typeof OpaqueBioBlockRecord>
 export type BioBlockApiResponse = z.infer<typeof BioBlockResponse>
@@ -116,6 +129,28 @@ export const bioContract = c.router({
       400: APIError,
     },
     summary: "Create or replace the root bio page",
+  },
+  saveDocument: {
+    method: "PUT",
+    path: "/bio/document",
+    body: bioDocumentPutSchema,
+    responses: {
+      200: BioPageWithBlocksResponse,
+      400: APIError,
+      404: APIError,
+      409: APIError,
+    },
+    summary: "Save the root bio page and all its blocks in one transaction",
+  },
+  uploadAsset: {
+    method: "POST",
+    path: "/bio/assets",
+    body: z.object({ data: z.string().max(1_400_000) }).strict(),
+    responses: {
+      201: z.object({ url: z.string() }),
+      400: APIError,
+    },
+    summary: "Upload a base64 WebP, PNG or JPEG image of at most 1 MiB",
   },
   createBlock: {
     method: "POST",

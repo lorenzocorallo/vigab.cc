@@ -34,6 +34,8 @@ src/app/auth/login/route.ts           OIDC PKCE S256 login redirect
 src/app/auth/openiddict/route.ts      OIDC callback (also aliased at /auth/callback)
 src/app/auth/logout/route.ts          session logout
 src/app/session/route.ts              session inspection endpoint
+src/app/(bio)/links/page.tsx          public bio page (/ is still rewritten elsewhere)
+src/app/bio-assets/[name]/route.ts    uploaded bio images, read from PostgreSQL
 src/app/api/route.tsx                 Scalar API docs at /api
 src/app/openapi.json/route.ts         OpenAPI doc generated from contract
 ```
@@ -53,6 +55,7 @@ src/lib/auth.ts              OIDC (openid-client v6 + iron-session v9) and role/
 src/lib/api-auth.ts          REST API session/role authorization helper
 src/lib/schemas.ts           Zod types for DB rows and API responses
 src/lib/validations.ts       Zod input schemas (create, patch, tags)
+src/lib/bio-service.ts       all DB operations on bio pages, blocks and uploads
 src/lib/qr-config.ts         QR option source of truth
 src/env.ts                   @t3-oss/env-nextjs validated env definition
 src/hooks/urls.ts            TanStack Query hooks for the dashboard
@@ -71,6 +74,8 @@ Tables and their cascade behaviour:
 - `urls` — primary records; `url_aliases.url_id` and `url_tags.url_id` cascade on delete.
 - `url_aliases` — alias codes pointing to a `urls` row.
 - `url_tags` — tags per URL.
+- `bio_pages` / `bio_blocks` — the bio page (`style` JSONB holds the look options) and its ordered blocks.
+- `bio_assets` — uploaded bio images (max 1 MiB); unused ones are purged a day later, on the next upload.
 - `click_analytics_buckets` — aggregated click + unique-visitor counts per (url_id, alias_id, bucket_type, bucket_start). `alias_id = -2` tracks clicks from the bio page, `-1` is the link-wide scope, `0` is the primary code, and `>0` is a specific alias id.
 - `click_country_analytics` — per-day country breakdown (no PII stored).
 - `daily_unique_click_dedup` — transient HMAC hashes used for same-day unique dedup; purged after `DEDUP_RETENTION_DAYS` (1 day). IPs and User-Agents are **never written to any table**.
@@ -98,6 +103,13 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 `AnalyticsService` (singleton `analyticsService`) is the only path for recording and querying clicks. It uses HMAC-SHA256 keyed with `ANALYTICS_HASH_SECRET` (falls back to `SESSION_SECRET`) to produce a daily rotating visitor hash — no cookies, no fingerprinting. `geo.ts` extracts the country from `CF-IPCountry` (or similar headers).
 
 Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `resetDatabase()` in `src/lib/test-postgres.ts`, which loads the real `DATABASE_BOOTSTRAP_SQL`.
+
+## Bio
+
+- `BioPageView` renders both `/links` and the editor preview, so it must stay free of server-only code.
+- Themes live in `BIO_THEME_DETAILS` (`bio-presentation.ts`); look options in `bioStyleSchema` (`validations.ts`), where `auto` means "what the theme chooses". A new theme also needs the `bio_pages_theme_chk` constraint in `bio-schema.ts`.
+- The editor (`src/components/bio/editor/`) edits one local draft with undo history (`model.ts`) and saves it through `PUT /bio/document`, a single transaction that returns 409 when `revision` is stale.
+- Bump the key in `bio-cache.ts` when the shape of the cached page changes.
 
 ## Environment
 

@@ -1,0 +1,80 @@
+export class RequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string
+  ) {
+    super(message)
+  }
+}
+
+export async function request(path: string, method = "GET", body?: unknown) {
+  const response = await fetch(`/api/${path}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  if (response.status === 404 && method === "GET" && path === "bio/page")
+    return null
+  const data = await response.json().catch(() => null)
+  if (!response.ok)
+    throw new RequestError(
+      response.status,
+      data?.error ??
+        data?.message ??
+        data?.bodyErrors?.issues?.[0]?.message ??
+        response.statusText
+    )
+  return data
+}
+
+const MAX_BYTES = 1024 * 1024
+
+/** Shrink an image in the browser, upload it and return its path. */
+export async function uploadImage(file: File, maxSize: number) {
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw Error("This file is not an image the browser can read.")
+  })
+  const canvas = document.createElement("canvas")
+  let scale = Math.min(1, maxSize / Math.max(bitmap.width, bitmap.height))
+  try {
+    // Step down until it fits: a detailed photo can still be over the limit.
+    for (let attempt = 0; attempt < 4; attempt++, scale *= 0.7) {
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+      canvas
+        .getContext("2d")
+        ?.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+      const blob = await encode(canvas)
+      if (blob.size > MAX_BYTES) continue
+      const { url } = await request("bio/assets", "POST", {
+        data: await toBase64(blob),
+      })
+      return url as string
+    }
+  } finally {
+    bitmap.close()
+  }
+  throw Error("This image is too large, even after shrinking it.")
+}
+
+async function encode(canvas: HTMLCanvasElement) {
+  const toBlob = (type: string) =>
+    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.86))
+  // Safari cannot write WebP and returns a PNG, which can be over the limit.
+  const webp = await toBlob("image/webp")
+  const blob =
+    webp && webp.type !== "image/webp" && webp.size > MAX_BYTES
+      ? await toBlob("image/jpeg")
+      : webp
+  if (!blob) throw Error("The browser could not convert this image.")
+  return blob
+}
+
+function toBase64(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(",")[1])
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+}

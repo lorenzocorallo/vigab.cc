@@ -128,24 +128,57 @@ export function isAllowedImageUrl(raw: string) {
 }
 
 const imageUrl = z.string().refine(isAllowedImageUrl, "Invalid bio image URL")
+const hexColor = z
+  .string()
+  .regex(/^#[\da-f]{6}$/i, "Use a #rrggbb color")
+  .nullable()
+  .default(null)
+
+export const BIO_THEMES = [
+  "minimal-dark",
+  "clean-light",
+  "warm-editorial",
+  "frosted-glass",
+  "neo-brutal",
+  "terminal",
+  "synthwave",
+  "forest",
+] as const
+export const BIO_BENTO_SIZES = ["1x1", "2x1", "1x2", "2x2", "4x1"] as const
+
+/** Look options on top of the theme. "auto" keeps the theme's own choice. */
+export const bioStyleSchema = z.object({
+  base_color: hexColor,
+  background: z
+    .enum(["auto", "plain", "glow", "aurora", "dots", "grid"])
+    .default("auto"),
+  cards: z
+    .enum(["auto", "solid", "flat", "outline", "glass", "pop"])
+    .default("auto"),
+  corners: z.enum(["auto", "sharp", "soft", "round", "extra"]).default("auto"),
+  font: z
+    .enum(["auto", "system", "grotesk", "rounded", "serif", "display", "mono"])
+    .default("auto"),
+  avatar_shape: z.enum(["squircle", "circle", "square"]).default("squircle"),
+  socials: z.enum(["labels", "icons"]).default("labels"),
+  profile: z.enum(["side", "top"]).default("side"),
+  motion: z.boolean().default(true),
+})
+export type BioStyle = z.infer<typeof bioStyleSchema>
+
 export const bioPageSchema = z
   .object({
     display_name: z.string().min(1).max(100),
     is_published: z.boolean().default(false),
     layout_mode: z.enum(["bento", "list"]).default("bento"),
-    theme_preset: z
-      .enum(["minimal-dark", "warm-editorial", "clean-light", "frosted-glass"])
-      .default("minimal-dark"),
-    accent_color: z
-      .string()
-      .regex(/^#[\da-f]{6}$/i)
-      .nullable()
-      .default(null),
+    theme_preset: z.enum(BIO_THEMES).default("minimal-dark"),
+    accent_color: hexColor,
     lang: z.string().min(1).max(8).default("it"),
     badge_text: z.string().max(80).nullable().default(null),
     bio: z.string().max(500).default(""),
     avatar_url: imageUrl.nullable().default(null),
     avatar_alt: z.string().max(140).default(""),
+    style: bioStyleSchema.default({}),
   })
   .strict()
 
@@ -154,7 +187,7 @@ const timestamp = z.union([z.date(), z.string().datetime({ offset: true })])
 const storedBioBlockFields = z
   .object({
     block_type: z.enum(["link", "social", "section", "text", "copy", "image"]),
-    bento_size: z.enum(["1x1", "2x1", "2x2"]).default("2x1"),
+    bento_size: z.enum(BIO_BENTO_SIZES).default("2x1"),
     is_active: z.boolean().default(true),
     is_featured: z.boolean().default(false),
     starts_at: timestamp.nullable().default(null),
@@ -176,6 +209,7 @@ const storedBioBlockFields = z
       .default(null),
     image_url: imageUrl.nullable().default(null),
     image_alt: z.string().max(140).nullable().default(null),
+    color: hexColor,
   })
   .strict()
 const iconKey = z.enum(BIO_ICON_KEYS).nullable().default(null)
@@ -222,4 +256,15 @@ export function makeBioBlockSchema<T extends z.ZodRawShape>(metadata: T) {
 // Stored blocks may still have an icon key from before the registry.
 export const storedBioBlockSchema = makeBioBlockSchema({})
 export const bioBlockSchema = makeBioBlockSchema({ icon_key: iconKey })
+/**
+ * Full block list of a page, in display order. Entries with an id patch that
+ * block, entries without one are created, and blocks left out are deleted.
+ */
+export const bioDocumentBlocksSchema = z
+  .array(
+    z
+      .object({ id: bioIdSchema.nullable(), fields: bioBlockPatchSchema })
+      .strict()
+  )
+  .max(200)
 export const bioOrderSchema = z.object({ ids: z.array(bioIdSchema) }).strict()

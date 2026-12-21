@@ -1,550 +1,415 @@
 "use client"
 
-import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  ExternalLink,
+  Loader2,
+  Palette,
+  Redo2,
+  Rows3,
+  Undo2,
+  UserRound,
+} from "lucide-react"
+import { useEffect, useReducer, useRef, useState } from "react"
 import { toast } from "sonner"
-import { z } from "zod"
 import type { DashboardProps } from "@/components/dashboard"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { useUrls } from "@/hooks/urls"
+import { Switch } from "@/components/ui/switch"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   type BioPagePutInput,
+  type BioPageWithBlocksApiResponse,
   BioPageWithBlocksResponse,
 } from "@/lib/bio-contract"
-import { BIO_ICON_KEYS } from "@/lib/bio-icon-keys"
-import { URLRecord } from "@/lib/schemas"
-import { bioPageSchema } from "@/lib/validations"
+import { cn } from "@/lib/utils"
+import { RequestError, request } from "./api"
+import { BlockPanel } from "./block-panel"
+import { ContentPanel } from "./content-panel"
+import { DesignPanel } from "./design-panel"
 import {
   type Block,
-  blockBody,
-  emptyBlock,
-  linkedIds,
+  blockProblem,
+  type Doc,
+  documentBody,
+  fingerprint,
+  historyReducer,
+  newBlock,
   normalize,
   pageBody,
+  pageProblem,
   reorder,
+  startHistory,
+  withIds,
 } from "./model"
-import { Order } from "./order"
 import { Preview } from "./preview"
+import { ProfilePanel } from "./profile-panel"
 
-async function request(path: string, method = "GET", body?: unknown) {
-  const response = await fetch(`/api/${path}`, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  })
-  if (response.status === 404 && method === "GET" && path === "bio/page")
-    return null
-  const data = await response.json().catch(() => null)
-  if (!response.ok)
-    throw Error(
-      data?.error ??
-        data?.message ??
-        data?.bodyErrors?.issues?.[0]?.message ??
-        response.statusText
-    )
-  return data
+type Saved = { doc: Doc; revision: string | null }
+type Tab = "content" | "profile" | "design"
+
+const loadBio = async () =>
+  BioPageWithBlocksResponse.nullable().parse(await request("bio/page"))
+
+function toSaved(data: BioPageWithBlocksApiResponse | null): Saved {
+  return {
+    revision: data?.page.updated_at.toISOString() ?? null,
+    doc: {
+      page: pageBody(data?.page ?? { display_name: "Your name" }),
+      blocks: data?.blocks.map(normalize) ?? [],
+    },
+  }
 }
-function Picker({ select }: { select: (b: Partial<Block>) => void }) {
-  const [search, setSearch] = useState("")
-  const [page, setPage] = useState(1)
-  const { urls, pagination } = useUrls({ search, page, limit: 10 })
-  return (
-    <div className="space-y-2">
-      <Input
-        aria-label="Search short links"
-        placeholder="Search short links"
-        value={search}
-        onChange={(e) => {
-          setSearch(e.target.value)
-          setPage(1)
-        }}
-      />
-      {urls.map((u) => (
-        <button
-          type="button"
-          className="block truncate w-full text-left hover:underline"
-          key={u.id}
-          onClick={() =>
-            select({
-              url_id: u.id,
-              short_code: u.short_code,
-              direct_url: null,
-              opaque: false,
-            })
-          }
-        >
-          /{u.short_code} · {u.original_url}
-        </button>
-      ))}
-      <Button disabled={page === 1} onClick={() => setPage(page - 1)}>
-        Previous
-      </Button>{" "}
-      <Button
-        disabled={page >= (pagination?.totalPages ?? 1)}
-        onClick={() => setPage(page + 1)}
-      >
-        Next
-      </Button>
-    </div>
-  )
-}
-function Counts({ blocks, ...props }: React.ComponentProps<typeof Order>) {
-  const ids = linkedIds(blocks)
-  const query = useQuery({
-    queryKey: ["bio-clicks", ids],
-    enabled: ids.length > 0,
-    queryFn: async () =>
-      z
-        .record(z.string(), z.number())
-        .parse(await request("bio/clicks", "POST", { ids })),
-  })
-  return (
-    <>
-      {query.error?.message}
-      <Order {...props} blocks={blocks} counts={query.data} />
-    </>
-  )
-}
-const initial = bioPageSchema.parse({ display_name: "Your name" })
+
 export function BioEditor(props: DashboardProps) {
   const query = useQuery({
     queryKey: ["bio", props.readUrls],
-    queryFn: async () =>
-      BioPageWithBlocksResponse.nullable().parse(await request("bio/page")),
+    queryFn: loadBio,
   })
   if (query.data === undefined) {
-    if (query.error) return <p role="alert">{query.error.message}</p>
-    return <p>Loading bio…</p>
+    return (
+      <div className="container mx-auto p-6 text-sm">
+        {query.error ? (
+          <p role="alert">
+            The bio could not be loaded: {query.error.message}{" "}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void query.refetch()}
+            >
+              Try again
+            </Button>
+          </p>
+        ) : (
+          <p className="flex items-center gap-2 text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" /> Loading bio…
+          </p>
+        )}
+      </div>
+    )
   }
-  return (
-    <Editor
-      {...props}
-      saved={query.data?.page}
-      blocks={query.data?.blocks.map(normalize) ?? []}
-    />
-  )
+  return <Editor {...props} initial={toSaved(query.data)} />
 }
+
 function Editor({
-  saved,
-  blocks,
+  initial,
   readUrls,
   writeUrls,
   writeBio,
-}: DashboardProps & { saved?: BioPagePutInput; blocks: Block[] }) {
+}: DashboardProps & { initial: Saved }) {
   const client = useQueryClient()
-  const [profile, setProfile] = useState<BioPagePutInput | null>(null)
-  const page = profile ?? saved ?? initial
-  const [decorative, setDecorative] = useState(
-    Boolean(saved?.avatar_url && !saved.avatar_alt)
+  const [saved, setSaved] = useState(initial)
+  const [history, dispatch] = useReducer(
+    historyReducer,
+    initial.doc,
+    startHistory
   )
-  const [list, setList] = useState(false)
-  const [draft, setDraft] = useState<Block | null>(null)
-  const [mode, setMode] = useState("direct")
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
-  const update = (change: Partial<Block>) =>
-    draft && setDraft({ ...draft, ...change })
-  const change = (values: Partial<BioPagePutInput>) =>
-    setProfile({ ...page, ...values })
-  const edit = (b: Block) => {
-    setDraft(b)
-    setMode(b.opaque ? "private" : b.url_id ? "existing" : "direct")
-    setError("")
-  }
-  async function save(action: () => Promise<unknown>) {
-    if (busy || !writeBio) return
-    setBusy(true)
-    setError("")
-    try {
-      await action()
-      await client.invalidateQueries({ queryKey: ["bio"] })
-      if (list) setDraft(null)
-      toast.success("Bio saved")
-    } catch (e) {
-      setError(
-        e instanceof z.ZodError
-          ? e.issues.map((i) => `${i.path.join(".")} ${i.message}`).join(", ")
-          : e instanceof Error
-            ? e.message
-            : "Save failed"
-      )
-    } finally {
-      setBusy(false)
-    }
-  }
-  async function saveBlock(b: Block) {
-    let next = b
-    if (mode === "new" && writeUrls) {
-      const url = URLRecord.parse(
-        await request("urls", "POST", { url: b.direct_url, tags: ["bio"] })
-      )
-      next = {
-        ...b,
-        url_id: url.id,
-        short_code: url.short_code,
-        direct_url: null,
-        opaque: false,
-      }
-      setDraft(next)
-      setMode("existing")
-      void client.invalidateQueries({ queryKey: ["urls"] })
-      void client.invalidateQueries({ queryKey: ["tags"] })
-    }
-    if (mode === "existing" && !next.url_id) throw Error("Choose a short link.")
-    await request(
-      next.id ? `bio/blocks/${next.id}` : "bio/blocks",
-      next.id ? "PATCH" : "POST",
-      blockBody(
-        next,
-        blocks.find((block) => block.id === next.id)
-      )
+  const [tab, setTab] = useState<Tab>("content")
+  const [selected, setSelected] = useState<string | null>(null)
+  // Small screens show either the fields or the preview.
+  const [showPreview, setShowPreview] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+
+  const { page, blocks } = history.present
+  const block = blocks.find((b) => b.key === selected)
+  const dirty = fingerprint(history.present) !== fingerprint(saved.doc)
+
+  const change = (doc: (doc: Doc) => Doc, tag?: string) =>
+    dispatch({ type: "change", doc, tag, at: Date.now() })
+  const updatePage = (values: Partial<BioPagePutInput>, tag?: string) =>
+    change((doc) => ({ ...doc, page: { ...doc.page, ...values } }), tag)
+  const updateBlock = (key: string, values: Partial<Block>, tag?: string) =>
+    change(
+      (doc) => ({
+        ...doc,
+        blocks: doc.blocks.map((b) =>
+          b.key === key ? { ...b, ...values } : b
+        ),
+      }),
+      tag && `${key}:${tag}`
     )
+  const insert = (added: Block, index: number) =>
+    change((doc) =>
+      doc.blocks.some((b) => b.key === added.key)
+        ? doc
+        : { ...doc, blocks: doc.blocks.toSpliced(index, 0, added) }
+    )
+  const remove = (removed: Block) => {
+    const index = blocks.findIndex((b) => b.key === removed.key)
+    change((doc) => ({
+      ...doc,
+      blocks: doc.blocks.filter((b) => b.key !== removed.key),
+    }))
+    setSelected(null)
+    toast("Block deleted", {
+      action: { label: "Undo", onClick: () => insert(removed, index) },
+    })
   }
-  const Rows = readUrls ? Counts : Order
-  const preview = draft
-    ? draft.id
-      ? blocks.map((b) => (b.id === draft.id ? draft : b))
-      : [...blocks, draft]
-    : blocks
+  const open = (key: string | null) => {
+    setSelected(key)
+    setTab(key ? "content" : "profile")
+    setShowPreview(false)
+  }
+
+  const reload = useMutation({
+    mutationFn: loadBio,
+    onSuccess: (data) => {
+      const fresh = toSaved(data)
+      client.setQueryData(["bio", readUrls], data)
+      setSaved(fresh)
+      dispatch({ type: "reset", doc: fresh.doc })
+    },
+    onError: (error) => toast.error(error.message),
+  })
+
+  const saving = useMutation({
+    mutationFn: async (doc: Doc) =>
+      BioPageWithBlocksResponse.parse(
+        await request(
+          "bio/document",
+          "PUT",
+          documentBody(doc, saved.doc, saved.revision)
+        )
+      ),
+    onSuccess: (result, doc) => {
+      // Blocks come back in the order they were sent.
+      const ids = new Map(
+        doc.blocks.map((b, index) => [b.key, result.blocks[index].id])
+      )
+      dispatch({ type: "saved", ids })
+      setSaved({
+        doc: withIds(doc, ids),
+        revision: result.page.updated_at.toISOString(),
+      })
+      client.setQueryData(["bio", readUrls], result)
+      toast.success(
+        doc.page.is_published ? "Saved. Your page is updated." : "Draft saved."
+      )
+    },
+    onError: (error) =>
+      toast.error(error.message, {
+        action:
+          error instanceof RequestError && error.status === 409
+            ? {
+                label: "Discard mine and reload",
+                onClick: () => reload.mutate(),
+              }
+            : undefined,
+      }),
+  })
+
+  const save = () => {
+    if (!writeBio || !dirty || saving.isPending) return
+    const pageError = pageProblem(page)
+    const broken = blocks.find(blockProblem)
+    if (pageError || broken) {
+      open(pageError ? null : (broken?.key ?? null))
+      toast.error(pageError ?? (broken && blockProblem(broken)))
+      return
+    }
+    saving.mutate(history.present)
+  }
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      // The editor stays mounted while the short links are shown.
+      if (!root.current?.offsetParent) return
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+      const key = event.key.toLowerCase()
+      const inSearch =
+        event.target instanceof HTMLInputElement &&
+        event.target.type === "search"
+      if (key === "s") {
+        event.preventDefault()
+        save()
+      } else if ((key === "z" || key === "y") && !inSearch && writeBio) {
+        event.preventDefault()
+        dispatch({ type: key === "y" || event.shiftKey ? "redo" : "undo" })
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  })
+
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [dirty])
+
   return (
-    <div className="container mx-auto grid items-start gap-6 p-2 sm:p-6 lg:grid-cols-[minmax(360px,2fr)_minmax(0,3fr)]">
-      <section className="min-w-0 space-y-4 rounded-xl border p-4 text-sm">
-        <div className="flex items-center gap-2">
-          <Button
-            variant={list ? "outline" : "default"}
-            disabled={busy}
-            onClick={() => setList(false)}
-          >
-            Profile & style
-          </Button>
-          <Button
-            variant={list ? "default" : "outline"}
-            disabled={!saved || busy}
-            onClick={() => setList(true)}
-          >
-            Blocks
-          </Button>
-          {!writeBio && "Read-only"}
-        </div>
-        {error && (
-          <p role="alert" className="text-destructive">
-            {error}
-          </p>
+    <div
+      ref={root}
+      className="container mx-auto flex flex-col gap-4 px-3 pt-4 pb-4 sm:px-6 lg:h-[calc(100dvh-4rem)]"
+    >
+      <div className="sticky top-0 z-20 -mx-3 flex flex-wrap items-center gap-2 border-b bg-background px-3 py-2 sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:px-0 lg:pt-0">
+        {writeBio ? (
+          <>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Undo"
+              title="Undo (Ctrl/⌘ Z)"
+              disabled={!history.past.length}
+              onClick={() => dispatch({ type: "undo" })}
+            >
+              <Undo2 />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Redo"
+              title="Redo (Ctrl/⌘ Shift Z)"
+              disabled={!history.future.length}
+              onClick={() => dispatch({ type: "redo" })}
+            >
+              <Redo2 />
+            </Button>
+            <output className="text-xs text-muted-foreground max-sm:hidden">
+              {dirty ? "Unsaved changes" : "All changes saved"}
+            </output>
+          </>
+        ) : (
+          <span className="text-xs text-muted-foreground">Read-only</span>
         )}
-        <fieldset
-          disabled={!writeBio || busy}
-          className="min-w-0 space-y-4 [&_select]:block [&_select]:w-full [&_select]:rounded-md [&_select]:border [&_select]:bg-background [&_select]:p-2 [&_label]:block"
-        >
-          {!list ? (
-            <>
-              {(
-                [
-                  "display_name",
-                  "bio",
-                  "badge_text",
-                  "lang",
-                  "avatar_url",
-                  "avatar_alt",
-                ] as const
-              ).map((key) => (
-                <label htmlFor={key} key={key} className="capitalize">
-                  {key.replace("_", " ")}
-                  <Input
-                    id={key}
-                    disabled={key === "avatar_alt" && decorative}
-                    value={page[key] ?? ""}
-                    onChange={(e) =>
-                      change({
-                        [key]:
-                          e.target.value ||
-                          (["badge_text", "avatar_url"].includes(key)
-                            ? null
-                            : ""),
-                      })
-                    }
-                  />
-                </label>
-              ))}
-              <label>
-                <input
-                  type="checkbox"
-                  checked={decorative}
-                  onChange={(e) => {
-                    setDecorative(e.target.checked)
-                    if (e.target.checked) change({ avatar_alt: "" })
-                  }}
-                />{" "}
-                Decorative avatar
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                {(["bento", "list"] as const).map((layout_mode) => (
-                  <Button
-                    key={layout_mode}
-                    aria-pressed={page.layout_mode === layout_mode}
-                    variant={
-                      page.layout_mode === layout_mode ? "default" : "outline"
-                    }
-                    onClick={() => change({ layout_mode })}
-                  >
-                    {layout_mode === "bento" ? "▦ Bento grid" : "☰ Link list"}
-                  </Button>
-                ))}
-              </div>
-              <label>
-                Theme
-                <select
-                  value={page.theme_preset}
-                  onChange={(e) =>
-                    change({
-                      theme_preset: e.target
-                        .value as BioPagePutInput["theme_preset"],
-                    })
-                  }
-                >
-                  <option>minimal-dark</option>
-                  <option>warm-editorial</option>
-                </select>
-              </label>
-              <label htmlFor="accent">
-                Accent color
-                <Input
-                  id="accent"
-                  placeholder="Theme default · #rrggbb"
-                  value={page.accent_color ?? ""}
-                  onChange={(e) =>
-                    change({ accent_color: e.target.value || null })
-                  }
-                />
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={page.is_published}
-                  onChange={(e) => change({ is_published: e.target.checked })}
-                />{" "}
-                Published
-              </label>
-              <Button
-                onClick={() =>
-                  save(async () => {
-                    await request("bio/page", "PUT", pageBody(page, decorative))
-                    setProfile(null)
-                  })
-                }
-              >
-                Save profile
-              </Button>
-            </>
-          ) : draft ? (
-            <>
-              <h2 className="font-semibold">
-                {draft.id ? "Edit" : "New"} {draft.block_type}
-              </h2>
-              <label htmlFor="title">
-                Title
-                <Input
-                  id="title"
-                  value={draft.title}
-                  onChange={(e) => update({ title: e.target.value })}
-                />
-              </label>
-              <label htmlFor="subtitle">
-                Subtitle
-                <Input
-                  id="subtitle"
-                  value={draft.subtitle ?? ""}
-                  onChange={(e) => update({ subtitle: e.target.value || null })}
-                />
-              </label>
-              {draft.block_type === "text" && (
-                <label>
-                  Text
-                  <textarea
-                    className="w-full rounded-md border p-2"
-                    value={draft.content ?? ""}
-                    onChange={(e) => update({ content: e.target.value })}
-                  />
-                </label>
-              )}
-              {["link", "social"].includes(draft.block_type) && (
-                <>
-                  <label>
-                    Destination
-                    <select
-                      value={mode}
-                      onChange={(e) => {
-                        setMode(e.target.value)
-                        update({
-                          opaque: false,
-                          url_id: null,
-                          short_code: null,
-                          direct_url: null,
-                        })
-                      }}
-                    >
-                      {draft.opaque && (
-                        <option value="private">
-                          Private short link · keep unchanged
-                        </option>
-                      )}
-                      <option value="direct">Direct link</option>
-                      {readUrls && (
-                        <option value="existing">Existing short link</option>
-                      )}
-                      {writeUrls && (
-                        <option value="new">Create short link</option>
-                      )}
-                    </select>
-                  </label>
-                  {mode === "existing" && readUrls ? (
-                    <>
-                      <p>
-                        {draft.short_code && `Selected /${draft.short_code}`}
-                      </p>
-                      <Picker select={update} />
-                    </>
-                  ) : (
-                    mode !== "private" && (
-                      <Input
-                        aria-label="Destination URL"
-                        placeholder="https://"
-                        value={draft.direct_url ?? ""}
-                        onChange={(e) =>
-                          update({ direct_url: e.target.value || null })
-                        }
-                      />
-                    )
-                  )}
-                </>
-              )}
-              <label>
-                Icon or card style
-                <select
-                  value={draft.icon_key ?? ""}
-                  onChange={(e) => update({ icon_key: e.target.value || null })}
-                >
-                  <option value="">None</option>
-                  {BIO_ICON_KEYS.map((k) => (
-                    <option key={k}>{k}</option>
-                  ))}
-                </select>
-              </label>
-              {page.layout_mode === "bento" &&
-                ["link", "text"].includes(draft.block_type) && (
-                  <label>
-                    Grid size
-                    <select
-                      value={draft.bento_size}
-                      onChange={(e) =>
-                        update({
-                          bento_size: e.target.value as Block["bento_size"],
-                        })
-                      }
-                    >
-                      {["1x1", "2x1", "2x2"].map((s) => (
-                        <option key={s} value={s}>
-                          {s === "1x1"
-                            ? "Small · 1×1"
-                            : s === "2x1"
-                              ? "Wide · 2×1"
-                              : "Large · 2×2"}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-              <label>
-                <input
-                  type="checkbox"
-                  checked={draft.is_active}
-                  onChange={(e) => update({ is_active: e.target.checked })}
-                />{" "}
-                Active
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={draft.is_featured}
-                  onChange={(e) => update({ is_featured: e.target.checked })}
-                />{" "}
-                Featured
-              </label>
-              <Button onClick={() => save(() => saveBlock(draft))}>
-                Save block
-              </Button>{" "}
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setDraft(null)
-                  setError("")
-                }}
-              >
-                Cancel
-              </Button>
-            </>
-          ) : (
-            <>
-              <Rows
-                blocks={blocks}
-                disabled={!writeBio || busy}
-                edit={edit}
-                remove={(b) => {
-                  if (confirm("Delete this block?"))
-                    void save(() => request(`bio/blocks/${b.id}`, "DELETE"))
-                }}
-                move={(from, to) =>
-                  save(() =>
-                    request("bio/blocks/order", "PUT", {
-                      ids: reorder(blocks, from, to).map((b) => b.id),
-                    })
-                  )
-                }
-              />
-              <h3 className="font-semibold">Add a block</h3>
-              <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    "project",
-                    "repository",
-                    "link",
-                    "social",
-                    "text",
-                    "section",
-                  ] as const
-                ).map((type) => (
-                  <Button
-                    key={type}
-                    variant="outline"
-                    onClick={() =>
-                      edit({
-                        ...emptyBlock,
-                        block_type:
-                          type === "project" || type === "repository"
-                            ? "link"
-                            : type,
-                        icon_key:
-                          type === "project" || type === "repository"
-                            ? type
-                            : null,
-                        is_featured: type === "project",
-                        bento_size: type === "project" ? "2x2" : "2x1",
-                        position: blocks.reduce(
-                          (next, block) => Math.max(next, block.position + 1),
-                          0
-                        ),
-                      })
-                    }
-                  >
-                    + {type}
-                  </Button>
-                ))}
-              </div>
-            </>
+        <div className="ml-auto flex items-center gap-2">
+          <label
+            htmlFor="bio-published"
+            className="flex items-center gap-2 text-sm"
+          >
+            {page.is_published ? "Public" : "Draft"}
+            <Switch
+              id="bio-published"
+              aria-label="Public"
+              disabled={!writeBio}
+              checked={page.is_published}
+              onCheckedChange={(is_published) => updatePage({ is_published })}
+            />
+          </label>
+          {saved.doc.page.is_published && (
+            <Button asChild variant="ghost" size="sm">
+              <a href="/links" target="_blank" rel="noopener">
+                <ExternalLink />
+                <span className="max-sm:sr-only">View page</span>
+              </a>
+            </Button>
           )}
-        </fieldset>
-      </section>
-      <Preview page={page} blocks={preview} />
+          {writeBio && (
+            <Button
+              size="sm"
+              title="Save (Ctrl/⌘ S)"
+              disabled={!dirty || saving.isPending}
+              onClick={save}
+            >
+              {saving.isPending && <Loader2 className="animate-spin" />}
+              Save
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex gap-1 rounded-lg bg-muted p-1 lg:hidden">
+        {[false, true].map((preview) => (
+          <button
+            key={String(preview)}
+            type="button"
+            aria-pressed={showPreview === preview}
+            className="flex-1 rounded-md py-1.5 text-sm text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground"
+            onClick={() => setShowPreview(preview)}
+          >
+            {preview ? "Preview" : "Edit"}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(340px,420px)_minmax(0,1fr)]">
+        <Tabs
+          value={tab}
+          onValueChange={(value) => setTab(value as Tab)}
+          className={cn(
+            "min-h-0 min-w-0 gap-4",
+            showPreview && "max-lg:hidden"
+          )}
+        >
+          <TabsList className="w-full shrink-0">
+            <TabsTrigger value="content">
+              <Rows3 /> Blocks
+            </TabsTrigger>
+            <TabsTrigger value="profile">
+              <UserRound /> Profile
+            </TabsTrigger>
+            <TabsTrigger value="design">
+              <Palette /> Design
+            </TabsTrigger>
+          </TabsList>
+          <fieldset
+            disabled={!writeBio}
+            className="min-h-0 min-w-0 flex-1 lg:overflow-y-auto lg:[scrollbar-width:thin] lg:-mx-1 lg:px-1 lg:pr-3"
+          >
+            <TabsContent value="content">
+              {block ? (
+                <BlockPanel
+                  key={block.key}
+                  block={block}
+                  page={page}
+                  readUrls={readUrls}
+                  writeUrls={writeUrls}
+                  update={(values, tag) => updateBlock(block.key, values, tag)}
+                  close={() => setSelected(null)}
+                  duplicate={() => {
+                    const copy = newBlock(block)
+                    insert(copy, blocks.indexOf(block) + 1)
+                    setSelected(copy.key)
+                  }}
+                  remove={() => remove(block)}
+                />
+              ) : (
+                <ContentPanel
+                  blocks={blocks}
+                  readUrls={readUrls}
+                  disabled={!writeBio}
+                  add={(added, openIt) => {
+                    insert(added, blocks.length)
+                    if (openIt) setSelected(added.key)
+                  }}
+                  edit={(b) => setSelected(b.key)}
+                  toggle={(b) =>
+                    updateBlock(b.key, { is_active: !b.is_active })
+                  }
+                  remove={remove}
+                  move={(from, to) =>
+                    change((doc) => ({
+                      ...doc,
+                      blocks: reorder(doc.blocks, from, to),
+                    }))
+                  }
+                />
+              )}
+            </TabsContent>
+            <TabsContent value="profile">
+              <ProfilePanel page={page} update={updatePage} />
+            </TabsContent>
+            <TabsContent value="design">
+              <DesignPanel page={page} update={updatePage} />
+            </TabsContent>
+          </fieldset>
+        </Tabs>
+        <section
+          aria-label="Preview"
+          className={cn(
+            "min-h-0 min-w-0 max-lg:h-[calc(100dvh-13rem)]",
+            !showPreview && "max-lg:hidden"
+          )}
+        >
+          <Preview
+            doc={history.present}
+            selected={
+              tab === "content" ? selected : tab === "profile" ? tab : null
+            }
+            select={(key) => open(key)}
+          />
+        </section>
+      </div>
     </div>
   )
 }

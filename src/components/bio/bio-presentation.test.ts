@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
+import { bioStyleSchema } from "@/lib/validations"
 import {
+  BIO_THEME_DETAILS,
   getAccentTextColor,
   getBioHref,
+  resolveBioLook,
   resolveBioTheme,
   splitBioSections,
 } from "./bio-presentation"
@@ -18,18 +21,60 @@ describe("bio accent", () => {
     expect(getAccentTextColor(accent)).toBe(textColor)
   })
 
-  it("uses the MVP theme defaults and falls back for Wave 2 presets", () => {
+  it("uses the theme accent unless a valid one is set", () => {
     expect(resolveBioTheme("warm-editorial", null)).toEqual({
       name: "warm-editorial",
       accent: "#176b5d",
     })
     expect(resolveBioTheme("frosted-glass", "#123456")).toEqual({
-      name: "minimal-dark",
+      name: "frosted-glass",
       accent: "#123456",
     })
-    expect(resolveBioTheme("clean-light", null)).toEqual(
-      resolveBioTheme("minimal-dark", null)
-    )
+    expect(resolveBioTheme("clean-light", "red").accent).toBe("#2f5bea")
+  })
+})
+
+describe("bio look", () => {
+  const page = {
+    theme_preset: "terminal",
+    accent_color: null,
+    style: bioStyleSchema.parse({}),
+  } as const
+
+  it("settles auto options from the theme and keeps explicit choices", () => {
+    expect(resolveBioLook(page).attributes).toMatchObject({
+      "data-font": "mono",
+      "data-corners": "sharp",
+    })
+    expect(
+      resolveBioLook({ ...page, style: { ...page.style, corners: "round" } })
+        .attributes
+    ).toMatchObject({ "data-font": "mono", "data-corners": "round" })
+  })
+
+  it("derives readable text from a custom background", () => {
+    const vars = (base_color: string) =>
+      resolveBioLook({ ...page, style: { ...page.style, base_color } }).vars
+    expect(vars("#ffffff")).toMatchObject({ "--bio-text": "#000000" })
+    expect(vars("#101010")).toMatchObject({ "--bio-text": "#ffffff" })
+  })
+
+  it("keeps theme text and muted text readable on every surface", () => {
+    const luminance = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => {
+        const v = Number.parseInt(hex.slice(i, i + 2), 16) / 255
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const contrast = (a: string, b: string) => {
+      const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y)
+      return (high + 0.05) / (low + 0.05)
+    }
+    for (const t of Object.values(BIO_THEME_DETAILS))
+      for (const text of [t.text, t.muted])
+        for (const surface of [t.background, t.surface])
+          expect(contrast(text, surface), t.label).toBeGreaterThan(4.5)
   })
 })
 

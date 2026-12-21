@@ -87,6 +87,44 @@ export function createBioHandlers(service: BioService = bioService) {
       }
     },
 
+    saveDocument: async ({ body }) => {
+      const auth = await authorizeApi(canWriteBio)
+      if (!auth.ok) return auth.response
+      const allowUrlDetails = canReadUrls(auth.caller.roles)
+      if (
+        !allowUrlDetails &&
+        body.blocks.some((block) => block.fields.url_id != null)
+      ) {
+        return FORBIDDEN_RESPONSE
+      }
+      try {
+        const root = await service.saveDocument(body)
+        revalidateBio()
+        return {
+          status: 200,
+          body: {
+            page: root.page,
+            blocks: root.blocks.map((block) =>
+              serializeBioBlock(block, allowUrlDetails)
+            ),
+          },
+        }
+      } catch (error) {
+        return mapBioError(error, [400, 404, 409])
+      }
+    },
+
+    uploadAsset: async ({ body }) => {
+      const auth = await authorizeApi(canWriteBio)
+      if (!auth.ok) return auth.response
+      try {
+        const url = await service.createAsset(Buffer.from(body.data, "base64"))
+        return { status: 201, body: { url } }
+      } catch (error) {
+        return mapBioError(error, [400])
+      }
+    },
+
     createBlock: async ({ body }) => {
       const auth = await authorizeApi(canWriteBio)
       if (!auth.ok) return auth.response

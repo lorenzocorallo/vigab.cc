@@ -8,9 +8,10 @@ import styles from "./bio-page-view.module.css"
 import {
   getAccentTextColor,
   getBioHref,
-  resolveBioTheme,
+  resolveBioLook,
   splitBioSections,
 } from "./bio-presentation"
+import { CopyCard } from "./copy-card"
 
 type Profile = Pick<
   BioPage,
@@ -23,6 +24,7 @@ type Profile = Pick<
   | "layout_mode"
   | "theme_preset"
   | "accent_color"
+  | "style"
 >
 
 type Block = Pick<
@@ -39,6 +41,9 @@ type Block = Pick<
   | "url_id"
   | "direct_url"
   | "short_code"
+  | "image_url"
+  | "image_alt"
+  | "color"
 >
 
 export type BioPageViewProps = {
@@ -56,16 +61,33 @@ function BlockIcon({ name }: { name: Block["icon_key"] }) {
   )
 }
 
-function SocialLinks({ blocks }: { blocks: readonly Block[] }) {
+function SocialLinks({
+  blocks,
+  iconsOnly,
+}: {
+  blocks: readonly Block[]
+  iconsOnly: boolean
+}) {
   const links = blocks.flatMap((block) => {
     const href = getBioHref(block)
     if (!href) return []
 
+    const label = block.title || block.subtitle || block.icon_key || href
+    // Without an icon there would be nothing left to see.
+    const hideLabel =
+      iconsOnly && !!block.icon_key && Object.hasOwn(BIO_ICONS, block.icon_key)
+
     return (
       <li key={block.id}>
-        <a className={styles.socialLink} href={href}>
+        <a
+          className={styles.socialLink}
+          data-block-id={block.id}
+          data-icon-only={hideLabel}
+          href={href}
+          title={hideLabel ? label : undefined}
+        >
           <BlockIcon name={block.icon_key} />
-          <span>{block.title || block.subtitle || block.icon_key || href}</span>
+          <span className={hideLabel ? styles.hidden : undefined}>{label}</span>
         </a>
       </li>
     )
@@ -120,13 +142,23 @@ function repositoryPath(href: string) {
   return path
 }
 
-function BioCard({ block, italian }: { block: Block; italian: boolean }) {
-  const href = block.block_type === "link" ? getBioHref(block) : null
+function BioCard({
+  block,
+  italian,
+  index,
+}: {
+  block: Block
+  italian: boolean
+  index: number
+}) {
+  const isImage = block.block_type === "image"
+  const href = block.block_type === "link" || isImage ? getBioHref(block) : null
   if (block.block_type === "link" && !href) return null
 
-  const repo = href && repositoryPath(href)
+  const repo = block.block_type === "link" && href && repositoryPath(href)
   const kind =
-    href && (block.icon_key === "project" || block.icon_key === "repository")
+    block.block_type === "link" &&
+    (block.icon_key === "project" || block.icon_key === "repository")
       ? block.icon_key
       : repo
         ? "repository"
@@ -139,16 +171,39 @@ function BioCard({ block, italian }: { block: Block; italian: boolean }) {
           ? "Progetto"
           : "Project"
         : null
+  const color =
+    block.color && /^#[\da-f]{6}$/i.test(block.color) ? block.color : null
+  const style = {
+    "--index": Math.min(index, 12),
+    ...(color && {
+      "--card-fill": color,
+      "--card-on-fill": getAccentTextColor(color),
+    }),
+  } as CSSProperties
   const attributes = {
     className: styles.card,
-    "data-kind": kind,
+    style,
+    "data-block-id": block.id,
+    "data-kind": isImage ? "image" : kind,
     "data-featured": block.is_featured,
+    "data-filled": !isImage && (block.is_featured || !!color),
     "data-size": block.bento_size,
     "data-rich": block.is_featured || block.bento_size === "2x2",
   }
-  const title = block.title || (!block.subtitle && href)
+  const title =
+    block.title || (!isImage && !block.subtitle ? href || block.content : null)
+  const isCopy = block.block_type === "copy"
   const body = (
     <>
+      {isImage && block.image_url && (
+        <Image
+          className={styles.cover}
+          src={block.image_url}
+          alt={block.image_alt ?? ""}
+          fill
+          sizes="(min-width: 640px) 640px, 100vw"
+        />
+      )}
       {(block.icon_key || kind || block.is_featured) && (
         <div className={styles.meta}>
           <BlockIcon name={block.icon_key || kind} />
@@ -160,20 +215,36 @@ function BioCard({ block, italian }: { block: Block; italian: boolean }) {
           )}
         </div>
       )}
-      <div className={styles.cardCopy}>
-        {title && <div className={styles.cardTitle}>{title}</div>}
-        {block.subtitle && (
-          <p className={styles.cardSubtitle}>{block.subtitle}</p>
-        )}
-        {block.content && <p className={styles.cardContent}>{block.content}</p>}
-      </div>
+      {(title || block.subtitle || block.content) && (
+        <div className={styles.cardCopy}>
+          {title && <div className={styles.cardTitle}>{title}</div>}
+          {block.subtitle && (
+            <p className={styles.cardSubtitle}>{block.subtitle}</p>
+          )}
+          {block.content && !isCopy && (
+            <p className={styles.cardContent}>{block.content}</p>
+          )}
+        </div>
+      )}
       {href && (
         <span aria-hidden="true" className={styles.arrow}>
-          ↗
+          {"\u2197\uFE0E"}
         </span>
       )}
     </>
   )
+
+  if (isCopy)
+    return (
+      <CopyCard
+        {...attributes}
+        text={block.content ?? ""}
+        labels={italian ? ["Copia", "Copiato"] : ["Copy", "Copied"]}
+        labelClassName={styles.copyLabel}
+      >
+        {body}
+      </CopyCard>
+    )
 
   return href ? (
     <a {...attributes} href={href}>
@@ -184,53 +255,71 @@ function BioCard({ block, italian }: { block: Block; italian: boolean }) {
   )
 }
 
-export function BioPageView({ page, blocks }: BioPageViewProps) {
-  const theme = resolveBioTheme(page.theme_preset, page.accent_color)
-  const style: CSSProperties &
-    Record<"--bio-accent" | "--bio-on-accent", string> = {
-    "--bio-accent": theme.accent,
-    "--bio-on-accent": getAccentTextColor(theme.accent),
+function isCard(block: Block) {
+  switch (block.block_type) {
+    case "section":
+    case "text":
+      return true
+    case "link":
+      return getBioHref(block) !== null
+    case "copy":
+      return !!block.content
+    case "image":
+      return !!block.image_url && isAllowedImageUrl(block.image_url)
+    default:
+      return false
   }
+}
+
+export function BioPageView({ page, blocks }: BioPageViewProps) {
+  const look = resolveBioLook(page)
   const ordered = [...blocks].sort((a, b) => a.position - b.position)
   const socials = ordered.filter((block) => block.block_type === "social")
-  const sections = splitBioSections(
-    ordered.filter(
-      (block) =>
-        block.block_type === "section" ||
-        block.block_type === "text" ||
-        (block.block_type === "link" && getBioHref(block))
-    )
-  )
+  const cards = ordered.filter(isCard)
+  const order = new Map(cards.map((block, index) => [block.id, index]))
+  const sections = splitBioSections(cards)
 
   return (
     <main
       className={styles.page}
-      data-bio-theme={theme.name}
+      data-bio-theme={look.name}
       lang={page.lang}
-      style={style}
+      style={look.vars}
+      {...look.attributes}
     >
-      <div className={styles.layout} data-layout={page.layout_mode}>
-        <header className={styles.profile}>
+      <div
+        className={styles.layout}
+        data-layout={page.layout_mode}
+        data-profile={page.style.profile}
+      >
+        <header className={styles.profile} data-block-id="profile">
           {page.avatar_url && isAllowedImageUrl(page.avatar_url) && (
             <Image
               className={styles.avatar}
               src={page.avatar_url}
               alt={page.avatar_alt}
-              width={88}
-              height={88}
+              priority
+              width={104}
+              height={104}
             />
           )}
           {page.badge_text && <p className={styles.badge}>{page.badge_text}</p>}
           <h1 className={styles.name}>{page.display_name}</h1>
           {page.bio && <p className={styles.bio}>{page.bio}</p>}
-          <SocialLinks blocks={socials} />
+          <SocialLinks
+            blocks={socials}
+            iconsOnly={page.style.socials === "icons"}
+          />
         </header>
         {sections.length > 0 && (
           <div className={styles.sections}>
             {sections.map(({ heading, cards }) => (
               <div key={heading?.id ?? "intro"} className={styles.section}>
                 {heading && (heading.title || heading.subtitle) && (
-                  <div className={styles.sectionHeader}>
+                  <div
+                    className={styles.sectionHeader}
+                    data-block-id={heading.id}
+                  >
                     <h2>{heading.title || heading.subtitle}</h2>
                     {heading.title && heading.subtitle && (
                       <p>{heading.subtitle}</p>
@@ -244,6 +333,7 @@ export function BioPageView({ page, blocks }: BioPageViewProps) {
                         italian={page.lang.startsWith("it")}
                         key={block.id}
                         block={block}
+                        index={order.get(block.id) ?? 0}
                       />
                     ))}
                   </div>
