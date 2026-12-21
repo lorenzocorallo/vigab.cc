@@ -143,6 +143,15 @@ it("shows the big photo, or the big name when there is none", () => {
   expect(name).not.toContain("<img")
 })
 
+it("measures the longest part of a name, up to a hyphen", () => {
+  const render = (display_name: string) =>
+    renderToStaticMarkup(
+      <BioPageView page={{ ...page, display_name }} blocks={[]} />
+    )
+  expect(render("Ada Smith-Jones")).toContain("--longest-word:6")
+  expect(render(" ")).toContain("--longest-word:1")
+})
+
 it("identifies repository links and keeps tracked project destinations", () => {
   const html = renderToStaticMarkup(
     <BioPageView
