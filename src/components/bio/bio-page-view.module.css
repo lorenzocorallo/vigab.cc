@@ -404,6 +404,9 @@
 }
 
 .avatar {
+  /* Both sides, or a photo that is not square would stretch the shape. */
+  inline-size: 104px;
+  block-size: 104px;
   box-shadow:
     0 0 0 4px var(--bio-background),
     0 0 0 6px var(--bio-accent);
@@ -439,7 +442,12 @@
 
 .name {
   font-family: var(--bio-heading-font);
-  font-size: clamp(2.25rem, 4.5cqi, 3.25rem);
+  /* Smaller when the longest word would not fit the line. */
+  font-size: min(
+    clamp(2.25rem, 4.5cqi, 3.25rem),
+    var(--bio-name-room, 90cqi) /
+    (var(--longest-word) * var(--bio-letter))
+  );
   font-weight: var(--bio-heading-weight);
   letter-spacing: var(--bio-heading-tracking);
   text-transform: var(--bio-heading-case);
@@ -580,13 +588,13 @@
 }
 
 .page[data-header="poster"] .layout .name {
-  font-size: clamp(2.25rem, var(--fit), 10rem);
+  font-size: clamp(1.5rem, var(--fit), 10rem);
   line-height: 0.92;
   margin-block: 4px 8px;
 }
 
 .page[data-header="poster"] .layout[data-layout="list"] .name {
-  font-size: clamp(2.25rem, var(--fit), 7.5rem);
+  font-size: clamp(1.5rem, var(--fit), 7.5rem);
 }
 
 .page[data-header="poster"] .bio {
@@ -897,6 +905,7 @@
   }
 
   .layout[data-layout="bento"][data-profile="side"] .profile {
+    --bio-name-room: 300px;
     position: sticky;
     inset-block-start: 24px;
     justify-items: start;
