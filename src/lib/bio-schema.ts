@@ -7,7 +7,8 @@ CREATE TABLE IF NOT EXISTS bio_pages (
     CONSTRAINT bio_pages_layout_chk CHECK (layout_mode IN ('bento', 'list')),
   theme_preset  VARCHAR(24) NOT NULL DEFAULT 'minimal-dark'
     CONSTRAINT bio_pages_theme_chk CHECK (theme_preset IN
-      ('minimal-dark', 'warm-editorial', 'clean-light', 'frosted-glass')),
+      ('minimal-dark', 'warm-editorial', 'clean-light', 'frosted-glass',
+       'neo-brutal', 'terminal', 'synthwave', 'forest')),
   accent_color  CHAR(7)
     CONSTRAINT bio_pages_accent_chk CHECK (accent_color ~ '^#[0-9a-fA-F]{6}$'),
   lang          VARCHAR(8)   NOT NULL DEFAULT 'it',
@@ -17,6 +18,7 @@ CREATE TABLE IF NOT EXISTS bio_pages (
     CONSTRAINT bio_pages_bio_len_chk CHECK (char_length(bio) <= 500),
   avatar_url    TEXT,
   avatar_alt    VARCHAR(140) NOT NULL DEFAULT '',
+  style         JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -32,7 +34,7 @@ CREATE TABLE IF NOT EXISTS bio_blocks (
     CONSTRAINT bio_blocks_type_chk CHECK (block_type IN
       ('link', 'section', 'text', 'social', 'copy', 'image')),
   bento_size  VARCHAR(4) NOT NULL DEFAULT '2x1'
-    CONSTRAINT bio_blocks_size_chk CHECK (bento_size IN ('1x1', '2x1', '2x2')),
+    CONSTRAINT bio_blocks_size_chk CHECK (bento_size IN ('1x1', '2x1', '1x2', '2x2', '4x1')),
   position    INTEGER NOT NULL,
   is_active   BOOLEAN NOT NULL DEFAULT TRUE,
   is_featured BOOLEAN NOT NULL DEFAULT FALSE,
@@ -47,6 +49,8 @@ CREATE TABLE IF NOT EXISTS bio_blocks (
   icon_key    VARCHAR(40),
   image_url   TEXT,
   image_alt   VARCHAR(140),
+  color       CHAR(7)
+    CONSTRAINT bio_blocks_color_chk CHECK (color ~ '^#[0-9a-fA-F]{6}$'),
   created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -68,4 +72,24 @@ CREATE TABLE IF NOT EXISTS bio_blocks (
 
 -- Serve anche al controllo ON DELETE RESTRICT quando si cancella un URL
 CREATE INDEX IF NOT EXISTS idx_bio_blocks_url_id ON bio_blocks (url_id);
+
+-- Uploaded avatars and card images, served from /bio-assets/<name>
+CREATE TABLE IF NOT EXISTS bio_assets (
+  name        VARCHAR(40) PRIMARY KEY,
+  data        BYTEA NOT NULL
+    CONSTRAINT bio_assets_size_chk CHECK (octet_length(data) <= 1048576),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Compatibility changes for databases created before these options existed
+ALTER TABLE bio_pages ADD COLUMN IF NOT EXISTS style JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE bio_blocks ADD COLUMN IF NOT EXISTS color CHAR(7)
+  CONSTRAINT bio_blocks_color_chk CHECK (color ~ '^#[0-9a-fA-F]{6}$');
+ALTER TABLE bio_pages DROP CONSTRAINT IF EXISTS bio_pages_theme_chk;
+ALTER TABLE bio_pages ADD CONSTRAINT bio_pages_theme_chk CHECK (theme_preset IN
+  ('minimal-dark', 'warm-editorial', 'clean-light', 'frosted-glass',
+   'neo-brutal', 'terminal', 'synthwave', 'forest'));
+ALTER TABLE bio_blocks DROP CONSTRAINT IF EXISTS bio_blocks_size_chk;
+ALTER TABLE bio_blocks ADD CONSTRAINT bio_blocks_size_chk
+  CHECK (bento_size IN ('1x1', '2x1', '1x2', '2x2', '4x1'));
 `

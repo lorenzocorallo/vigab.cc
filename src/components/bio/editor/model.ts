@@ -1,24 +1,71 @@
 import { arrayMove } from "@dnd-kit/sortable"
-import type { BioBlockApiResponse } from "@/lib/bio-contract"
-import { bioPageSchema } from "@/lib/validations"
+import type {
+  BioBlockApiResponse,
+  BioDocumentPutInput,
+  BioPagePutInput,
+} from "@/lib/bio-contract"
+import type { BioIconKey } from "@/lib/bio-icon-keys"
+import type { BioBlock } from "@/lib/schemas"
+import { bioPageSchema, isSafeHref } from "@/lib/validations"
 
-export function pageBody(page: unknown, decorative: boolean) {
-  const body = bioPageSchema.strip().parse(page)
-  if (body.avatar_url && !decorative && !body.avatar_alt.trim())
-    throw Error("Describe the avatar or mark it decorative.")
-  if (decorative) body.avatar_alt = ""
-  return body
+export type Block = Pick<
+  BioBlock,
+  | "block_type"
+  | "title"
+  | "subtitle"
+  | "content"
+  | "bento_size"
+  | "is_active"
+  | "is_featured"
+  | "starts_at"
+  | "ends_at"
+  | "icon_key"
+  | "image_url"
+  | "image_alt"
+  | "color"
+  | "url_id"
+  | "direct_url"
+> & {
+  /** Stable identity in the editor. New blocks have no database id yet. */
+  key: string
+  id: number | null
+  short_code: string | null
+  /** Points to a short link this user is not allowed to see. */
+  opaque: boolean
 }
-export function normalize(block: BioBlockApiResponse) {
+
+export type Doc = { page: BioPagePutInput; blocks: Block[] }
+
+export function pageBody(page: unknown) {
+  return bioPageSchema.strip().parse(page)
+}
+
+export function normalize(block: BioBlockApiResponse): Block {
   return {
-    ...block,
+    key: `saved-${block.id}`,
+    id: block.id,
+    block_type: block.block_type,
+    title: block.title,
+    subtitle: block.subtitle,
+    content: block.content,
+    bento_size: block.bento_size,
+    is_active: block.is_active,
+    is_featured: block.is_featured,
+    starts_at: block.starts_at,
+    ends_at: block.ends_at,
+    icon_key: block.icon_key,
+    image_url: block.image_url,
+    image_alt: block.image_alt,
+    color: block.color,
+    direct_url: block.direct_url,
     url_id: "url_id" in block ? block.url_id : null,
-    short_code: "short_code" in block ? block.short_code : null,
+    short_code: "short_code" in block ? (block.short_code ?? null) : null,
     opaque: "hasShortLink" in block,
   }
 }
-export const emptyBlock = {
-  id: 0,
+
+export const emptyBlock: Omit<Block, "key"> = {
+  id: null,
   block_type: "link",
   title: "",
   subtitle: null,
@@ -29,47 +76,268 @@ export const emptyBlock = {
   starts_at: null,
   ends_at: null,
   icon_key: null,
+  image_url: null,
+  image_alt: null,
+  color: null,
   url_id: null,
   direct_url: null,
   short_code: null,
   opaque: false,
-  position: 0,
-} as const
-export type Block = {
-  -readonly [K in keyof typeof emptyBlock]: ReturnType<typeof normalize>[K]
 }
+
+export function newBlock(patch: Partial<Block>): Block {
+  return { ...emptyBlock, ...patch, id: null, key: crypto.randomUUID() }
+}
+
 export function blockBody(b: Block, saved?: Block) {
-  const {
-    title,
-    subtitle,
-    content,
-    bento_size,
-    is_active,
-    is_featured,
-    icon_key,
-    block_type,
-    url_id,
-    direct_url,
-  } = b
+  const { key: _key, id: _id, short_code: _code, opaque, ...rest } = b
+  const { icon_key, url_id, direct_url, ...fields } = rest
   return {
-    title,
-    subtitle,
-    content,
-    bento_size,
-    is_active,
-    is_featured,
-    ...(saved?.icon_key === icon_key ? {} : { icon_key }),
-    block_type,
-    ...(b.opaque ? {} : { url_id, direct_url }),
+    ...fields,
+    ...(saved?.icon_key === icon_key
+      ? {}
+      : { icon_key: icon_key as BioIconKey | null }),
+    ...(opaque
+      ? {}
+      : { url_id, direct_url: normalizeDestination(direct_url ?? "") }),
   }
 }
+
+/** Equal for two drafts exactly when saving one or the other is the same. */
+export function fingerprint(doc: Doc) {
+  return JSON.stringify([
+    doc.page,
+    doc.blocks.map((block) => [block.id ?? block.key, blockBody(block)]),
+  ])
+}
+
+export function withIds(doc: Doc, ids: Map<string, number>): Doc {
+  return {
+    ...doc,
+    blocks: doc.blocks.map((block) => ({
+      ...block,
+      id: ids.get(block.key) ?? block.id,
+    })),
+  }
+}
+
+export function documentBody(
+  doc: Doc,
+  saved: Doc,
+  revision: string | null
+): BioDocumentPutInput {
+  const byId = new Map(saved.blocks.map((block) => [block.id, block]))
+  return {
+    revision,
+    page: pageBody(doc.page),
+    blocks: doc.blocks.map((block) => {
+      // Undo can bring back a block that a save already deleted: add it again.
+      const before = block.id === null ? undefined : byId.get(block.id)
+      return { id: before?.id ?? null, fields: blockBody(block, before) }
+    }),
+  }
+}
+
 export function linkedIds(blocks: Pick<Block, "url_id">[]) {
   return [...new Set(blocks.flatMap((b) => (b.url_id ? [b.url_id] : [])))].sort(
     (a, b) => a - b
   )
 }
-export function reorder(blocks: Block[], from: number, to: number) {
+
+export function reorder<T>(blocks: T[], from: number, to: number) {
   if (from < 0 || to < 0 || from >= blocks.length || to >= blocks.length)
     return blocks
-  return arrayMove(blocks, from, to).map((b, position) => ({ ...b, position }))
+  return arrayMove(blocks, from, to)
+}
+
+/* Problems */
+
+const linkTypes = ["link", "social"]
+
+/** What stops this block from being saved, in words for its editor. */
+export function blockProblem(b: Block): string | null {
+  if (!b.opaque && !b.url_id) {
+    const href = normalizeDestination(b.direct_url ?? "")
+    if (!href && linkTypes.includes(b.block_type))
+      return "Add a destination link."
+    if (href && !isSafeHref(href)) return "Use a web, email or phone link."
+  }
+  if (b.block_type === "image" && !b.image_url) return "Add an image."
+  if (b.block_type === "copy" && !b.content?.trim())
+    return "Add the text to copy."
+  if (
+    b.starts_at &&
+    b.ends_at &&
+    +new Date(b.starts_at) >= +new Date(b.ends_at)
+  )
+    return "The end must come after the start."
+  return null
+}
+
+export function pageProblem(page: BioPagePutInput): string | null {
+  if (!page.display_name.trim()) return "Add your name."
+  return null
+}
+
+/* Destinations */
+
+/** Turn what people type or paste ("example.com", "me@x.it") into a link. */
+export function normalizeDestination(raw: string): string | null {
+  const value = raw.trim()
+  if (!value) return null
+  if (/^(https?:\/\/|mailto:|tel:)/i.test(value)) return value
+  // Any other scheme stays as typed, so it is refused instead of hidden.
+  if (/^[a-z][a-z\d+.-]*:(?!\d)/i.test(value)) return value
+  if (/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(value)) return `mailto:${value}`
+  if (/^\+?\d[\d ().-]{5,}$/.test(value))
+    return `tel:${value.replaceAll(" ", "")}`
+  return `https://${value}`
+}
+
+const hosts: [host: string, icon: BioIconKey, label: string][] = [
+  ["podcasts.apple.com", "apple-podcasts", "Apple Podcasts"],
+  ["behance.net", "behance", "Behance"],
+  ["bsky.app", "bluesky", "Bluesky"],
+  ["calendly.com", "calendar", "Calendly"],
+  ["cal.com", "calendar", "Cal.com"],
+  ["codepen.io", "codepen", "CodePen"],
+  ["dev.to", "dev", "DEV"],
+  ["discord.gg", "discord", "Discord"],
+  ["discord.com", "discord", "Discord"],
+  ["dribbble.com", "dribbble", "Dribbble"],
+  ["github.com", "github", "GitHub"],
+  ["instagram.com", "instagram", "Instagram"],
+  ["linkedin.com", "linkedin", "LinkedIn"],
+  ["mastodon.social", "mastodon", "Mastodon"],
+  ["medium.com", "medium", "Medium"],
+  ["spotify.com", "spotify", "Spotify"],
+  ["substack.com", "substack", "Substack"],
+  ["t.me", "telegram", "Telegram"],
+  ["threads.net", "threads", "Threads"],
+  ["threads.com", "threads", "Threads"],
+  ["tiktok.com", "tiktok", "TikTok"],
+  ["twitch.tv", "twitch", "Twitch"],
+  ["wa.me", "whatsapp", "WhatsApp"],
+  ["whatsapp.com", "whatsapp", "WhatsApp"],
+  ["x.com", "x", "X"],
+  ["twitter.com", "x", "X"],
+  ["youtube.com", "youtube", "YouTube"],
+  ["youtu.be", "youtube", "YouTube"],
+]
+
+/** Guess the icon and title of a pasted link, without fetching anything. */
+export function describeLink(
+  href: string
+): Pick<Block, "title" | "icon_key" | "subtitle"> {
+  if (/^mailto:/i.test(href))
+    return {
+      title: "Email",
+      subtitle: href.slice(7).split("?")[0].slice(0, 140),
+      icon_key: "mail",
+    }
+  if (/^tel:/i.test(href))
+    return {
+      title: "Phone",
+      subtitle: href.slice(4).slice(0, 140),
+      icon_key: "phone",
+    }
+  let url: URL
+  try {
+    url = new URL(href)
+  } catch {
+    return { title: "", subtitle: null, icon_key: "link" }
+  }
+  const hostname = url.hostname.replace(/^www\./, "")
+  const path = url.pathname.split("/").filter(Boolean)
+  const known = hosts.find(
+    ([host]) => hostname === host || hostname.endsWith(`.${host}`)
+  )
+  if (known?.[1] === "github" && path.length === 2)
+    return {
+      title: path[1].slice(0, 80),
+      subtitle: null,
+      icon_key: "repository",
+    }
+  if (known) {
+    const handle = path.length === 1 && path[0].match(/^@?([\w.-]+)$/)?.[1]
+    return {
+      title: known[2],
+      subtitle: handle ? `@${handle}`.slice(0, 140) : null,
+      icon_key: known[1],
+    }
+  }
+  return { title: hostname.slice(0, 80), subtitle: null, icon_key: "globe" }
+}
+
+/* Draft history */
+
+export type History = {
+  past: Doc[]
+  present: Doc
+  future: Doc[]
+  /** Last change, so one burst of typing in a field is one undo step. */
+  last: { tag: string; at: number } | null
+}
+
+export type HistoryAction =
+  | { type: "change"; doc: (doc: Doc) => Doc; tag?: string; at: number }
+  | { type: "undo" }
+  | { type: "redo" }
+  | { type: "reset"; doc: Doc }
+  | { type: "saved"; ids: Map<string, number> }
+
+export function startHistory(doc: Doc): History {
+  return { past: [], present: doc, future: [], last: null }
+}
+
+export function historyReducer(state: History, action: HistoryAction): History {
+  const { past, present, future, last } = state
+  switch (action.type) {
+    case "change": {
+      const doc = action.doc(present)
+      if (doc === present) return state
+      const merge =
+        !!action.tag &&
+        last?.tag === action.tag &&
+        action.at - last.at < 1000 &&
+        past.length > 0
+      return {
+        past: merge ? past : [...past.slice(-99), present],
+        present: doc,
+        future: [],
+        last: action.tag ? { tag: action.tag, at: action.at } : null,
+      }
+    }
+    case "undo": {
+      const previous = past.at(-1)
+      if (!previous) return state
+      return {
+        past: past.slice(0, -1),
+        present: previous,
+        future: [present, ...future],
+        last: null,
+      }
+    }
+    case "redo": {
+      const [next, ...rest] = future
+      if (!next) return state
+      return {
+        past: [...past, present],
+        present: next,
+        future: rest,
+        last: null,
+      }
+    }
+    case "reset":
+      return startHistory(action.doc)
+    case "saved": {
+      // Give saved blocks their ids in every step, so undo keeps updating them.
+      return {
+        past: past.map((doc) => withIds(doc, action.ids)),
+        present: withIds(present, action.ids),
+        future: future.map((doc) => withIds(doc, action.ids)),
+        last: null,
+      }
+    }
+  }
 }

@@ -5,35 +5,41 @@ export function BioEditorSkeleton() {
   return (
     <div
       aria-busy="true"
-      className="container mx-auto grid animate-pulse items-start gap-6 p-2 motion-reduce:animate-none sm:p-6 lg:grid-cols-[minmax(360px,2fr)_minmax(0,3fr)]"
+      className="container mx-auto flex animate-pulse flex-col gap-4 px-3 pt-4 pb-4 motion-reduce:animate-none sm:px-6 lg:h-[calc(100dvh-4rem)]"
     >
       <output className="sr-only">Loading bio…</output>
-      <div aria-hidden className="space-y-4 rounded-xl border p-4">
-        <div className="flex gap-2">
-          <div className={`${bar} h-9 w-28`} />
-          <div className={`${bar} h-9 w-20`} />
-        </div>
-        {["name", "bio", "badge", "lang", "avatar", "alt"].map((field) => (
-          <div key={field} className="space-y-1.5">
-            <div className={`${bar} h-4 w-24`} />
-            <div className={`${bar} h-9`} />
-          </div>
-        ))}
+      <div aria-hidden className="flex justify-between border-b pb-2">
+        <div className={`${bar} h-8 w-40`} />
+        <div className={`${bar} h-8 w-32`} />
       </div>
-      <div aria-hidden className="space-y-3">
-        <div className="flex justify-center gap-2">
-          <div className={`${bar} h-9 w-20`} />
-          <div className={`${bar} h-9 w-20`} />
-          <div className={`${bar} h-9 w-24`} />
+      <div
+        aria-hidden
+        className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(340px,420px)_minmax(0,1fr)]"
+      >
+        <div className="space-y-4">
+          <div className={`${bar} h-9`} />
+          <div className={`${bar} h-9`} />
+          {["first", "second", "third", "fourth", "fifth"].map((row) => (
+            <div
+              key={row}
+              className="flex items-center gap-3 rounded-lg border p-3"
+            >
+              <div className={`${bar} size-8`} />
+              <div className="flex-1 space-y-1.5">
+                <div className={`${bar} h-4 w-1/2`} />
+                <div className={`${bar} h-3 w-1/3`} />
+              </div>
+            </div>
+          ))}
         </div>
-        <div className="flex h-[75vh] flex-col items-center gap-3 rounded-2xl border p-8">
-          <div className="size-24 shrink-0 rounded-full bg-muted" />
-          <div className={`${bar} h-6 w-40`} />
-          <div className={`${bar} h-4 w-56`} />
-          <div className="mt-4 grid w-full max-w-sm grid-cols-2 gap-3">
-            <div className={`${bar} col-span-2 h-32`} />
-            <div className={`${bar} h-24`} />
-            <div className={`${bar} h-24`} />
+        <div className="flex min-h-0 flex-col items-center gap-3 max-lg:hidden">
+          <div className={`${bar} h-8 w-64`} />
+          <div className="flex min-h-0 w-full max-w-[390px] flex-1 flex-col items-center gap-3 rounded-[2rem] border p-8">
+            <div className="size-24 shrink-0 rounded-full bg-muted" />
+            <div className={`${bar} h-6 w-40`} />
+            <div className={`${bar} h-4 w-56`} />
+            <div className={`${bar} mt-4 h-32 w-full`} />
+            <div className={`${bar} h-24 w-full`} />
           </div>
         </div>
       </div>
