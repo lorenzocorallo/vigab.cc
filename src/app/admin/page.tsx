@@ -4,6 +4,7 @@ import { Dashboard } from "@/components/dashboard"
 import { LoginPage } from "@/components/login-page"
 import { NoAccessPage } from "@/components/no-access-page"
 import {
+  canManageTokens,
   canReadBio,
   canReadUrls,
   canWriteBio,
@@ -33,6 +34,7 @@ export default async function AdminPage({
         writeUrls
         readBio
         writeBio
+        manageTokens
         authEnabled={false}
       />
     )
@@ -76,6 +78,7 @@ export default async function AdminPage({
       readBio={canReadBio(roles)}
       writeBio={canWriteBio(roles)}
       writeUrls={canWriteUrls(roles)}
+      manageTokens={canManageTokens(roles)}
       authEnabled
     />
   )

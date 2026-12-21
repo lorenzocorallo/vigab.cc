@@ -1,4 +1,4 @@
-import { type AuthContext, getAuthContext, type Role } from "@/lib/auth"
+import { type AuthContext, type Grant, getAuthContext } from "@/lib/auth"
 
 export type DeniedResponse = {
   status: 401 | 403
@@ -24,7 +24,7 @@ export const FORBIDDEN_RESPONSE: DeniedResponse = {
  * Fails closed (`401`) when unauthenticated or when OIDC is misconfigured.
  */
 export async function authorizeApi(
-  check: (roles: readonly Role[]) => boolean
+  check: (roles: readonly Grant[]) => boolean
 ): Promise<ApiAuthResult> {
   const ctx = await getAuthContext()
   if (!ctx.authenticated) {

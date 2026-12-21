@@ -6,7 +6,8 @@ import {
 import { cookies } from "next/headers"
 import * as client from "openid-client"
 import { env } from "@/env"
-import { mcpCaller } from "./internal-caller"
+import { verifiedCaller } from "./internal-caller"
+import type { ApiScope } from "./validations"
 
 const DEFAULT_SCOPE = "openid profile email"
 const DEFAULT_ROLES_CLAIM = "groups"
@@ -105,10 +106,13 @@ export function isAuthEnabled(): boolean {
  */
 export type Role = "admin" | "urls" | "bio" | "viewer"
 
-export type Permission = "urls:read" | "urls:write" | "bio:read" | "bio:write"
+export type Permission = ApiScope | "tokens:manage"
+
+/** Sessions hold roles; API tokens hold single permissions. */
+export type Grant = Role | Permission
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
-  admin: ["urls:read", "urls:write", "bio:read", "bio:write"],
+  admin: ["urls:read", "urls:write", "bio:read", "bio:write", "tokens:manage"],
   urls: ["urls:read", "urls:write"],
   bio: ["bio:read", "bio:write"],
   viewer: ["urls:read", "bio:read"],
@@ -340,9 +344,12 @@ export function resolveRole(claims: Record<string, unknown>): Role | null {
   return roles[0] ?? null
 }
 
-type RoleInput = Role | readonly Role[] | null | undefined
+type RoleInput = Grant | readonly Grant[] | null | undefined
 
-function normalizeRoleInput(input: RoleInput): readonly Role[] {
+const isRole = (grant: Grant): grant is Role =>
+  Object.hasOwn(ROLE_PERMISSIONS, grant)
+
+function normalizeRoleInput(input: RoleInput): readonly Grant[] {
   if (!input) return []
   if (typeof input === "string") return [input]
   return input
@@ -350,8 +357,8 @@ function normalizeRoleInput(input: RoleInput): readonly Role[] {
 
 export function resolvePermissions(input: RoleInput): Set<Permission> {
   const perms = new Set<Permission>()
-  for (const role of normalizeRoleInput(input)) {
-    for (const perm of ROLE_PERMISSIONS[role]) {
+  for (const grant of normalizeRoleInput(input)) {
+    for (const perm of isRole(grant) ? ROLE_PERMISSIONS[grant] : [grant]) {
       perms.add(perm)
     }
   }
@@ -381,6 +388,11 @@ export function canWriteBio(input: RoleInput): boolean {
   return hasPermission(input, "bio:write")
 }
 
+/** Admins only, so a token can never create or revoke tokens. */
+export function canManageTokens(input: RoleInput): boolean {
+  return hasPermission(input, "tokens:manage")
+}
+
 /** Alias matching `polinet.cc` for URL shortener read checks. */
 export const canRead = canReadUrls
 
@@ -400,7 +412,7 @@ export type AuthContext =
       authenticated: true
       userInfo?: SessionUserInfo
       role: Role | null
-      roles: Role[]
+      roles: readonly Grant[]
     }
   | {
       authenticated: false
@@ -412,9 +424,13 @@ export type AuthContext =
  * OIDC or `SESSION_SECRET` is missing outside local anonymous development mode.
  */
 export async function getAuthContext(): Promise<AuthContext> {
-  const mcpRoles = mcpCaller.getStore()
-  if (mcpRoles) {
-    return { authenticated: true, role: mcpRoles[0] ?? null, roles: mcpRoles }
+  const grants = verifiedCaller.getStore()
+  if (grants) {
+    return {
+      authenticated: true,
+      role: grants.find(isRole) ?? null,
+      roles: grants,
+    }
   }
 
   if (isAnonymousLocalAdminAllowed()) {
@@ -456,7 +472,7 @@ export async function getAuthContext(): Promise<AuthContext> {
   }
 }
 
-export async function getRoles(): Promise<Role[]> {
+export async function getRoles(): Promise<readonly Grant[]> {
   const ctx = await getAuthContext()
   return ctx.authenticated ? ctx.roles : []
 }

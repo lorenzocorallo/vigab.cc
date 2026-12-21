@@ -4,6 +4,7 @@ import { env } from "@/env"
 import { analyticsService } from "@/lib/analytics-service"
 import { authorizeApi, UNAUTHENTICATED_RESPONSE } from "@/lib/api-auth"
 import {
+  canManageTokens,
   canReadUrls,
   canWriteBio,
   canWriteUrls,
@@ -14,7 +15,9 @@ import { bioHandlers } from "@/lib/bio-handlers"
 import { BioError } from "@/lib/bio-service"
 import { contract } from "@/lib/contract"
 import { toCsv } from "@/lib/csv"
+import { verifiedCaller } from "@/lib/internal-caller"
 import { type ImportRow, linksToCsv, parseLinksCsv } from "@/lib/links-csv"
+import { tokenService } from "@/lib/token-service"
 import { revalidateUrlCodes } from "@/lib/url-cache"
 import { BioLinkMergeForbiddenError, urlService } from "@/lib/url-service"
 
@@ -324,6 +327,26 @@ const handler = createNextHandler(
       return { status: 200, body: { created, errors } }
     },
 
+    listTokens: async () => {
+      const auth = await authorizeApi(canManageTokens)
+      if (!auth.ok) return auth.response
+      return { status: 200, body: await tokenService.list() }
+    },
+
+    createToken: async ({ body }) => {
+      const auth = await authorizeApi(canManageTokens)
+      if (!auth.ok) return auth.response
+      return { status: 201, body: await tokenService.create(body) }
+    },
+
+    revokeToken: async ({ params }) => {
+      const auth = await authorizeApi(canManageTokens)
+      if (!auth.ok) return auth.response
+      if (!(await tokenService.revoke(params.id)))
+        return { status: 404, body: { error: "Token not found" } }
+      return { status: 204, body: undefined }
+    },
+
     bio: bioHandlers,
   },
   { handlerType: "app-router", basePath: "/api" }
@@ -344,11 +367,29 @@ async function guardedHandler(request: NextRequest): Promise<Response> {
   return handler(request)
 }
 
+/** Accept an API token instead of the session. A bad token never falls back. */
+function withToken(next: (request: NextRequest) => Promise<Response>) {
+  return async (request: NextRequest): Promise<Response> => {
+    const token = request.headers
+      .get("authorization")
+      ?.match(/^Bearer\s+(\S+)$/i)?.[1]
+    if (!token) return next(request)
+    const scopes = await tokenService.authenticate(token)
+    if (!scopes)
+      return Response.json(
+        { error: "Invalid or expired API token" },
+        { status: 401, headers: { "WWW-Authenticate": "Bearer" } }
+      )
+    return verifiedCaller.run(scopes, () => next(request))
+  }
+}
+
+const mutate = withToken(guardedHandler)
+export const GET = withToken(handler)
 export {
-  guardedHandler as DELETE,
-  handler as GET,
+  mutate as DELETE,
   handler as OPTIONS,
-  guardedHandler as PATCH,
-  guardedHandler as POST,
-  guardedHandler as PUT,
+  mutate as PATCH,
+  mutate as POST,
+  mutate as PUT,
 }

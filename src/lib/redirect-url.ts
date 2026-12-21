@@ -1,3 +1,6 @@
+import type { Device } from "./click-dimensions"
+import type { LinkTarget } from "./validations"
+
 /** Values of our own `?src=` marker: where a click on a short link comes from. */
 export const CLICK_SOURCES = ["bio", "qr"] as const
 export type ClickSource = (typeof CLICK_SOURCES)[number]
@@ -5,6 +8,20 @@ export type ClickSource = (typeof CLICK_SOURCES)[number]
 export function clickSource(params: URLSearchParams): ClickSource | null {
   const src = params.get("src")
   return CLICK_SOURCES.find((source) => source === src) ?? null
+}
+
+/** Destination for a visitor: the first rule that matches, or the default. */
+export function pickDestination(
+  link: { originalUrl: string; targets?: readonly LinkTarget[] },
+  visitor: { country: string; device: Device }
+): string {
+  const target = link.targets?.find(
+    ({ countries, devices }) =>
+      (!countries.length || countries.includes(visitor.country)) &&
+      (!devices.length ||
+        (devices as readonly string[]).includes(visitor.device))
+  )
+  return target?.url ?? link.originalUrl
 }
 
 /**

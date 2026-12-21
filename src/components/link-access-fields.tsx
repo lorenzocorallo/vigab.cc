@@ -3,7 +3,7 @@
 import { useId, useState } from "react"
 import {
   formatMinutes,
-  type LinkAccessDraft,
+  type LinkSettingsDraft,
   toLocalInput,
 } from "@/lib/link-access-draft"
 import type { UrlRecord } from "@/lib/schemas"
@@ -26,15 +26,15 @@ export function LinkAccessFields({
   link,
   onChange,
 }: {
-  draft: LinkAccessDraft
+  draft: LinkSettingsDraft
   /** The saved link, when editing one. */
   link?: UrlRecord
-  onChange: (draft: LinkAccessDraft) => void
+  onChange: (draft: LinkSettingsDraft) => void
 }) {
   const id = useId()
   const [amount, setAmount] = useState("")
   const [unit, setUnit] = useState<keyof typeof UNITS>("hours")
-  const set = (patch: Partial<LinkAccessDraft>) =>
+  const set = (patch: Partial<LinkSettingsDraft>) =>
     onChange({ ...draft, ...patch })
   const stayOnline = (minutes: number) =>
     set({ onlineFor: minutes, activeFrom: "", expiresAt: "" })

@@ -1,10 +1,17 @@
 import { after } from "next/server"
+import { env } from "@/env"
 import { analyticsService, PRIMARY_SCOPE } from "@/lib/analytics-service"
+import { deviceFromUserAgent } from "@/lib/click-dimensions"
 import { getCountryFromHeaders } from "@/lib/geo"
 import { type LinkAccess, windowState } from "@/lib/link-access"
-import { limitedClicksPage, passwordPage, previewPage } from "@/lib/link-pages"
-import { clickSource, forwardQuery } from "@/lib/redirect-url"
-import { extractIp, isVisit } from "@/lib/request-ip"
+import {
+  limitedClicksPage,
+  passwordPage,
+  previewPage,
+  socialPage,
+} from "@/lib/link-pages"
+import { clickSource, forwardQuery, pickDestination } from "@/lib/redirect-url"
+import { extractIp, isPreviewCrawler, isVisit } from "@/lib/request-ip"
 import { resolveClickTargetCached } from "@/lib/url-cache"
 import { type ClickTarget, urlService } from "@/lib/url-service"
 import { isLookupableShortCode, isSafeHttpUrl } from "@/lib/validations"
@@ -51,13 +58,19 @@ function isOnline({ activeFrom, expiresAt }: LinkAccess) {
   return windowState(activeFrom, expiresAt, new Date()) === "online"
 }
 
+/** Where this visitor goes, with the query string of the short URL. */
+function destinationFor(request: Request, target: ClickTarget) {
+  const url = pickDestination(target, {
+    country: getCountryFromHeaders(request.headers),
+    device: deviceFromUserAgent(request.headers.get("user-agent") ?? ""),
+  })
+  return forwardQuery(url, new URL(request.url).searchParams)
+}
+
 /** Redirect to the destination and count the click after the response. */
 function openLink(request: Request, shortCode: string, target: ClickTarget) {
   const { searchParams } = new URL(request.url)
-  const response = redirectTo(
-    request,
-    forwardQuery(target.originalUrl, searchParams)
-  )
+  const response = redirectTo(request, destinationFor(request, target))
   if (request.method === "HEAD") return response
 
   // Read request metadata transiently. The IP and User-Agent live only inside
@@ -105,8 +118,8 @@ function openLink(request: Request, shortCode: string, target: ClickTarget) {
 async function preview(request: Request, shortCode: string) {
   const target = await findTarget(shortCode)
   if (!target) return shortUrlNotFound(request)
-  const { access, originalUrl } = target
-  const { search, searchParams } = new URL(request.url)
+  const { access } = target
+  const { search } = new URL(request.url)
   return previewPage(
     `/${shortCode}${search}`,
     access && !isOnline(access)
@@ -117,7 +130,7 @@ async function preview(request: Request, shortCode: string) {
           ? {
               hidden: "This link can only be opened a limited number of times.",
             }
-          : { destination: forwardQuery(originalUrl, searchParams) }
+          : { destination: destinationFor(request, target) }
   )
 }
 
@@ -129,8 +142,14 @@ export async function GET(request: Request, { params }: Props) {
   if (!target) return shortUrlNotFound(request)
 
   const { access } = target
+  if (access && !isOnline(access)) return unavailable(request, access)
+  if (target.preview && isPreviewCrawler(request.headers))
+    return socialPage(
+      `https://${env.DOMAIN}/${shortCode}`,
+      target.preview,
+      access?.protected || access?.limited ? null : target.originalUrl
+    )
   if (access) {
-    if (!isOnline(access)) return unavailable(request, access)
     if (access.protected) return passwordPage()
     if (access.limited) {
       if (request.method === "HEAD" || !isVisit(request.headers))

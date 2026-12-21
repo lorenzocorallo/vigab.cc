@@ -9,9 +9,14 @@ const openapiDocument = generateOpenApi(contract, {
     description: `${env.DOMAIN} Short URLs - Authenticated Service API`,
   },
   servers: [{ url: `https://${env.DOMAIN}/api` }],
-  security: [{ SessionCookie: [] }],
+  security: [{ ApiToken: [] }, { SessionCookie: [] }],
   components: {
     securitySchemes: {
+      ApiToken: {
+        type: "http",
+        scheme: "bearer",
+        description: "Token created in the dashboard, limited to its scopes",
+      },
       SessionCookie: {
         type: "apiKey",
         in: "cookie",

@@ -3,16 +3,21 @@
 import { ArrowUpToLine, Plus, TriangleAlert, X } from "lucide-react"
 import { useId, useState } from "react"
 import { env } from "@/env"
-import { accessChanges, accessDraft } from "@/lib/link-access-draft"
+import {
+  accessChanges,
+  accessDraft,
+  targetProblem,
+} from "@/lib/link-access-draft"
 import type { UrlRecord } from "@/lib/schemas"
 import {
   destinationSchema,
-  type LinkAccessInput,
+  type LinkSettingsInput,
   newShortCodeValidator,
   tagSchema,
 } from "@/lib/validations"
 import { IconButton } from "./icon-button"
 import { LinkAccessFields } from "./link-access-fields"
+import { LinkPreviewFields, LinkTargetFields } from "./link-sharing-fields"
 import { TagChip } from "./tag-chip"
 import { Button } from "./ui/button"
 import { DialogFooter } from "./ui/dialog"
@@ -28,7 +33,7 @@ export type LinkFormValues = {
   aliases: string[]
   tags: string[]
   /** Only the settings that changed. */
-  settings: LinkAccessInput
+  settings: LinkSettingsInput
 }
 
 type Field = "url" | "shortCode" | "alias" | "tag"
@@ -96,6 +101,10 @@ export function LinkForm({
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
+  const changeAccess = (draft: typeof access) => {
+    setAccess(draft)
+    setFormError(null)
+  }
   const setError = (field: Field, error?: string) =>
     setErrors((prev) => ({ ...prev, [field]: error }))
   const fieldProps = (field: Field) => ({
@@ -393,11 +402,24 @@ export function LinkForm({
           <LinkAccessFields
             draft={access}
             link={initial}
-            onChange={(draft) => {
-              setAccess(draft)
-              setFormError(null)
-            }}
+            onChange={changeAccess}
           />
+        </div>
+      </details>
+      <details open={savedAccess.targets.length > 0}>
+        <summary className="cursor-pointer text-sm font-medium">
+          Destinations by country and device
+        </summary>
+        <div className="mt-2">
+          <LinkTargetFields draft={access} onChange={changeAccess} />
+        </div>
+      </details>
+      <details>
+        <summary className="cursor-pointer text-sm font-medium">
+          Social preview
+        </summary>
+        <div className="mt-2">
+          <LinkPreviewFields draft={access} onChange={changeAccess} />
         </div>
       </details>
 
@@ -427,7 +449,10 @@ export function LinkForm({
         >
           Cancel
         </Button>
-        <Button type="submit" disabled={submitting}>
+        <Button
+          type="submit"
+          disabled={submitting || access.targets.some(targetProblem)}
+        >
           {submitting ? submittingLabel : submitLabel}
         </Button>
       </DialogFooter>

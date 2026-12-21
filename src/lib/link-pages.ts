@@ -1,3 +1,9 @@
+export interface LinkPreview {
+  title: string | null
+  description: string | null
+  image: string | null
+}
+
 const escapeHtml = (value: string) =>
   value.replace(
     /[&<>"']/g,
@@ -26,9 +32,14 @@ button,.button{border:0;background:var(--accent);color:var(--on);font-weight:600
  * A small self-contained page. The redirect route answers with these directly,
  * because a route handler and a page cannot share the same path.
  */
-function page(title: string, body: string, init: ResponseInit = {}): Response {
+function page(
+  title: string,
+  body: string,
+  init: ResponseInit = {},
+  head = ""
+): Response {
   return new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main><h1>${escapeHtml(title)}</h1>${body}</main></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title>${head}<style>${STYLE}</style></head><body><main><h1>${escapeHtml(title)}</h1>${body}</main></body></html>`,
     {
       ...init,
       headers: {
@@ -76,6 +87,41 @@ export function previewPage(
   return page(
     "Link preview",
     `<p>This short link goes to <strong>${escapeHtml(new URL(link.destination).hostname)}</strong></p><p><code>${escapeHtml(link.destination)}</code></p><a class="button" href="${escapeHtml(href)}" rel="noreferrer">Continue</a>`
+  )
+}
+
+/**
+ * The owner's own card for chats and social networks. Only their crawlers get
+ * it; the button is there in case a person does. `destination` is left out
+ * when the link is protected or limited.
+ */
+export function socialPage(
+  shortUrl: string,
+  { title, description, image }: LinkPreview,
+  destination: string | null
+): Response {
+  const { hostname, origin } = new URL(shortUrl)
+  const card = image && new URL(image, origin).href
+  const tags = [
+    ["og:type", "website"],
+    ["og:url", shortUrl],
+    ["og:site_name", hostname],
+    ["og:title", title ?? hostname],
+    ["og:description", description],
+    ["og:image", card],
+    ["twitter:card", card ? "summary_large_image" : "summary"],
+  ]
+    .map(([name, content]) =>
+      content
+        ? `<meta ${name?.startsWith("og:") ? "property" : "name"}="${name}" content="${escapeHtml(content)}">`
+        : ""
+    )
+    .join("")
+  return page(
+    title ?? hostname,
+    `${description ? `<p>${escapeHtml(description)}</p>` : ""}${destination ? `<a class="button" href="${escapeHtml(destination)}" rel="noreferrer">Continue</a>` : ""}`,
+    {},
+    tags
   )
 }
 

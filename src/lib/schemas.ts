@@ -1,9 +1,11 @@
 import { z } from "zod"
 import {
+  API_SCOPES,
   type bioBlockPatchSchema,
   type bioBlockSchema,
   bioIdSchema,
   bioPageSchema,
+  linkTargetSchema,
   makeBioBlockSchema,
 } from "./validations"
 
@@ -34,6 +36,12 @@ export const URLRecord = z.object({
   check_error: z.string().nullable().default(null),
   /** Failed checks in a row. Two or more mean the link is broken. */
   check_failures: z.number().int().nonnegative().default(0),
+  /** Card shown by chats and social networks. */
+  og_title: z.string().nullable().default(null),
+  og_description: z.string().nullable().default(null),
+  og_image: z.string().nullable().default(null),
+  /** Other destinations by country and device; the first match wins. */
+  targets: z.array(linkTargetSchema).default([]),
 })
 export const URLRecords = z.array(URLRecord)
 
@@ -57,6 +65,18 @@ export const AliasStatsResult = z.object({
   urlLastClickedAt: z.coerce.date().nullable(),
   aliases: z.array(AliasStatsRow),
 })
+
+export const ApiTokenRecord = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  /** Last characters of the token, to tell tokens apart. */
+  hint: z.string(),
+  scopes: z.array(z.enum(API_SCOPES)),
+  created_at: z.coerce.date(),
+  expires_at: z.coerce.date().nullable(),
+  last_used_at: z.coerce.date().nullable(),
+})
+export type ApiTokenRecord = z.infer<typeof ApiTokenRecord>
 
 export type UrlRecord = z.infer<typeof URLRecord>
 export type UrlRecords = z.infer<typeof URLRecords>

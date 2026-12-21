@@ -63,6 +63,7 @@ src/lib/link-pages.ts        self-contained HTML pages answered by the redirect 
 src/lib/url-cache.ts         Data Cache for redirect lookups + per-code invalidation
 src/lib/auth.ts              OIDC (openid-client v6 + iron-session v9) and role/permission mapping
 src/lib/api-auth.ts          REST API session/role authorization helper
+src/lib/token-service.ts     API tokens: create, list, revoke, authenticate
 src/lib/schemas.ts           Zod types for DB rows and API responses
 src/lib/validations.ts       Zod input schemas (create, patch, tags)
 src/lib/bio-service.ts       all DB operations on bio pages, blocks and uploads
@@ -84,6 +85,7 @@ Tables and their cascade behaviour:
 
 - `urls` — primary records; `url_aliases.url_id` and `url_tags.url_id` cascade on delete.
 - `url_password_attempts` — password rate limit per 15-minute window; visitors are daily HMACs, purged after a day.
+- `api_tokens` — SHA-256 of each API token with its scopes; revoking deletes the row.
 - `url_aliases` — alias codes pointing to a `urls` row.
 - `url_tags` — tags per URL.
 - `bio_pages` / `bio_blocks` — the bio page (`style` JSONB holds the look options) and its ordered blocks.
@@ -103,7 +105,9 @@ OIDC with PKCE `S256` (`openid-client` v6) and encrypted cookies (`iron-session`
 
 For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` while `NODE_ENV=development`. Both conditions are required; in production `/admin`, Server Actions (`src/lib/actions.ts`), and `/api/*` (`src/app/api/[...ts-rest]/route.ts`) always require an authenticated session with the appropriate `urls:read` / `urls:write` permissions and fail closed if OIDC is unconfigured.
 
-`/api/mcp` is an OAuth resource server (`mcp-auth.ts`, metadata at `/.well-known/oauth-protected-resource`): it accepts only OIDC access tokens whose audience is `https://<DOMAIN>/api/mcp`, resolves roles from userinfo with the same access policy as sign-in, and calls the REST handlers in-process through `mcpCaller`.
+`/api/*` also accepts API tokens (`Authorization: Bearer vgb_…`), limited to the scopes `urls:*` and `bio:*`. `withToken()` in the REST route verifies them and runs the handler inside `verifiedCaller`, so they never work on `/admin`, Server Actions or `/api/mcp`. Managing tokens needs `tokens:manage` (admins only), which no token can hold.
+
+`/api/mcp` is an OAuth resource server (`mcp-auth.ts`, metadata at `/.well-known/oauth-protected-resource`): it accepts only OIDC access tokens whose audience is `https://<DOMAIN>/api/mcp`, resolves roles from userinfo with the same access policy as sign-in, and calls the REST handlers in-process through `verifiedCaller`.
 
 ## Routing and URL behaviour
 
@@ -113,6 +117,7 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 - Short URLs are always `https://${env.NEXT_PUBLIC_DOMAIN}/${short_code}`. `NEXT_PUBLIC_DOMAIN` is read from `process.env.DOMAIN` in `src/env.ts`; setting only `NEXT_PUBLIC_DOMAIN` is ineffective.
 - Custom codes: 2–25 chars `[a-zA-Z0-9_-]`; `admin`, `api`, `auth`, `privacy`, `session`, `_next` are reserved for new codes/aliases/renames (`RESERVED_SHORT_CODES` in `validations.ts`). Generated codes: 8-char nanoid. Alias codes use the same validation and are checked against both primary codes and other aliases. Generated codes are redrawn up to 5 times on collision.
 - Access rules live on `urls` and apply to the primary code and every alias: `active_from`/`expires_at`, `max_clicks`, `password_hash`, and `fallback_url` for when the link is not available. The cached target carries only the rules: check dates per request, take limited clicks with `consumeLimitedClick()` before redirecting, and never reveal the destination of a protected or limited link to `HEAD`, crawlers or prefetches.
+- `urls.targets` holds destination rules by country and device: always resolve through `pickDestination()`. `og_*` is the link's own card, answered by `socialPage()` only to `isPreviewCrawler()` requests, without counting a click and without the destination of protected or limited links.
 - The query string of a short URL is forwarded to the destination (`forwardQuery()` in `redirect-url.ts`), except our own `?src=bio` / `?src=qr` marker, which picks the analytics source scope.
 - `/<code>+` previews the destination without counting a click; it hides protected, limited and offline ones.
 - `PUT`/`PATCH`/`DELETE` on `/urls/:shortCode` targets the **primary** code; they do not work via alias.

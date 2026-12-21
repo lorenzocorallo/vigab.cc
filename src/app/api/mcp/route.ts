@@ -8,7 +8,7 @@ import {
   PUT as restPut,
 } from "@/app/api/[...ts-rest]/route"
 import { env } from "@/env"
-import { mcpCaller } from "@/lib/internal-caller"
+import { verifiedCaller } from "@/lib/internal-caller"
 import { getMcpMetadataUrl, getMcpRoles, isMcpEnabled } from "@/lib/mcp-auth"
 import { type ApiCall, createMcpServer } from "@/lib/mcp-server"
 
@@ -51,7 +51,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
 
   const api: ApiCall = (method, path, body) =>
-    mcpCaller.run(roles, () =>
+    verifiedCaller.run(roles, () =>
       rest[method](
         new NextRequest(new URL(`/api${path}`, request.url), {
           method,

@@ -1,7 +1,7 @@
 import { tsr } from "@ts-rest/serverless/next"
 import { analyticsService } from "./analytics-service"
 import { authorizeApi, FORBIDDEN_RESPONSE } from "./api-auth"
-import { canReadBio, canReadUrls, canWriteBio } from "./auth"
+import { canReadBio, canReadUrls, canWriteBio, canWriteUrls } from "./auth"
 import { revalidateBio } from "./bio-cache"
 import type { BioBlockApiResponse } from "./bio-contract"
 import { BioError, type BioService, bioService } from "./bio-service"
@@ -148,7 +148,10 @@ export function createBioHandlers(service: BioService = bioService) {
     },
 
     uploadAsset: async ({ body }) => {
-      const auth = await authorizeApi(canWriteBio)
+      // Short links use uploads for their preview image.
+      const auth = await authorizeApi(
+        (roles) => canWriteBio(roles) || canWriteUrls(roles)
+      )
       if (!auth.ok) return auth.response
       try {
         const url = await service.createAsset(Buffer.from(body.data, "base64"))
