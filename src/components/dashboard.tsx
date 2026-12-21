@@ -83,56 +83,72 @@ export function Dashboard(props: DashboardProps) {
   useEffect(() => {
     if (props.readBio) void client.prefetchQuery(bioQuery(props.readUrls))
   }, [client, props.readBio, props.readUrls])
+  const navigation = (
+    <nav
+      aria-label="Dashboard"
+      className="flex w-fit items-center gap-1 rounded-lg bg-muted p-1"
+    >
+      {props.readUrls && (
+        <Button
+          size="sm"
+          aria-pressed={!bio}
+          variant={bio ? "ghost" : "default"}
+          onClick={() => setBio(false)}
+        >
+          Short Links
+        </Button>
+      )}
+      {props.readBio && (
+        <Button
+          size="sm"
+          aria-pressed={bio}
+          variant={bio ? "default" : "ghost"}
+          onClick={() => {
+            setBioOpened(true)
+            setBio(true)
+          }}
+        >
+          Bio
+        </Button>
+      )}
+      {bio && props.authEnabled && (
+        <Button asChild variant="ghost" className="ml-auto">
+          <a href="/auth/logout">Logout</a>
+        </Button>
+      )}
+    </nav>
+  )
   return (
     <>
-      <nav
-        aria-label="Dashboard"
-        className="container mx-auto flex gap-2 px-6 pt-5"
-      >
-        {props.readUrls && (
-          <Button
-            aria-pressed={!bio}
-            variant={bio ? "outline" : "default"}
-            onClick={() => setBio(false)}
-          >
-            Short Links
-          </Button>
-        )}
-        {props.readBio && (
-          <Button
-            aria-pressed={bio}
-            variant={bio ? "default" : "outline"}
-            onClick={() => {
-              setBioOpened(true)
-              setBio(true)
-            }}
-          >
-            Bio
-          </Button>
-        )}
-        {bio && props.authEnabled && (
-          <Button asChild variant="ghost" className="ml-auto">
-            <a href="/auth/logout">Logout</a>
-          </Button>
-        )}
-      </nav>
+      {bio && <div className="container mx-auto px-6 pt-5">{navigation}</div>}
       {props.readBio && bioOpened && (
         <div hidden={!bio}>
           <BioEditor {...props} />
         </div>
       )}
-      {!bio && props.readUrls && <ShortLinks {...props} />}
+      {!bio && props.readUrls && (
+        <ShortLinks navigation={navigation} {...props} />
+      )}
     </>
   )
 }
 
 function ShortLinks({
+  navigation,
   user,
   userRole = "admin",
   writeUrls: canWrite,
   manageTokens,
   authEnabled = true,
-}: DashboardProps) {
+}: DashboardProps & { navigation: React.ReactNode }) {
+  const [desktop, setDesktop] = useState(false)
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 64rem)")
+    const update = () => setDesktop(media.matches)
+    update()
+    media.addEventListener("change", update)
+    return () => media.removeEventListener("change", update)
+  }, [])
   const [searchInput, setSearchInput] = useState("")
   const [debouncedSearch] = useDebounce(searchInput, 300)
   const [qp, setQueryParams] = useState<UrlsQueryParams>({
@@ -246,6 +262,7 @@ function ShortLinks({
       tag: undefined,
       customOnly: false,
       brokenOnly: false,
+      bio: undefined,
       page: 1,
     }))
   }
@@ -253,7 +270,7 @@ function ShortLinks({
   const currentSort = `${qp.sortBy}-${qp.sortOrder}`
   const activeTag = qp.tag
   const filtered = Boolean(
-    search || activeTag || qp.customOnly || qp.brokenOnly
+    search || activeTag || qp.customOnly || qp.brokenOnly || qp.bio
   )
   const rowProps = {
     canWrite,
@@ -268,7 +285,7 @@ function ShortLinks({
   }
 
   return (
-    <div className="container mx-auto p-6 space-y-6">
+    <div className="container mx-auto p-3 sm:p-6 space-y-6">
       <div className="flex justify-between gap-4 items-center max-md:flex-col">
         <div className="flex items-center gap-4">
           <Image
@@ -276,14 +293,12 @@ function ShortLinks({
             alt="PoliNetwork Logo"
             className="h-16 w-16 bg-white rounded-md p-2"
           />
-          <div className="gap-2">
+          <div className="flex flex-col gap-1">
             <h1 className="text-3xl font-bold">{env.NEXT_PUBLIC_DOMAIN}</h1>
-            <p className="text-muted-foreground max-md:text-sm">
-              Gabriele Viganò URL shortener dashboard
-            </p>
+            {navigation}
           </div>
         </div>
-        <div className="flex justify-end gap-4 max-md:gap-2 flex-wrap items-center">
+        <div className="flex justify-end gap-2 flex-wrap items-center">
           {!canWrite && (
             <Badge variant="secondary" className="uppercase text-xs">
               {userRole} · Read-only
@@ -293,7 +308,7 @@ function ShortLinks({
             <Button
               asChild
               size="icon-lg"
-              variant="ghost"
+              variant="outline"
               title={
                 user
                   ? `Logout (${user.email || user.name} · ${userRole})`
@@ -316,12 +331,7 @@ function ShortLinks({
               <Github />
             </a>
           </Button>
-          <Button
-            asChild
-            variant="outline"
-            size="icon-lg"
-            className="md:hidden"
-          >
+          <Button asChild variant="outline" size="icon-lg" title="API Docs">
             <Link
               href="/api"
               aria-label="API Docs"
@@ -329,12 +339,6 @@ function ShortLinks({
               rel="noopener noreferrer"
             >
               <FileCodeCorner />
-            </Link>
-          </Button>
-          <Button asChild size="lg" variant="outline" className="max-md:hidden">
-            <Link href="/api" target="_blank" rel="noopener noreferrer">
-              <FileCodeCorner />
-              <span>API Docs</span>
             </Link>
           </Button>
           {manageTokens && (
@@ -358,13 +362,13 @@ function ShortLinks({
       </div>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="max-md:flex max-md:flex-col max-sm:px-3">
           <CardTitle>Your links</CardTitle>
           <CardDescription>
             Each link has one primary address and any number of aliases that
             open the same destination
           </CardDescription>
-          <CardAction className="flex flex-wrap justify-end gap-2">
+          <CardAction className="flex flex-wrap justify-end gap-2 max-md:justify-start max-md:mt-2 max-sm:[&>*]:px-2">
             {canWrite && (
               <Button
                 size="sm"
@@ -389,10 +393,10 @@ function ShortLinks({
             </Button>
           </CardAction>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 max-sm:px-3">
           {/* Filters */}
-          <div className="flex gap-4 items-center max-md:flex-col">
-            <div className="relative flex-1 max-md:w-full max-md:order-2">
+          <div className="flex gap-2 items-center max-xl:flex-col">
+            <div className="relative flex-1 max-xl:w-full max-md:order-2">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 type="search"
@@ -406,7 +410,7 @@ function ShortLinks({
                 className="pl-9"
               />
             </div>
-            <div className="flex gap-4 items-center justify-between max-md:w-full max-md:order-3 flex-wrap">
+            <div className="flex gap-2 items-center justify-between max-xl:w-full max-md:order-3 flex-wrap">
               <Select value={currentSort} onValueChange={handleSortChange}>
                 <SelectTrigger
                   aria-label="Sort links"
@@ -429,6 +433,28 @@ function ShortLinks({
                 </SelectContent>
               </Select>
 
+              <Select
+                value={qp.bio ?? "all"}
+                onValueChange={(value) =>
+                  setQueryParams((prev) => ({
+                    ...prev,
+                    page: 1,
+                    bio:
+                      value === "included" || value === "excluded"
+                        ? value
+                        : undefined,
+                  }))
+                }
+              >
+                <SelectTrigger aria-label="Filter by Bio usage">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All links</SelectItem>
+                  <SelectItem value="included">In Bio</SelectItem>
+                  <SelectItem value="excluded">Not in Bio</SelectItem>
+                </SelectContent>
+              </Select>
               {/* Tag filter */}
               {allTags.length > 0 && (
                 <div className="flex items-center gap-1">
@@ -529,42 +555,42 @@ function ShortLinks({
           ) : (
             <>
               <div
-                className={cn(
-                  "lg:hidden flex flex-col gap-3 transition-opacity",
-                  updating && "opacity-60"
-                )}
+                aria-busy={updating}
+                className={cn("transition-opacity", updating && "opacity-60")}
               >
-                {urls.map((url) => (
-                  <MobileRow key={url.id} url={url} {...rowProps} />
-                ))}
-              </div>
-              <div
-                className={cn(
-                  "max-lg:hidden transition-opacity",
-                  updating && "opacity-60"
-                )}
-              >
-                <Table className="table-fixed">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-12">
-                        <span className="sr-only">Starred</span>
-                      </TableHead>
-                      <TableHead className="w-[36%]">Short link</TableHead>
-                      <TableHead>Destination</TableHead>
-                      <TableHead className="w-28">Created</TableHead>
-                      <TableHead className="w-20 text-right">Clicks</TableHead>
-                      <TableHead className="w-40 text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
+                {!desktop ? (
+                  <div className="flex flex-col gap-3">
                     {urls.map((url) => (
-                      <UrlRecordRow key={url.id} url={url} {...rowProps} />
+                      <MobileRow key={url.id} url={url} {...rowProps} />
                     ))}
-                  </TableBody>
-                </Table>
-              </div>
-
+                  </div>
+                ) : (
+                  <Table className="table-fixed">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-12">
+                          <span className="sr-only">Starred</span>
+                        </TableHead>
+                        <TableHead className="w-[28%]">Short link</TableHead>
+                        <TableHead className="w-[13%]">Tags</TableHead>
+                        <TableHead>Destination</TableHead>
+                        <TableHead className="w-28">Created</TableHead>
+                        <TableHead className="w-20 text-right">
+                          Clicks
+                        </TableHead>
+                        <TableHead className="w-40 text-right">
+                          Actions
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {urls.map((url) => (
+                        <UrlRecordRow key={url.id} url={url} {...rowProps} />
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+              </div>{" "}
               {/* Pagination */}
               {pagination && (
                 <PaginationControls

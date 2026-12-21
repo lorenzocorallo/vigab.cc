@@ -187,6 +187,22 @@ describe("UrlService (PostgreSQL)", () => {
     const starred = await ctx.service.getAllUrls({ customOnly: true })
     expect(starred.urls.map((u) => u.short_code)).toEqual(["alpha"])
 
+    await ctx.pool.query(
+      "INSERT INTO bio_pages(is_root,display_name) VALUES (true,'Test')"
+    )
+    await ctx.pool.query(
+      `INSERT INTO bio_blocks(page_id,block_type,position,url_id)
+      SELECT id,'link',0,$1 FROM bio_pages WHERE is_root`,
+      [a.id]
+    )
+    for (const [bio, code] of [
+      ["included", "alpha"],
+      ["excluded", "beta"],
+    ] as const) {
+      const result = await ctx.service.getAllUrls({ bio })
+      expect(result.urls.map((u) => u.short_code)).toEqual([code])
+      expect(result.pagination.total).toBe(1)
+    }
     const byTag = await ctx.service.getAllUrls({ tag: "infra" })
     expect(byTag.urls.map((u) => u.short_code)).toEqual(["alpha"])
 

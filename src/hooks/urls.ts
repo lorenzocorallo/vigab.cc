@@ -1,4 +1,8 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { useEffect } from "react"
 import { toast } from "sonner"
 import { z } from "zod"
@@ -18,6 +22,7 @@ async function fetchUrls(params: UrlsQueryParams) {
   if (params.sortOrder) queryParams.set("sortOrder", params.sortOrder)
   if (params.customOnly) queryParams.set("customOnly", "true")
   if (params.brokenOnly) queryParams.set("brokenOnly", "true")
+  if (params.bio) queryParams.set("bio", params.bio)
   if (params.tag) queryParams.set("tag", params.tag)
 
   const response = await fetch(`/api/urls?${queryParams.toString()}`)
@@ -39,6 +44,7 @@ export function useUrls(
   params: UrlsQueryParams = {},
   { keepPrevious = false } = {}
 ) {
+  const client = useQueryClient()
   const query = useQuery({
     queryKey: ["urls", params],
     queryFn: () => fetchUrls(params),
@@ -46,6 +52,37 @@ export function useUrls(
     // Keep the current rows on screen while the next page or filter loads.
     placeholderData: keepPrevious ? keepPreviousData : undefined,
   })
+
+  useEffect(() => {
+    if (
+      !keepPrevious ||
+      !query.data ||
+      query.isPlaceholderData ||
+      query.isFetching
+    )
+      return
+    const { page, totalPages } = query.data.pagination
+    const timer = setTimeout(() => {
+      for (const next of new Set([page + 1, page - 1, totalPages, 1])) {
+        if (next === page || next < 1 || next > totalPages) continue
+        const options = { ...params, page: next }
+        void client.prefetchQuery({
+          queryKey: ["urls", options],
+          queryFn: () => fetchUrls(options),
+          staleTime: 60000,
+          retry: false,
+        })
+      }
+    }, 120)
+    return () => clearTimeout(timer)
+  }, [
+    client,
+    keepPrevious,
+    params,
+    query.data,
+    query.isPlaceholderData,
+    query.isFetching,
+  ])
 
   const { error } = query
   useEffect(() => {

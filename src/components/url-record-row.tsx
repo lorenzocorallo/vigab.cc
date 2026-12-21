@@ -17,11 +17,27 @@ import { copyToClipboard } from "@/lib/clipboard"
 import { isBroken, linkState } from "@/lib/link-access"
 import type { UrlRecord } from "@/lib/schemas"
 import { displayUrl, makeShortUrl, relativeTime } from "@/lib/utils"
-import { IconButton } from "./icon-button"
 import { TagChip } from "./tag-chip"
 import { Badge } from "./ui/badge"
+import { Button } from "./ui/button"
 import { TableCell, TableRow } from "./ui/table"
-import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip"
+
+// Keep repeated row controls lightweight when switching pages.
+function IconButton({
+  label,
+  ...props
+}: React.ComponentProps<typeof Button> & { label: string }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      title={label}
+      aria-label={label}
+      {...props}
+    />
+  )
+}
 
 /** Aliases named in a row; the others are summed up as "+N". */
 const VISIBLE_ALIASES = 2
@@ -116,8 +132,16 @@ function StarButton({
   )
 }
 
-/** The primary link with its copy button, then its aliases and tags. */
-function ShortLink({ url, search, onAliases, onTag }: UrlRecordRowProps) {
+function Tags({ url, onTag }: UrlRecordRowProps) {
+  return (
+    <div className="flex flex-wrap gap-1 empty:hidden [&>button]:max-w-full">
+      {url.tags.map((tag) => (
+        <TagChip key={tag} tag={tag} onClick={() => onTag(tag)} />
+      ))}
+    </div>
+  )
+}
+function ShortLink({ url, search, onAliases }: UrlRecordRowProps) {
   const query = search?.toLowerCase()
   const matches = (alias: string) =>
     Number(Boolean(query) && alias.toLowerCase().includes(query as string))
@@ -165,9 +189,6 @@ function ShortLink({ url, search, onAliases, onTag }: UrlRecordRowProps) {
       )}
       <div className="flex flex-wrap gap-1 empty:hidden">
         <AccessBadges url={url} />
-        {url.tags.map((tag) => (
-          <TagChip key={tag} tag={tag} onClick={() => onTag(tag)} />
-        ))}
       </div>
     </div>
   )
@@ -235,6 +256,7 @@ export function MobileRow(props: UrlRecordRowProps) {
         </div>
         <StarButton {...props} />
       </div>
+      <Tags {...props} />
       <Destination url={url} />
       <div className="flex flex-wrap items-center justify-between gap-x-2 border-t pt-2">
         <span className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -259,6 +281,9 @@ export function UrlRecordRow(props: UrlRecordRowProps) {
         <ShortLink {...props} />
       </TableCell>
       <TableCell>
+        <Tags {...props} />
+      </TableCell>
+      <TableCell>
         <Destination url={url} />
       </TableCell>
       <TableCell className="text-muted-foreground">
@@ -267,14 +292,12 @@ export function UrlRecordRow(props: UrlRecordRowProps) {
         </span>
       </TableCell>
       <TableCell className="text-right">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="font-medium tabular-nums">{url.click_count}</span>
-          </TooltipTrigger>
-          <TooltipContent>
-            Last click: {relativeTime(url.last_clicked_at)}
-          </TooltipContent>
-        </Tooltip>
+        <span
+          className="font-medium tabular-nums"
+          title={`Last click: ${relativeTime(url.last_clicked_at)}`}
+        >
+          {url.click_count}
+        </span>
       </TableCell>
       <TableCell>
         <Actions {...props} />

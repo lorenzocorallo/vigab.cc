@@ -170,6 +170,7 @@ export const GetUrlsQueryParams = z.object({
   tag: z.string().optional(),
   // only links whose destination failed the last daily checks
   brokenOnly: queryFlag,
+  bio: z.enum(["included", "excluded"]).optional(),
 })
 
 export type PaginatedUrlsResponse = z.infer<typeof PaginatedUrlsResponse>
