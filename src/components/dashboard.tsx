@@ -1,6 +1,7 @@
 "use client"
 
 import { SiGithub as Github } from "@icons-pack/react-simple-icons"
+import { useQueryClient } from "@tanstack/react-query"
 import {
   FileCodeCorner,
   LogOut,
@@ -12,7 +13,7 @@ import {
 } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { useDebounce } from "use-debounce"
 import logo from "@/assets/logo.png"
@@ -47,7 +48,7 @@ import type { UrlRecord, UrlsQueryParams } from "@/lib/schemas"
 import { getTagColor, makeShortUrl } from "@/lib/utils"
 import { AliasStatsDialog } from "./alias-stats-dialog"
 import { AnalyticsDialog } from "./analytics-dialog"
-import { BioEditor } from "./bio/editor"
+import { BioEditor, bioQuery } from "./bio/editor"
 import { CreateUrlDialog } from "./create-url-dialog"
 import { type EditDialogState, EditUrlDialog } from "./edit-url-dialog"
 import { PaginationControls } from "./pagination"
@@ -69,6 +70,10 @@ export interface DashboardProps {
 export function Dashboard(props: DashboardProps) {
   const [bio, setBio] = useState(!props.readUrls)
   const [bioOpened, setBioOpened] = useState(!props.readUrls)
+  const client = useQueryClient()
+  useEffect(() => {
+    if (props.readBio) void client.prefetchQuery(bioQuery(props.readUrls))
+  }, [client, props.readBio, props.readUrls])
   return (
     <>
       <nav
