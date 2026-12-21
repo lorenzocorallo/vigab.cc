@@ -125,14 +125,3 @@ export function formatMinutes(minutes: number): string {
         : [minutes, "minute"]
   return `${value} ${unit}${value === 1 ? "" : "s"}`
 }
-
-/** Changes as form fields, named the way conform reads nested values. */
-export function formFields(value: unknown, name = ""): [string, string][] {
-  if (Array.isArray(value))
-    return value.flatMap((item, i) => formFields(item, `${name}[${i}]`))
-  if (value !== null && typeof value === "object")
-    return Object.entries(value).flatMap(([key, item]) =>
-      formFields(item, name ? `${name}.${key}` : key)
-    )
-  return value == null ? [] : [[name, String(value)]]
-}

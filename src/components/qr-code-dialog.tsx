@@ -222,7 +222,7 @@ export function QrCodeDialog({
           </Button>
           {downloadUrl ? (
             <Button asChild className="w-full sm:w-auto">
-              <a href={downloadUrl} download={`polinet-qr-${targetCode}.png`}>
+              <a href={downloadUrl} download={`qr-${targetCode}.png`}>
                 <Download className="h-4 w-4" />
                 Download PNG
               </a>

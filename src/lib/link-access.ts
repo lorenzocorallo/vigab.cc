@@ -1,6 +1,9 @@
 import type { UrlRecord } from "./schemas"
 import type { LinkAccessInput } from "./validations"
 
+/** The dates of a link contradict each other. */
+export class LinkWindowError extends Error {}
+
 /** Rules a redirect has to check. Only present on links that have some. */
 export interface LinkAccess {
   activeFrom: string | null
@@ -76,6 +79,6 @@ export function resolveLinkWindow(
     expires_at = new Date(+start + input.expires_in_minutes * 60_000)
   }
   if (active_from && expires_at && expires_at <= active_from)
-    throw new Error("The link must expire after it becomes active.")
+    throw new LinkWindowError("The link must expire after it becomes active.")
   return { active_from, expires_at }
 }

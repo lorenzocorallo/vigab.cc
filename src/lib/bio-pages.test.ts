@@ -84,11 +84,14 @@ describe("bio pages", () => {
       status: 409,
     })
     await expect(urls.createShortUrl("https://a.it", "cv")).rejects.toThrow()
-    await expect(urls.renameShortCode("taken", "cv")).rejects.toThrow(
-      "bio page"
-    )
-    const link = await urls.getUrlByShortCode("taken")
-    await expect(urls.addAlias(link?.id ?? 0, "cv")).rejects.toThrow("bio page")
+    const id = (await urls.getUrlByShortCode("taken"))?.id ?? 0
+    for (const edit of [
+      { shortCode: "cv" },
+      { shortCode: "cv", removeCodes: ["taken"] },
+      { addAliases: ["cv"] },
+    ])
+      await expect(urls.editUrl(id, edit)).rejects.toThrow("bio page")
+    await expect(urls.addAlias(id, "cv")).rejects.toThrow("bio page")
   })
 
   it("checks what the new blocks need", async () => {
