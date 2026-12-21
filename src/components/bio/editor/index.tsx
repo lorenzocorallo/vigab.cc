@@ -208,7 +208,7 @@ function Editor({
       : [...blocks, draft]
     : blocks
   return (
-    <div className="container mx-auto grid items-start gap-6 p-6 lg:grid-cols-[minmax(360px,2fr)_minmax(0,3fr)]">
+    <div className="container mx-auto grid items-start gap-6 p-2 sm:p-6 lg:grid-cols-[minmax(360px,2fr)_minmax(0,3fr)]">
       <section className="min-w-0 space-y-4 rounded-xl border p-4 text-sm">
         <div className="flex items-center gap-2">
           <Button
@@ -277,21 +277,20 @@ function Editor({
                 />{" "}
                 Decorative avatar
               </label>
-              <label>
-                Layout
-                <select
-                  value={page.layout_mode}
-                  onChange={(e) =>
-                    change({
-                      layout_mode: e.target
-                        .value as BioPagePutInput["layout_mode"],
-                    })
-                  }
-                >
-                  <option>bento</option>
-                  <option>list</option>
-                </select>
-              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {(["bento", "list"] as const).map((layout_mode) => (
+                  <Button
+                    key={layout_mode}
+                    aria-pressed={page.layout_mode === layout_mode}
+                    variant={
+                      page.layout_mode === layout_mode ? "default" : "outline"
+                    }
+                    onClick={() => change({ layout_mode })}
+                  >
+                    {layout_mode === "bento" ? "▦ Bento grid" : "☰ Link list"}
+                  </Button>
+                ))}
+              </div>
               <label>
                 Theme
                 <select
@@ -420,7 +419,7 @@ function Editor({
                 </>
               )}
               <label>
-                Icon
+                Icon or card style
                 <select
                   value={draft.icon_key ?? ""}
                   onChange={(e) => update({ icon_key: e.target.value || null })}
@@ -431,23 +430,30 @@ function Editor({
                   ))}
                 </select>
               </label>
-              <label>
-                Size
-                <select
-                  value={draft.bento_size}
-                  onChange={(e) =>
-                    update({
-                      bento_size: e.target.value as Block["bento_size"],
-                    })
-                  }
-                >
-                  {["1x1", "2x1", "2x2"].map((s) => (
-                    <option key={s} value={s}>
-                      {s.replace("x", "×")}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {page.layout_mode === "bento" &&
+                ["link", "text"].includes(draft.block_type) && (
+                  <label>
+                    Grid size
+                    <select
+                      value={draft.bento_size}
+                      onChange={(e) =>
+                        update({
+                          bento_size: e.target.value as Block["bento_size"],
+                        })
+                      }
+                    >
+                      {["1x1", "2x1", "2x2"].map((s) => (
+                        <option key={s} value={s}>
+                          {s === "1x1"
+                            ? "Small · 1×1"
+                            : s === "2x1"
+                              ? "Wide · 2×1"
+                              : "Large · 2×2"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               <label>
                 <input
                   type="checkbox"
@@ -495,27 +501,44 @@ function Editor({
                   )
                 }
               />
-              <div className="flex flex-wrap gap-2">
-                {(["link", "social", "text", "section"] as const).map(
-                  (type) => (
-                    <Button
-                      key={type}
-                      variant="outline"
-                      onClick={() =>
-                        edit({
-                          ...emptyBlock,
-                          block_type: type,
-                          position: blocks.reduce(
-                            (next, block) => Math.max(next, block.position + 1),
-                            0
-                          ),
-                        })
-                      }
-                    >
-                      + {type}
-                    </Button>
-                  )
-                )}
+              <h3 className="font-semibold">Add a block</h3>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    "project",
+                    "repository",
+                    "link",
+                    "social",
+                    "text",
+                    "section",
+                  ] as const
+                ).map((type) => (
+                  <Button
+                    key={type}
+                    variant="outline"
+                    onClick={() =>
+                      edit({
+                        ...emptyBlock,
+                        block_type:
+                          type === "project" || type === "repository"
+                            ? "link"
+                            : type,
+                        icon_key:
+                          type === "project" || type === "repository"
+                            ? type
+                            : null,
+                        is_featured: type === "project",
+                        bento_size: type === "project" ? "2x2" : "2x1",
+                        position: blocks.reduce(
+                          (next, block) => Math.max(next, block.position + 1),
+                          0
+                        ),
+                      })
+                    }
+                  >
+                    + {type}
+                  </Button>
+                ))}
               </div>
             </>
           )}

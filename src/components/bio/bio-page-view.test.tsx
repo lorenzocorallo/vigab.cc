@@ -118,3 +118,50 @@ it("renders an allowlisted avatar through Next Image", () => {
   expect(html).toContain('alt="Profile portrait"')
   expect(html).toContain("/_next/image?url=%2Fbio-assets%2Favatar.png")
 })
+
+it("identifies repository links and keeps tracked project destinations", () => {
+  const html = renderToStaticMarkup(
+    <BioPageView
+      page={{ ...page, layout_mode: "bento" }}
+      blocks={[
+        block(0, {
+          direct_url: "https://github.com/example/demo",
+          title: "Source",
+        }),
+        block(1, {
+          icon_key: "project",
+          url_id: 42,
+          short_code: "demo",
+          title: "Demo",
+        }),
+      ]}
+    />
+  )
+  expect(html).toContain('data-kind="repository"')
+  expect(html).toContain("example/demo")
+  expect(html).toContain("Progetto")
+  expect(html).toContain('href="/demo?src=bio"')
+})
+
+it("recognizes nested GitLab projects and excludes site and project navigation", () => {
+  const html = renderToStaticMarkup(
+    <BioPageView
+      page={page}
+      blocks={[
+        "github.com/topics/typescript",
+        "github.com/orgs/example",
+        "gitlab.com/team/sub/project/-/issues",
+        "gitlab.com/team/sub/project/?ref=home",
+      ].map((path, i) =>
+        block(i, {
+          title: "Link",
+          direct_url: "https://" + path,
+          is_featured: i === 3,
+        })
+      )}
+    />
+  )
+  expect(html.match(/data-kind="repository"/g)).toHaveLength(1)
+  expect(html).toContain(`class="${styles.metaLabel}">team/sub/project</span>`)
+  expect(html).toContain('role="img" aria-label="In evidenza"')
+})

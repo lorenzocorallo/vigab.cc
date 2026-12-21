@@ -74,19 +74,92 @@ function SocialLinks({ blocks }: { blocks: readonly Block[] }) {
   return links.length > 0 ? <ul className={styles.socials}>{links}</ul> : null
 }
 
-function BioCard({ block }: { block: Block }) {
+const githubRoutes = new Set([
+  "topics",
+  "features",
+  "collections",
+  "orgs",
+  "users",
+  "settings",
+  "marketplace",
+  "sponsors",
+  "search",
+  "explore",
+  "trending",
+  "enterprise",
+  "events",
+  "apps",
+  "organizations",
+  "login",
+  "security",
+  "about",
+  "resources",
+  "solutions",
+  "site",
+])
+
+function repositoryPath(href: string) {
+  const match = href.match(
+    /^https?:\/\/(?:www\.)?(github\.com|gitlab\.com|codeberg\.org)\/([\w.-]+(?:\/[\w.-]+)+)\/?(?:[?#].*)?$/i
+  )
+  if (!match) return null
+  const host = match[1].toLowerCase()
+  const path = match[2]
+  const parts = path.split("/")
+  if (parts.some((part) => ["-", ".", ".."].includes(part))) return null
+  if (host !== "gitlab.com" && parts.length !== 2) return null
+  if (host === "github.com" && githubRoutes.has(parts[0].toLowerCase()))
+    return null
+  if (
+    host === "gitlab.com" &&
+    ["groups", "users", "explore", "help", "projects"].includes(
+      parts[0].toLowerCase()
+    )
+  )
+    return null
+  return path
+}
+
+function BioCard({ block, italian }: { block: Block; italian: boolean }) {
   const href = block.block_type === "link" ? getBioHref(block) : null
   if (block.block_type === "link" && !href) return null
 
+  const repo = href && repositoryPath(href)
+  const kind =
+    href && (block.icon_key === "project" || block.icon_key === "repository")
+      ? block.icon_key
+      : repo
+        ? "repository"
+        : null
+  const label =
+    kind === "repository"
+      ? repo || "Repository"
+      : kind === "project"
+        ? italian
+          ? "Progetto"
+          : "Project"
+        : null
   const attributes = {
     className: styles.card,
+    "data-kind": kind,
+    "data-featured": block.is_featured,
     "data-size": block.bento_size,
     "data-rich": block.is_featured || block.bento_size === "2x2",
   }
   const title = block.title || (!block.subtitle && href)
   const body = (
     <>
-      <BlockIcon name={block.icon_key} />
+      {(block.icon_key || kind || block.is_featured) && (
+        <div className={styles.meta}>
+          <BlockIcon name={block.icon_key || kind} />
+          {label && <span className={styles.metaLabel}>{label}</span>}
+          {block.is_featured && (
+            <span role="img" aria-label={italian ? "In evidenza" : "Featured"}>
+              ★
+            </span>
+          )}
+        </div>
+      )}
       <div className={styles.cardCopy}>
         {title && <div className={styles.cardTitle}>{title}</div>}
         {block.subtitle && (
@@ -94,6 +167,11 @@ function BioCard({ block }: { block: Block }) {
         )}
         {block.content && <p className={styles.cardContent}>{block.content}</p>}
       </div>
+      {href && (
+        <span aria-hidden="true" className={styles.arrow}>
+          ↗
+        </span>
+      )}
     </>
   )
 
@@ -162,7 +240,11 @@ export function BioPageView({ page, blocks }: BioPageViewProps) {
                 {cards.length > 0 && (
                   <div className={styles.cards}>
                     {cards.map((block) => (
-                      <BioCard key={block.id} block={block} />
+                      <BioCard
+                        italian={page.lang.startsWith("it")}
+                        key={block.id}
+                        block={block}
+                      />
                     ))}
                   </div>
                 )}
