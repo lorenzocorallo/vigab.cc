@@ -1,7 +1,10 @@
 import Image from "next/image"
 import type { CSSProperties } from "react"
+import { parseEmbed } from "@/lib/bio-embeds"
 import type { BioIconKey } from "@/lib/bio-icon-keys"
 import { BIO_ICONS } from "@/lib/bio-icons"
+import type { BioLiveData } from "@/lib/bio-live"
+import { repositoryPath } from "@/lib/repository"
 import type { BioBlock, BioPage } from "@/lib/schemas"
 import { isAllowedImageUrl } from "@/lib/validations"
 import styles from "./bio-page-view.module.css"
@@ -12,6 +15,8 @@ import {
   splitBioSections,
 } from "./bio-presentation"
 import { CopyCard } from "./copy-card"
+import { Countdown } from "./countdown"
+import { EmbedCard } from "./embed-card"
 import { ShareButton } from "./share-button"
 
 type Profile = Pick<
@@ -27,7 +32,11 @@ type Profile = Pick<
   | "accent_color"
   | "style"
   | "vcard"
->
+> & {
+  slug?: string | null
+  /** Set when the page also exists in this language. */
+  other_lang?: string | null
+}
 
 type Block = Pick<
   BioBlock,
@@ -46,11 +55,14 @@ type Block = Pick<
   | "image_url"
   | "image_alt"
   | "color"
+  | "event_at"
 >
 
 export type BioPageViewProps = {
   page: Profile
   blocks: readonly Block[]
+  /** Data from other sites. Missing in the editor, which shows samples. */
+  live?: BioLiveData
 }
 
 function BlockIcon({ name }: { name: Block["icon_key"] }) {
@@ -98,63 +110,57 @@ function SocialLinks({
   return links.length > 0 ? <ul className={styles.socials}>{links}</ul> : null
 }
 
-const githubRoutes = new Set([
-  "topics",
-  "features",
-  "collections",
-  "orgs",
-  "users",
-  "settings",
-  "marketplace",
-  "sponsors",
-  "search",
-  "explore",
-  "trending",
-  "enterprise",
-  "events",
-  "apps",
-  "organizations",
-  "login",
-  "security",
-  "about",
-  "resources",
-  "solutions",
-  "site",
-])
+function languageName(lang: string) {
+  try {
+    const name = new Intl.DisplayNames(lang, { type: "language" }).of(lang)
+    return name ? name[0].toUpperCase() + name.slice(1) : lang
+  } catch {
+    return lang
+  }
+}
 
-function repositoryPath(href: string) {
-  const match = href.match(
-    /^https?:\/\/(?:www\.)?(github\.com|gitlab\.com|codeberg\.org)\/([\w.-]+(?:\/[\w.-]+)+)\/?(?:[?#].*)?$/i
-  )
-  if (!match) return null
-  const host = match[1].toLowerCase()
-  const path = match[2]
-  const parts = path.split("/")
-  if (parts.some((part) => ["-", ".", ".."].includes(part))) return null
-  if (host !== "gitlab.com" && parts.length !== 2) return null
-  if (host === "github.com" && githubRoutes.has(parts[0].toLowerCase()))
-    return null
-  if (
-    host === "gitlab.com" &&
-    ["groups", "users", "explore", "help", "projects"].includes(
-      parts[0].toLowerCase()
-    )
-  )
-    return null
-  return path
+/** The newest entry of a feed, written as a link card. */
+function feedCard(
+  block: Block,
+  live: BioLiveData | undefined,
+  lang: string,
+  italian: boolean
+): Block | null {
+  const item = live?.[block.id]?.item
+  if (live && !item) return null
+  const label = block.title || (italian ? "Ultimo contenuto" : "Latest post")
+  if (!item) return { ...block, title: label }
+  const date =
+    item.published &&
+    new Date(item.published).toLocaleDateString(lang, {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    })
+  return {
+    ...block,
+    title: item.title,
+    subtitle: [label, block.subtitle, date].filter(Boolean).join(" · "),
+    direct_url: item.url,
+  }
 }
 
 function BioCard({
+  live,
   block,
   italian,
   index,
 }: {
+  live?: BioLiveData[number]
   block: Block
   italian: boolean
   index: number
 }) {
   const isImage = block.block_type === "image"
-  const href = block.block_type === "link" || isImage ? getBioHref(block) : null
+  const embed =
+    block.block_type === "embed" ? parseEmbed(block.direct_url) : null
+  const href = ["link", "image", "countdown", "feed"].includes(block.block_type)
+    ? getBioHref(block)
+    : null
   if (block.block_type === "link" && !href) return null
 
   const repo = block.block_type === "link" && href && repositoryPath(href)
@@ -192,8 +198,12 @@ function BioCard({
     "data-size": block.bento_size,
     "data-rich": block.is_featured || block.bento_size === "2x2",
   }
+  const isCountdown = block.block_type === "countdown"
   const title =
-    block.title || (!isImage && !block.subtitle ? href || block.content : null)
+    block.title ||
+    embed?.provider ||
+    (!isImage && !isCountdown && !block.subtitle ? href || block.content : null)
+  const repository = live?.repository
   const isCopy = block.block_type === "copy"
   const body = (
     <>
@@ -217,20 +227,44 @@ function BioCard({
           )}
         </div>
       )}
-      {(title || block.subtitle || block.content) && (
+      {(title || block.subtitle || (block.content && !isCountdown)) && (
         <div className={styles.cardCopy}>
           {title && <div className={styles.cardTitle}>{title}</div>}
           {block.subtitle && (
             <p className={styles.cardSubtitle}>{block.subtitle}</p>
           )}
-          {block.content && !isCopy && (
+          {block.content && !isCopy && !isCountdown && (
             <p className={styles.cardContent}>{block.content}</p>
+          )}
+          {embed && (
+            <p className={styles.cardSubtitle}>
+              {italian ? "Si apre qui, da " : "Opens here, from "}
+              {embed.provider}
+            </p>
+          )}
+          {repository && (
+            <p className={styles.cardSubtitle}>
+              <span role="img" aria-label={italian ? "Stelle" : "Stars"}>
+                ★
+              </span>{" "}
+              {new Intl.NumberFormat(italian ? "it" : "en", {
+                notation: "compact",
+              }).format(repository.stars)}
+              {repository.language && ` · ${repository.language}`}
+            </p>
           )}
         </div>
       )}
-      {href && (
+      {isCountdown && block.event_at && (
+        <Countdown
+          until={block.event_at}
+          done={block.content || (italian ? "Ci siamo!" : "It’s time!")}
+          italian={italian}
+        />
+      )}
+      {(href || embed) && (
         <span aria-hidden="true" className={styles.arrow}>
-          {"\u2197\uFE0E"}
+          {embed ? "\u25B6\uFE0E" : "\u2197\uFE0E"}
         </span>
       )}
     </>
@@ -248,6 +282,19 @@ function BioCard({
       </CopyCard>
     )
 
+  if (embed && block.direct_url)
+    return (
+      <EmbedCard
+        {...attributes}
+        embed={embed}
+        href={block.direct_url}
+        title={title ?? embed.provider}
+        italian={italian}
+      >
+        {body}
+      </EmbedCard>
+    )
+
   return href ? (
     <a {...attributes} href={href}>
       {body}
@@ -263,7 +310,12 @@ function isCard(block: Block) {
     case "text":
       return true
     case "link":
+    case "feed":
       return getBioHref(block) !== null
+    case "countdown":
+      return !!block.event_at
+    case "embed":
+      return !!parseEmbed(block.direct_url)
     case "copy":
       return !!block.content
     case "image":
@@ -276,7 +328,8 @@ function isCard(block: Block) {
 /** Backgrounds that stay in place while the page scrolls over them. */
 const backdrops = new Set<string>(["mesh", "photo", "horizon"])
 
-export function BioPageView({ page, blocks }: BioPageViewProps) {
+export function BioPageView({ page, blocks, live }: BioPageViewProps) {
+  const italian = page.lang.startsWith("it")
   const look = resolveBioLook(page)
   const photo =
     page.avatar_url && isAllowedImageUrl(page.avatar_url)
@@ -296,7 +349,14 @@ export function BioPageView({ page, blocks }: BioPageViewProps) {
   )
   const ordered = [...blocks].sort((a, b) => a.position - b.position)
   const socials = ordered.filter((block) => block.block_type === "social")
-  const cards = ordered.filter(isCard)
+  const cards = ordered
+    .map((block) =>
+      block.block_type === "feed"
+        ? feedCard(block, live, page.lang, italian)
+        : block
+    )
+    .filter((block) => block !== null)
+    .filter(isCard)
   const order = new Map(cards.map((block, index) => [block.id, index]))
   const sections = splitBioSections(cards)
 
@@ -356,20 +416,28 @@ export function BioPageView({ page, blocks }: BioPageViewProps) {
             blocks={socials}
             iconsOnly={page.style.socials === "icons"}
           />
-          {(page.vcard || page.style.share) && (
+          {(page.vcard || page.style.share || page.other_lang) && (
             <div className={styles.actions}>
               {page.vcard && (
-                <a className={styles.socialLink} href="/contact.vcf">
-                  {page.lang.startsWith("it")
-                    ? "Salva contatto"
-                    : "Save contact"}
+                <a
+                  className={styles.socialLink}
+                  href={`/contact.vcf${page.slug ? `?page=${page.slug}` : ""}`}
+                >
+                  {italian ? "Salva contatto" : "Save contact"}
                 </a>
               )}
               {page.style.share && (
-                <ShareButton
-                  title={page.display_name}
-                  italian={page.lang.startsWith("it")}
-                />
+                <ShareButton title={page.display_name} italian={italian} />
+              )}
+              {page.other_lang && (
+                <a
+                  className={styles.socialLink}
+                  href={`?lang=${page.other_lang}`}
+                  hrefLang={page.other_lang}
+                  lang={page.other_lang}
+                >
+                  {languageName(page.other_lang)}
+                </a>
               )}
             </div>
           )}
@@ -393,8 +461,9 @@ export function BioPageView({ page, blocks }: BioPageViewProps) {
                   <div className={styles.cards}>
                     {cards.map((block) => (
                       <BioCard
-                        italian={page.lang.startsWith("it")}
+                        italian={italian}
                         key={block.id}
+                        live={live?.[block.id]}
                         block={block}
                         index={order.get(block.id) ?? 0}
                       />

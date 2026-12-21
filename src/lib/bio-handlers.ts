@@ -6,6 +6,7 @@ import { revalidateBio } from "./bio-cache"
 import type { BioBlockApiResponse } from "./bio-contract"
 import { BioError, type BioService, bioService } from "./bio-service"
 import { contract } from "./contract"
+import { FeedError, fetchLatestItem } from "./feed"
 import type { BioBlock } from "./schemas"
 
 function mapBioError<S extends 400 | 404 | 409>(
@@ -39,7 +40,8 @@ export function serializeBioBlock(
   return {
     ...rest,
     direct_url: null,
-    content: null,
+    // Only a countdown has words of its own here.
+    content: block.block_type === "countdown" ? block.content : null,
     hasShortLink: true,
   }
 }
@@ -77,10 +79,70 @@ export function createBioHandlers(service: BioService = bioService) {
         ),
       }
     },
-    getPage: async () => {
+    listPages: async () => {
       const auth = await authorizeApi(canReadBio)
       if (!auth.ok) return auth.response
-      const root = await service.getRootBioPage(false)
+      return { status: 200, body: await service.listPages() }
+    },
+
+    createPage: async ({ body }) => {
+      const auth = await authorizeApi(canWriteBio)
+      if (!auth.ok) return auth.response
+      try {
+        const page = await service.createPage(body.slug)
+        revalidateBio()
+        return { status: 201, body: page }
+      } catch (error) {
+        return mapBioError(error, [400, 409])
+      }
+    },
+
+    renamePage: async ({ params, body }) => {
+      const auth = await authorizeApi(canWriteBio)
+      if (!auth.ok) return auth.response
+      try {
+        const page = await service.renamePage(params.slug, body.slug)
+        revalidateBio()
+        return { status: 200, body: page }
+      } catch (error) {
+        return mapBioError(error, [400, 404, 409])
+      }
+    },
+
+    deletePage: async ({ params }) => {
+      const auth = await authorizeApi(canWriteBio)
+      if (!auth.ok) return auth.response
+      try {
+        await service.deletePage(params.slug)
+        revalidateBio()
+        return { status: 204, body: undefined }
+      } catch (error) {
+        return mapBioError(error, [404])
+      }
+    },
+
+    previewFeed: async ({ query }) => {
+      const auth = await authorizeApi(canWriteBio)
+      if (!auth.ok) return auth.response
+      try {
+        return { status: 200, body: await fetchLatestItem(query.url) }
+      } catch (error) {
+        return {
+          status: 400,
+          body: {
+            error:
+              error instanceof FeedError
+                ? error.message
+                : "This feed could not be read.",
+          },
+        }
+      }
+    },
+
+    getPage: async ({ query }) => {
+      const auth = await authorizeApi(canReadBio)
+      if (!auth.ok) return auth.response
+      const root = await service.getBioPage(query.page)
       if (!root) {
         return { status: 404, body: { error: "Bio page not found" } }
       }
@@ -96,31 +158,31 @@ export function createBioHandlers(service: BioService = bioService) {
       }
     },
 
-    upsertPage: async ({ body }) => {
+    upsertPage: async ({ body, query }) => {
       const auth = await authorizeApi(canWriteBio)
       if (!auth.ok) return auth.response
       try {
-        const page = await service.upsertRootBioPage(body)
+        const page = await service.upsertBioPage(body, query.page)
         revalidateBio()
         return { status: 200, body: page }
       } catch (error) {
-        return mapBioError(error, [400])
+        return mapBioError(error, [400, 404])
       }
     },
 
-    patchPage: async ({ body }) => {
+    patchPage: async ({ body, query }) => {
       const auth = await authorizeApi(canWriteBio)
       if (!auth.ok) return auth.response
       try {
-        const page = await service.patchRootBioPage(body)
+        const page = await service.patchBioPage(body, query.page)
         revalidateBio()
         return { status: 200, body: page }
       } catch (error) {
-        return mapBioError(error, [400])
+        return mapBioError(error, [400, 404])
       }
     },
 
-    saveDocument: async ({ body }) => {
+    saveDocument: async ({ body, query }) => {
       const auth = await authorizeApi(canWriteBio)
       if (!auth.ok) return auth.response
       const allowUrlDetails = canReadUrls(auth.caller.roles)
@@ -131,7 +193,7 @@ export function createBioHandlers(service: BioService = bioService) {
         return FORBIDDEN_RESPONSE
       }
       try {
-        const root = await service.saveDocument(body)
+        const root = await service.saveDocument(body, query.page)
         revalidateBio()
         return {
           status: 200,
@@ -161,14 +223,14 @@ export function createBioHandlers(service: BioService = bioService) {
       }
     },
 
-    createBlock: async ({ body }) => {
+    createBlock: async ({ body, query }) => {
       const auth = await authorizeApi(canWriteBio)
       if (!auth.ok) return auth.response
       if (body.url_id != null && !canReadUrls(auth.caller.roles)) {
         return FORBIDDEN_RESPONSE
       }
       try {
-        const block = await service.createBlock(body)
+        const block = await service.createBlock(body, query.page)
         revalidateBio()
         return { status: 201, body: block }
       } catch (error) {
@@ -206,11 +268,11 @@ export function createBioHandlers(service: BioService = bioService) {
       }
     },
 
-    reorderBlocks: async ({ body }) => {
+    reorderBlocks: async ({ body, query }) => {
       const auth = await authorizeApi(canWriteBio)
       if (!auth.ok) return auth.response
       try {
-        await service.reorderBlocks(body)
+        await service.reorderBlocks(body, query.page)
         revalidateBio()
         return { status: 204, body: undefined }
       } catch (error) {

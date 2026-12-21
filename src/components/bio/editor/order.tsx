@@ -13,6 +13,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
 import {
+  CirclePlay,
   Copy,
   Eye,
   EyeOff,
@@ -20,7 +21,9 @@ import {
   Heading,
   ImageIcon,
   Link2,
+  Rss,
   Star,
+  Timer,
   Trash2,
   TriangleAlert,
   Type,
@@ -48,6 +51,9 @@ const typeIcons = {
   text: Type,
   copy: Copy,
   image: ImageIcon,
+  embed: CirclePlay,
+  countdown: Timer,
+  feed: Rss,
 }
 
 /** Where a block leads, short enough for one line. */

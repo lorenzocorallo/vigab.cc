@@ -70,6 +70,9 @@ export const env = createEnv({
     // Shared with Vercel Cron, which sends it as a bearer token to
     // /api/cron/*. Without it the daily jobs refuse to run.
     CRON_SECRET: z.string().min(16).optional(),
+    // Optional: raises GitHub's limit of 60 requests an hour per address, for
+    // the stars on repository cards. A token without any scope is enough.
+    GITHUB_TOKEN: z.string().min(1).optional(),
     // Optional override for the request header a trusted proxy/CDN uses to
     // expose the visitor's country (e.g. "cf-ipcountry"). When set it is used
     // EXCLUSIVELY (no fallback to other, client-settable headers). Leave unset
@@ -105,6 +108,7 @@ export const env = createEnv({
     ROLE_VIEWER: process.env.ROLE_VIEWER,
     ANALYTICS_HASH_SECRET: process.env.ANALYTICS_HASH_SECRET,
     CRON_SECRET: process.env.CRON_SECRET,
+    GITHUB_TOKEN: process.env.GITHUB_TOKEN,
     GEO_COUNTRY_HEADER: process.env.GEO_COUNTRY_HEADER,
   },
 

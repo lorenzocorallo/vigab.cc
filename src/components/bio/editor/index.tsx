@@ -27,6 +27,7 @@ import {
   type BioPageWithBlocksApiResponse,
   BioPageWithBlocksResponse,
 } from "@/lib/bio-contract"
+import { bioPath } from "@/lib/bio-seo"
 import { copyToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
 import { AddDialog, type Placement } from "./add-dialog"
@@ -49,6 +50,7 @@ import {
   startHistory,
   withIds,
 } from "./model"
+import { Pages } from "./pages"
 import { Preview } from "./preview"
 import { ProfilePanel } from "./profile-panel"
 import { BioEditorSkeleton } from "./skeleton"
@@ -59,8 +61,14 @@ type Tab = "content" | "design"
 /** Selected in place of a block: the photo, name and bio. */
 const PROFILE = "profile"
 
-const loadBio = async () =>
-  BioPageWithBlocksResponse.nullable().parse(await request("bio/page"))
+/** Query string that picks a page; `null` is the main one. */
+const on = (slug: string | null) =>
+  slug ? `?page=${encodeURIComponent(slug)}` : ""
+
+const loadBio = async (slug: string | null) =>
+  BioPageWithBlocksResponse.nullable().parse(
+    await request(`bio/page${on(slug)}`)
+  )
 
 function toSaved(data: BioPageWithBlocksApiResponse | null): Saved {
   return {
@@ -73,10 +81,10 @@ function toSaved(data: BioPageWithBlocksApiResponse | null): Saved {
 }
 
 /** Shared with the dashboard, which prefetches it before the Bio tab opens. */
-export const bioQuery = (readUrls: boolean) =>
+export const bioQuery = (readUrls: boolean, slug: string | null = null) =>
   queryOptions({
-    queryKey: ["bio", readUrls],
-    queryFn: loadBio,
+    queryKey: ["bio", readUrls, slug],
+    queryFn: () => loadBio(slug),
     // Keep the data for the whole session and revalidate in the background on
     // open, so switching tabs never falls back to the loading state.
     gcTime: Number.POSITIVE_INFINITY,
@@ -84,7 +92,8 @@ export const bioQuery = (readUrls: boolean) =>
   })
 
 export function BioEditor(props: DashboardProps) {
-  const query = useQuery(bioQuery(props.readUrls))
+  const [slug, setSlug] = useState<string | null>(null)
+  const query = useQuery(bioQuery(props.readUrls, slug))
   if (query.data === undefined) {
     if (!query.error) return <BioEditorSkeleton />
     return (
@@ -100,7 +109,15 @@ export function BioEditor(props: DashboardProps) {
       </p>
     )
   }
-  return <Editor {...props} initial={toSaved(query.data)} />
+  return (
+    <Editor
+      key={slug}
+      {...props}
+      slug={slug}
+      go={setSlug}
+      initial={toSaved(query.data)}
+    />
+  )
 }
 
 function Editor({
@@ -108,7 +125,13 @@ function Editor({
   readUrls,
   writeUrls,
   writeBio,
-}: DashboardProps & { initial: Saved }) {
+  slug,
+  go,
+}: DashboardProps & {
+  initial: Saved
+  slug: string | null
+  go: (slug: string | null) => void
+}) {
   const client = useQueryClient()
   const [saved, setSaved] = useState(initial)
   const [history, dispatch] = useReducer(
@@ -187,10 +210,10 @@ function Editor({
   }
 
   const reload = useMutation({
-    mutationFn: loadBio,
+    mutationFn: () => loadBio(slug),
     onSuccess: (data) => {
       const fresh = toSaved(data)
-      client.setQueryData(bioQuery(readUrls).queryKey, data)
+      client.setQueryData(bioQuery(readUrls, slug).queryKey, data)
       setSaved(fresh)
       dispatch({ type: "reset", doc: fresh.doc })
     },
@@ -201,7 +224,7 @@ function Editor({
     mutationFn: async (doc: Doc) =>
       BioPageWithBlocksResponse.parse(
         await request(
-          "bio/document",
+          `bio/document${on(slug)}`,
           "PUT",
           documentBody(doc, saved.doc, saved.revision)
         )
@@ -216,7 +239,8 @@ function Editor({
         doc: withIds(doc, ids),
         revision: result.page.updated_at.toISOString(),
       })
-      client.setQueryData(bioQuery(readUrls).queryKey, result)
+      client.setQueryData(bioQuery(readUrls, slug).queryKey, result)
+      void client.invalidateQueries({ queryKey: ["bio-pages"] })
       toast.success(
         doc.page.is_published ? "Saved. Your page is updated." : "Draft saved."
       )
@@ -321,6 +345,7 @@ function Editor({
         ) : (
           <span className="text-xs text-muted-foreground">Read-only</span>
         )}
+        <Pages slug={slug} dirty={dirty} writeBio={writeBio} go={go} />
         <Stats />
         <div className="ml-auto flex items-center gap-2">
           <label
@@ -341,13 +366,15 @@ function Editor({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => copyToClipboard(window.location.origin)}
+                onClick={() =>
+                  copyToClipboard(`${window.location.origin}/${slug ?? ""}`)
+                }
               >
                 <Copy />
                 <span className="max-sm:sr-only">Copy link</span>
               </Button>
               <Button asChild variant="ghost" size="sm">
-                <a href="/" target="_blank" rel="noopener">
+                <a href={bioPath(slug)} target="_blank" rel="noopener">
                   <ExternalLink />
                   <span className="max-sm:sr-only">View page</span>
                 </a>

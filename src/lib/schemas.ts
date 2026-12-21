@@ -178,6 +178,7 @@ const bioMetadata = z.object({
 export const BioPageRecord = bioPageSchema.extend({
   ...bioMetadata.shape,
   is_root: z.boolean(),
+  slug: z.string().nullable(),
 })
 export const BioBlockRecord = makeBioBlockSchema({
   ...bioMetadata.shape,
@@ -190,4 +191,5 @@ export type BioBlock = z.infer<typeof BioBlockRecord>
 export type BioPageInput = z.input<typeof bioPageSchema>
 export type BioBlockInput = z.input<typeof bioBlockSchema>
 export type BioBlockPatch = z.input<typeof bioBlockPatchSchema>
+/** A page with its blocks, in display order. */
 export type RootBioPage = { page: BioPage; blocks: BioBlock[] }

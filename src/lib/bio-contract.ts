@@ -5,11 +5,15 @@ import {
   BIO_BENTO_SIZES,
   bioBlockPatchSchema,
   bioBlockSchema,
+  bioBlockTranslationSchema,
   bioDocumentBlocksSchema,
+  bioFeedUrlSchema,
   bioIdSchema,
   bioOrderSchema,
   bioPagePatchSchema,
+  bioPageQuerySchema,
   bioPageSchema,
+  bioSlugSchema,
 } from "./validations"
 
 const c = initContract()
@@ -63,7 +67,7 @@ export const OpaqueBioBlockRecord = z.object({
   position: z.number().int(),
   created_at: z.coerce.date(),
   updated_at: z.coerce.date(),
-  block_type: z.enum(["link", "social", "image"]),
+  block_type: z.enum(["link", "social", "image", "countdown"]),
   bento_size: z.enum(BIO_BENTO_SIZES),
   is_active: z.boolean(),
   is_featured: z.boolean(),
@@ -72,11 +76,13 @@ export const OpaqueBioBlockRecord = z.object({
   direct_url: z.null(),
   title: z.string().max(80),
   subtitle: z.string().max(140).nullable(),
-  content: z.null(),
+  content: z.string().nullable(),
   icon_key: z.string().max(40).nullable(),
   image_url: z.string().nullable(),
   image_alt: z.string().max(140).nullable(),
   color: z.string().nullable(),
+  event_at: bioTimestamp.nullable(),
+  translation: bioBlockTranslationSchema.nullable(),
   hasShortLink: z.literal(true),
 })
 
@@ -95,6 +101,19 @@ export const bioDocumentPutSchema = z
     blocks: bioDocumentBlocksSchema,
   })
   .strict()
+
+export const BioPageSummary = z.object({
+  id: bioIdSchema,
+  /** Null for the main page. */
+  slug: z.string().nullable(),
+  display_name: z.string(),
+  is_published: z.boolean(),
+  updated_at: z.coerce.date(),
+  /** Page views over the last 30 days. */
+  views: z.number(),
+})
+
+export type BioPageSummary = z.infer<typeof BioPageSummary>
 
 export type BioDocumentPutInput = z.infer<typeof bioDocumentPutSchema>
 export type BioPagePutInput = z.infer<typeof bioPagePutSchema>
@@ -134,39 +153,93 @@ export const bioContract = c.router({
     responses: { 200: z.record(z.string(), z.number()), 400: APIError },
     summary: "Get bio clicks per URL over the last 30 UTC days",
   },
+  listPages: {
+    method: "GET",
+    path: "/bio/pages",
+    responses: { 200: z.array(BioPageSummary) },
+    summary: "List the bio pages, the main one first",
+  },
+  createPage: {
+    method: "POST",
+    path: "/bio/pages",
+    body: z.object({ slug: bioSlugSchema }).strict(),
+    responses: { 201: BioPageRecord, 400: APIError, 409: APIError },
+    summary:
+      "Create an empty draft page at /p/<slug> with the profile and look of the main one",
+  },
+  renamePage: {
+    method: "PATCH",
+    path: "/bio/pages/:slug",
+    pathParams: z.object({ slug: z.string() }),
+    body: z.object({ slug: bioSlugSchema }).strict(),
+    responses: {
+      200: BioPageRecord,
+      400: APIError,
+      404: APIError,
+      409: APIError,
+    },
+    summary: "Change the address of a bio page",
+  },
+  deletePage: {
+    method: "DELETE",
+    path: "/bio/pages/:slug",
+    pathParams: z.object({ slug: z.string() }),
+    responses: { 204: z.void(), 404: APIError },
+    summary: "Delete a bio page and its blocks; the main one stays",
+  },
+  previewFeed: {
+    method: "GET",
+    path: "/bio/feed",
+    query: z.object({ url: bioFeedUrlSchema }),
+    responses: {
+      200: z.object({
+        title: z.string(),
+        url: z.string(),
+        published: z.string().nullable(),
+      }),
+      400: APIError,
+    },
+    summary: "Read the newest entry of an RSS or Atom feed",
+  },
   getPage: {
     method: "GET",
     path: "/bio/page",
+    query: bioPageQuerySchema,
     responses: {
       200: BioPageWithBlocksResponse,
       404: APIError,
     },
-    summary: "Get the root bio page and all its blocks",
+    summary: "Get a bio page and all its blocks",
   },
   upsertPage: {
     method: "PUT",
     path: "/bio/page",
+    query: bioPageQuerySchema,
     body: bioPagePutSchema,
     responses: {
       200: BioPageRecord,
       400: APIError,
+      404: APIError,
     },
-    summary: "Create or replace the root bio page",
+    summary: "Replace a bio page, creating the main one if missing",
   },
   patchPage: {
     method: "PATCH",
     path: "/bio/page",
+    query: bioPageQuerySchema,
     body: bioPagePatchSchema,
     responses: {
       200: BioPageRecord,
       400: APIError,
+      404: APIError,
     },
     summary:
-      "Change only the given fields of the root bio page, creating it if missing",
+      "Change only the given fields of a bio page, creating the main one if missing",
   },
   saveDocument: {
     method: "PUT",
     path: "/bio/document",
+    query: bioPageQuerySchema,
     body: bioDocumentPutSchema,
     responses: {
       200: BioPageWithBlocksResponse,
@@ -174,7 +247,7 @@ export const bioContract = c.router({
       404: APIError,
       409: APIError,
     },
-    summary: "Save the root bio page and all its blocks in one transaction",
+    summary: "Save a bio page and all its blocks in one transaction",
   },
   uploadAsset: {
     method: "POST",
@@ -189,13 +262,14 @@ export const bioContract = c.router({
   createBlock: {
     method: "POST",
     path: "/bio/blocks",
+    query: bioPageQuerySchema,
     body: bioBlockSchema,
     responses: {
       201: BioBlockRecord,
       400: APIError,
       404: APIError,
     },
-    summary: "Append a new block to the root bio page",
+    summary: "Append a new block to a bio page",
   },
   updateBlock: {
     method: "PATCH",
@@ -222,12 +296,13 @@ export const bioContract = c.router({
   reorderBlocks: {
     method: "PUT",
     path: "/bio/blocks/order",
+    query: bioPageQuerySchema,
     body: bioOrderSchema,
     responses: {
       204: z.void(),
       400: APIError,
       404: APIError,
     },
-    summary: "Reorder all blocks of the root bio page",
+    summary: "Reorder all blocks of a bio page",
   },
 })

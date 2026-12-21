@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { parseEmbed } from "./bio-embeds"
 import { BIO_ICON_KEYS } from "./bio-icon-keys"
 import type { Device } from "./click-dimensions"
 
@@ -310,6 +311,27 @@ export const bioVcardSchema = z
   .strict()
 export type BioVcard = z.infer<typeof bioVcardSchema>
 
+/** The words of the page in its second language. Empty ones fall back. */
+export const bioPageTranslationSchema = z
+  .object({
+    lang: z.string().min(1).max(8),
+    bio: z.string().max(500).default(""),
+    badge_text: z.string().max(80).default(""),
+    avatar_alt: z.string().max(140).default(""),
+  })
+  .strict()
+export type BioPageTranslation = z.infer<typeof bioPageTranslationSchema>
+
+export const bioBlockTranslationSchema = z
+  .object({
+    title: z.string().max(80).default(""),
+    subtitle: z.string().max(140).default(""),
+    content: z.string().max(1000).default(""),
+    image_alt: z.string().max(140).default(""),
+  })
+  .strict()
+export type BioBlockTranslation = z.infer<typeof bioBlockTranslationSchema>
+
 export const bioPageSchema = z
   .object({
     display_name: z.string().min(1).max(100),
@@ -324,6 +346,7 @@ export const bioPageSchema = z
     avatar_alt: z.string().max(140).default(""),
     style: bioStyleSchema.default({}),
     vcard: bioVcardSchema.nullable().default(null),
+    translation: bioPageTranslationSchema.nullable().default(null),
   })
   .strict()
 
@@ -333,10 +356,30 @@ export const bioPagePatchSchema = bioPageSchema
   .extend({ style: bioStyleSchema.partial().optional() })
 export type BioPagePatch = z.infer<typeof bioPagePatchSchema>
 
+/** Address of a page other than the main one: /p/<slug>, also at /<slug>. */
+export const bioSlugSchema = newShortCodeValidator
+export const bioPageQuerySchema = z.object({
+  page: z
+    .string()
+    .max(25)
+    .optional()
+    .describe("Slug of the bio page; leave it out for the main one"),
+})
+
 export const bioIdSchema = z.number().int().positive().max(2147483647)
 const storedBioBlockFields = z
   .object({
-    block_type: z.enum(["link", "social", "section", "text", "copy", "image"]),
+    block_type: z.enum([
+      "link",
+      "social",
+      "section",
+      "text",
+      "copy",
+      "image",
+      "embed",
+      "countdown",
+      "feed",
+    ]),
     bento_size: z.enum(BIO_BENTO_SIZES).default("2x1"),
     is_active: z.boolean().default(true),
     is_featured: z.boolean().default(false),
@@ -360,6 +403,9 @@ const storedBioBlockFields = z
     image_url: imageUrl.nullable().default(null),
     image_alt: z.string().max(140).nullable().default(null),
     color: hexColor,
+    /** The moment a countdown runs to. */
+    event_at: timestamp.nullable().default(null),
+    translation: bioBlockTranslationSchema.nullable().default(null),
   })
   .strict()
 const iconKey = z.enum(BIO_ICON_KEYS).nullable().default(null)
@@ -370,8 +416,15 @@ export const storedBioBlockPatchSchema = storedBioBlockFields.partial()
 const unused = z.null().default(null)
 const untargeted = { url_id: unused, direct_url: unused }
 const noImage = { image_url: unused, image_alt: unused }
+export const bioFeedUrlSchema = z
+  .string()
+  .refine(
+    (url) => isSafeHref(url) && isSafeHttpUrl(url),
+    "Use the web address of a feed"
+  )
 export function makeBioBlockSchema<T extends z.ZodRawShape>(metadata: T) {
-  const fields = storedBioBlockFields
+  const countdown = storedBioBlockFields.extend({ ...metadata, ...noImage })
+  const fields = storedBioBlockFields.extend({ event_at: unused })
   const clickable = fields.extend({ ...metadata, ...noImage, content: unused })
   const prose = fields.extend({ ...metadata, ...untargeted, ...noImage })
   return z
@@ -386,6 +439,22 @@ export function makeBioBlockSchema<T extends z.ZodRawShape>(metadata: T) {
         block_type: z.literal("image"),
         image_url: imageUrl,
         content: unused,
+      }),
+      countdown.extend({
+        block_type: z.literal("countdown"),
+        event_at: timestamp,
+      }),
+      clickable.extend({
+        block_type: z.literal("embed"),
+        url_id: unused,
+        direct_url: z
+          .string()
+          .refine(parseEmbed, "Use a YouTube, Spotify or Cal.com link"),
+      }),
+      clickable.extend({
+        block_type: z.literal("feed"),
+        url_id: unused,
+        direct_url: bioFeedUrlSchema,
       }),
     ])
     .refine(

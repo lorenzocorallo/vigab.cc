@@ -41,11 +41,11 @@ it("bootstraps twice and enforces root, target, schedule and position constraint
 it("locks root mutations, validates merged patches and swaps only complete orders", async () => {
   const pool = await resetDatabase()
   const service = new BioService({ pool })
-  expect(await service.getRootBioPage()).toBeNull()
+  expect(await service.getBioPage()).toBeNull()
   await expect(
     service.createBlock({ block_type: "text" })
   ).rejects.toMatchObject({ status: 404 })
-  const page = await service.upsertRootBioPage({
+  const page = await service.upsertBioPage({
     display_name: "Draft",
     avatar_url: "/bio-assets/me.png",
   })
@@ -63,20 +63,20 @@ it("locks root mutations, validates merged patches and swaps only complete order
     await expect(service.reorderBlocks({ ids })).rejects.toMatchObject({
       status: 400,
     })
-  expect((await service.getRootBioPage())?.blocks).toMatchObject([
+  expect((await service.getBioPage())?.blocks).toMatchObject([
     { id: b.id, position: 0 },
     { id: a.id, position: 1, title: "Updated" },
   ])
-  expect(await service.getRootBioPage(true)).toBeNull()
+  expect(await service.getBioPage(null, true)).toBeNull()
   expect(
     (
-      await service.upsertRootBioPage({
+      await service.upsertBioPage({
         display_name: "Live",
         is_published: true,
       })
     ).id
   ).toBe(page.id)
-  expect((await service.getRootBioPage(true))?.blocks).toHaveLength(1)
+  expect((await service.getBioPage(null, true))?.blocks).toHaveLength(1)
   await service.deleteBlock(a.id)
   await expect(service.deleteBlock(a.id)).rejects.toMatchObject({ status: 404 })
 })
@@ -84,7 +84,7 @@ it("locks root mutations, validates merged patches and swaps only complete order
 it("resolves scheduled short links and translates both sides of the FK", async () => {
   const pool = await resetDatabase()
   const service = new BioService({ pool })
-  await service.upsertRootBioPage({ display_name: "Live", is_published: true })
+  await service.upsertBioPage({ display_name: "Live", is_published: true })
   const input = {
     block_type: "social",
     url_id: 1,
@@ -97,7 +97,9 @@ it("resolves scheduled short links and translates both sides of the FK", async (
     "INSERT INTO urls(original_url,short_code) VALUES('https://example.org','abc')"
   )
   await service.createBlock(input)
-  expect((await service.getRootBioPage(true))?.blocks[0].short_code).toBe("abc")
+  expect((await service.getBioPage(null, true))?.blocks[0].short_code).toBe(
+    "abc"
+  )
   const error = await pool
     .query("DELETE FROM urls WHERE id=1")
     .catch((e) => toBioError(e, "deleteUrl"))
@@ -163,7 +165,7 @@ it("uses a half-open window after JSON serialization", () => {
 it("validates new icon keys and preserves legacy keys when editing other fields", async () => {
   const pool = await resetDatabase()
   const service = new BioService({ pool })
-  await service.upsertRootBioPage({ display_name: "Live", is_published: true })
+  await service.upsertBioPage({ display_name: "Live", is_published: true })
   const block = await service.createBlock({
     block_type: "text",
     icon_key: "mail",
@@ -179,7 +181,7 @@ it("validates new icon keys and preserves legacy keys when editing other fields"
   expect(bioBlockPatchSchema.safeParse({ icon_key: "unknown" }).success).toBe(
     false
   )
-  expect((await service.getRootBioPage(true))?.blocks[0].icon_key).toBe(
+  expect((await service.getBioPage(null, true))?.blocks[0].icon_key).toBe(
     "unknown"
   )
   expect(

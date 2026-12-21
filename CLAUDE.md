@@ -43,6 +43,9 @@ src/app/api/route.tsx                 Scalar API docs at /api
 src/app/openapi.json/route.ts         OpenAPI doc generated from contract
 src/app/(bio)/contact.vcf/route.ts   public contact card, only when enabled in the editor
 src/app/(bio)/opengraph-image.tsx    link preview image of the bio page
+src/app/(bio)/p/[slug]/page.tsx      other bio pages; /<slug> redirects here
+src/app/(bio)/public-page.tsx        what every public bio page shares
+src/app/sitemap.ts, robots.ts        published bio pages only
 ```
 
 ### Library
@@ -67,6 +70,10 @@ src/lib/token-service.ts     API tokens: create, list, revoke, authenticate
 src/lib/schemas.ts           Zod types for DB rows and API responses
 src/lib/validations.ts       Zod input schemas (create, patch, tags)
 src/lib/bio-service.ts       all DB operations on bio pages, blocks and uploads
+src/lib/bio-embeds.ts        which YouTube, Spotify and Cal.com links can be embedded
+src/lib/bio-language.ts      language choice and translated texts of a bio page
+src/lib/bio-live.ts          cached feed entries and GitHub stars of the public page
+src/lib/feed.ts              RSS/Atom reader
 src/lib/links-csv.ts         CSV export and import of links (`csv.ts` holds the format)
 src/lib/qr-config.ts         QR option source of truth
 src/env.ts                   @t3-oss/env-nextjs validated env definition
@@ -88,7 +95,7 @@ Tables and their cascade behaviour:
 - `api_tokens` — SHA-256 of each API token with its scopes; revoking deletes the row.
 - `url_aliases` — alias codes pointing to a `urls` row.
 - `url_tags` — tags per URL.
-- `bio_pages` / `bio_blocks` — the bio page (`style` JSONB holds the look options) and its ordered blocks.
+- `bio_pages` / `bio_blocks` — the bio pages (`style` JSONB holds the look options, `translation` the texts in a second language) and their ordered blocks. The main page has `is_root` and no `slug`.
 - `bio_assets` — uploaded bio images (max 1 MiB); unused ones are purged a day later, on the next upload.
 - `click_analytics_buckets` — aggregated click + unique-visitor counts per (url_id, alias_id, bucket_type, bucket_start). `alias_id = -3` tracks scans of our QR codes, `-2` clicks from the bio page, `-1` is the link-wide scope, `0` is the primary code, and `>0` is a specific alias id.
 - `click_country_analytics` — per-day country breakdown (no PII stored).
@@ -113,6 +120,7 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 
 - Static Next routes take precedence over `[shortCode]`.
 - `getUrlByShortCode()` accepts both primary codes and alias codes.
+- `/<slug>` of a bio page redirects to `/p/<slug>`, because a route handler cannot render a page. Slugs, short codes and aliases share one namespace: check all three before assigning one.
 - `/` serves the published bio page (404 while it is a draft); `/links` is the same page.
 - Short URLs are always `https://${env.NEXT_PUBLIC_DOMAIN}/${short_code}`. `NEXT_PUBLIC_DOMAIN` is read from `process.env.DOMAIN` in `src/env.ts`; setting only `NEXT_PUBLIC_DOMAIN` is ineffective.
 - Custom codes: 2–25 chars `[a-zA-Z0-9_-]`; `admin`, `api`, `auth`, `privacy`, `session`, `_next` are reserved for new codes/aliases/renames (`RESERVED_SHORT_CODES` in `validations.ts`). Generated codes: 8-char nanoid. Alias codes use the same validation and are checked against both primary codes and other aliases. Generated codes are redrawn up to 5 times on collision.
@@ -133,6 +141,9 @@ Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `r
 ## Bio
 
 - `BioPageView` renders both `/links` and the editor preview, so it must stay free of server-only code.
+- `BioPageView` gets `live` data only on the public page; without it (editor) feeds show a sample. `loadBioLiveData()` never throws, waits at most 2.5 s, and caches only good answers.
+- `embed` blocks must not contact the provider before a click.
+- `/bio/*` endpoints act on the main page unless `?page=<slug>` is given.
 - Themes live in `BIO_THEME_DETAILS` (`bio-presentation.ts`); look options in `bioStyleSchema` (`validations.ts`), where `auto` means "what the theme chooses". The database constraint on theme names is built from `BIO_THEMES`. Themes marked `showcase` are listed on their own in the editor.
 - The editor (`src/components/bio/editor/`) edits one local draft with undo history (`model.ts`) and saves it through `PUT /bio/document`, a single transaction that returns 409 when `revision` is stale.
 - The editor's thumbnails (`mini-page.tsx`) are the real `BioPageView`, scaled down. Backgrounds that fill the screen use `--bio-viewport` instead of `100svh`, so they also fit the previews.
@@ -145,7 +156,7 @@ Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `r
 - Access policy (at least one required to sign in): `ALLOWED_EMAILS` (comma-separated), `ROLE_*`.
 - Domain/port: `DOMAIN` (default `vigab.cc`), `PORT` (default `6111`).
 - Database: `DB_URL` or `DATABASE_URL`; or component vars (default `DB_PORT=5432`).
-- Optional: `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `CRON_SECRET` (min 16 chars; `/api/cron/*` answers 401 without it), `GEO_COUNTRY_HEADER`.
+- Optional: `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `CRON_SECRET` (min 16 chars; `/api/cron/*` answers 401 without it), `GITHUB_TOKEN` (raises the rate limit for stars on repository cards), `GEO_COUNTRY_HEADER`.
 
 ## Conventions
 

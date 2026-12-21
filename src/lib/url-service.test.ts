@@ -24,7 +24,7 @@ describe("UrlService (PostgreSQL)", () => {
       "early"
     )
     const bio = new BioService({ pool: ctx.pool })
-    await bio.upsertRootBioPage({ display_name: "Bio" })
+    await bio.upsertBioPage({ display_name: "Bio" })
     await bio.createBlock({ block_type: "link", url_id: absorbed.id })
 
     await expect(
@@ -41,7 +41,7 @@ describe("UrlService (PostgreSQL)", () => {
       aliasId: null,
     })
     expect(await ctx.service.resolveClickTarget("fresh")).toBeNull()
-    expect((await bio.getRootBioPage())?.blocks).toMatchObject([
+    expect((await bio.getBioPage())?.blocks).toMatchObject([
       { url_id: absorbed.id, short_code: "early" },
     ])
   })
@@ -246,7 +246,7 @@ describe("UrlService (PostgreSQL)", () => {
       ["used-alias"]
     )
     const bio = new BioService({ pool: ctx.pool })
-    await bio.upsertRootBioPage({ display_name: "Bio" })
+    await bio.upsertBioPage({ display_name: "Bio" })
     const block = await bio.createBlock({ block_type: "link", url_id: url.id })
 
     await expect(ctx.service.deleteUrl("used")).rejects.toBeInstanceOf(BioError)
@@ -254,7 +254,7 @@ describe("UrlService (PostgreSQL)", () => {
       status: 409,
       message: "This short link is used by a bio block",
     })
-    expect((await bio.getRootBioPage())?.blocks).toMatchObject([
+    expect((await bio.getBioPage())?.blocks).toMatchObject([
       { id: block.id, url_id: url.id, short_code: "used" },
     ])
     expect(await ctx.service.resolveClickTarget("used-alias")).toMatchObject({
@@ -273,7 +273,7 @@ describe("UrlService (PostgreSQL)", () => {
       ["child-alias"]
     )
     const bio = new BioService({ pool: ctx.pool })
-    await bio.upsertRootBioPage({ display_name: "Bio" })
+    await bio.upsertBioPage({ display_name: "Bio" })
     const block = await bio.createBlock({
       block_type: "link",
       url_id: absorbed.id,
@@ -286,14 +286,14 @@ describe("UrlService (PostgreSQL)", () => {
     await expect(ctx.service.addAlias(other.id, "merge-me")).rejects.toThrow(
       /different URL/
     )
-    expect((await bio.getRootBioPage())?.blocks).toMatchObject([
+    expect((await bio.getBioPage())?.blocks).toMatchObject([
       { id: block.id, url_id: absorbed.id, short_code: "merge-me" },
     ])
 
     await expect(ctx.service.addAlias(target.id, "merge-me")).rejects.toThrow(
       /permission to edit Bio blocks/
     )
-    expect((await bio.getRootBioPage())?.blocks).toMatchObject([
+    expect((await bio.getBioPage())?.blocks).toMatchObject([
       { url_id: absorbed.id, short_code: "merge-me" },
     ])
     const affected = await ctx.service.addAlias(target.id, "merge-me", true)
@@ -301,7 +301,7 @@ describe("UrlService (PostgreSQL)", () => {
 
     const mergedTarget = await ctx.service.resolveClickTarget("child-alias")
     expect(mergedTarget?.urlId).toBe(target.id)
-    expect((await bio.getRootBioPage())?.blocks).toMatchObject([
+    expect((await bio.getBioPage())?.blocks).toMatchObject([
       { id: block.id, url_id: target.id, short_code: "keep" },
     ])
   })
@@ -312,7 +312,7 @@ describe("UrlService (PostgreSQL)", () => {
       "child-alias",
     ])
     const bio = new BioService({ pool: ctx.pool })
-    await bio.upsertRootBioPage({ display_name: "Bio" })
+    await bio.upsertBioPage({ display_name: "Bio" })
     await bio.createBlock({ block_type: "link", url_id: absorbed.id })
 
     await expect(
@@ -329,7 +329,7 @@ describe("UrlService (PostgreSQL)", () => {
     expect(created.aliases).toEqual(
       expect.arrayContaining(["absorbed", "child-alias"])
     )
-    expect((await bio.getRootBioPage())?.blocks).toMatchObject([
+    expect((await bio.getBioPage())?.blocks).toMatchObject([
       { url_id: created.id, short_code: "created" },
     ])
   })

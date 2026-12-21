@@ -5,6 +5,8 @@ import {
   bioBlockPatchSchema,
   bioIdSchema,
   bioPagePatchSchema,
+  bioPageQuerySchema,
+  bioSlugSchema,
   createUrlSchema,
   destinationSchema,
   linkAccessSchema,
@@ -30,6 +32,9 @@ const tagName = tagSchema.shape.tagName.refine(
   (tag) => tag !== "." && tag !== "..",
   "Invalid tag name"
 )
+const page = bioPageQuerySchema.shape.page
+/** Query string that picks a bio page. */
+const on = (slug?: string) => (slug ? `?page=${encodeURIComponent(slug)}` : "")
 const blockId = bioIdSchema.describe("Block id, from get_bio")
 
 const link = (shortCode: string) => `/urls/${encodeURIComponent(shortCode)}`
@@ -51,7 +56,7 @@ export function createMcpServer(api: ApiCall, domain: string) {
   const server = new McpServer(
     { name: "vigab.cc", version: "1.0.0" },
     {
-      instructions: `Manage the short links and the bio page of ${domain}. Short URLs are https://${domain}/<code>. The bio page is https://${domain}/.`,
+      instructions: `Manage the short links and the bio page of ${domain}. Short URLs are https://${domain}/<code>. The main bio page is https://${domain}/, others are https://${domain}/p/<slug>.`,
     }
   )
 
@@ -197,15 +202,44 @@ export function createMcpServer(api: ApiCall, domain: string) {
   // ── Bio page ─────────────────────────────────────────────────────────────
 
   tool(
-    "get_bio",
-    "Get the bio page and all its blocks in display order.",
+    "list_bio_pages",
+    "List the bio pages with their slug, publication and views. The main one has no slug.",
     READ,
     {},
-    () => api("GET", "/bio/page")
+    () => api("GET", "/bio/pages")
+  )
+  tool(
+    "create_bio_page",
+    "Create an empty draft bio page at /p/<slug>, with the profile and look of the main one.",
+    WRITE,
+    { slug: bioSlugSchema },
+    (input) => api("POST", "/bio/pages", input)
+  )
+  tool(
+    "rename_bio_page",
+    "Change the address of a bio page. The old address stops working.",
+    DESTRUCTIVE,
+    { slug: z.string().max(25), newSlug: bioSlugSchema },
+    ({ slug, newSlug }) =>
+      api("PATCH", `/bio/pages/${encodeURIComponent(slug)}`, { slug: newSlug })
+  )
+  tool(
+    "delete_bio_page",
+    "Delete a bio page and all its blocks. The main page cannot be deleted.",
+    DESTRUCTIVE,
+    { slug: z.string().max(25) },
+    ({ slug }) => api("DELETE", `/bio/pages/${encodeURIComponent(slug)}`)
+  )
+  tool(
+    "get_bio",
+    "Get a bio page and all its blocks in display order.",
+    READ,
+    { page },
+    (i) => api("GET", `/bio/page${on(i.page)}`)
   )
   tool(
     "get_bio_stats",
-    "Get bio page views and clicks over the last 30 days.",
+    "Get views and clicks of all bio pages over the last 30 days.",
     READ,
     {},
     () => api("GET", "/bio/stats")
@@ -226,20 +260,21 @@ export function createMcpServer(api: ApiCall, domain: string) {
   )
   tool(
     "update_bio_page",
-    "Change the bio page profile, look or publication. Only the given fields change; creating the page needs display_name.",
+    "Change the profile, look or publication of a bio page. Only the given fields change; creating the main page needs display_name.",
     DESTRUCTIVE,
-    bioPagePatchSchema.shape,
-    (input) => api("PATCH", "/bio/page", input)
+    { ...bioPagePatchSchema.shape, page },
+    ({ page, ...input }) => api("PATCH", `/bio/page${on(page)}`, input)
   )
   tool(
     "add_bio_block",
-    "Append a block. link and social need url_id (a short link id) or direct_url; image needs image_url.",
+    "Append a block. link and social need url_id (a short link id) or direct_url; image needs image_url; embed needs direct_url with a YouTube, Spotify or Cal.com link; feed needs direct_url with an RSS or Atom feed; countdown needs event_at.",
     WRITE,
     {
       ...bioBlockPatchSchema.shape,
+      page,
       block_type: bioBlockPatchSchema.shape.block_type.unwrap(),
     },
-    (input) => api("POST", "/bio/blocks", input)
+    ({ page, ...input }) => api("POST", `/bio/blocks${on(page)}`, input)
   )
   tool(
     "update_bio_block",
@@ -257,10 +292,10 @@ export function createMcpServer(api: ApiCall, domain: string) {
   )
   tool(
     "reorder_bio_blocks",
-    "Set the display order. ids must list every block exactly once.",
+    "Set the display order. ids must list every block of the page exactly once.",
     WRITE,
-    { ids: z.array(bioIdSchema) },
-    ({ ids }) => api("PUT", "/bio/blocks/order", { ids })
+    { ids: z.array(bioIdSchema), page },
+    ({ ids, page }) => api("PUT", `/bio/blocks/order${on(page)}`, { ids })
   )
 
   return server

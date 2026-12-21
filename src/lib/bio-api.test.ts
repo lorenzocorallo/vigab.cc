@@ -63,6 +63,7 @@ const FULL_PAGE = {
   avatar_alt: "Portrait",
   style: bioStyleSchema.parse({}),
   vcard: null,
+  translation: null,
 }
 
 function setCaller(roles: Role[] | null) {
@@ -120,7 +121,7 @@ async function seedShortUrl(pool: Pool, shortCode = "promo") {
 
 async function seedPageWithBlocks(pool: Pool) {
   const urlId = await seedShortUrl(pool, "short1")
-  const page = await bioService.upsertRootBioPage(FULL_PAGE)
+  const page = await bioService.upsertBioPage(FULL_PAGE)
   const shortBlock = await bioService.createBlock({
     block_type: "link",
     url_id: urlId,
@@ -364,7 +365,7 @@ describe("bio API permission matrix", () => {
   it("allows bio + viewer callers to associate existing url_id without granting urls:write", async () => {
     const pool = poolHolder.current as Pool
     const urlId = await seedShortUrl(pool, "linked")
-    await bioService.upsertRootBioPage(FULL_PAGE)
+    await bioService.upsertBioPage(FULL_PAGE)
     setCaller(["bio", "viewer"])
 
     const postBlock = await callApi("POST", "/bio/blocks", {
@@ -546,11 +547,11 @@ describe("bio API validation, 404s, and service error mapping", () => {
       title: "Orphan",
     })
     expect(patchRes.status).toBe(404)
-    expect(await patchRes.json()).toEqual({ error: "Bio page not found" })
+    expect(await patchRes.json()).toEqual({ error: "Bio block not found" })
 
     const deleteRes = await callApi("DELETE", "/bio/blocks/1")
     expect(deleteRes.status).toBe(404)
-    expect(await deleteRes.json()).toEqual({ error: "Bio page not found" })
+    expect(await deleteRes.json()).toEqual({ error: "Bio block not found" })
 
     const orderRes = await callApi("PUT", "/bio/blocks/order", { ids: [] })
     expect(orderRes.status).toBe(404)
@@ -620,7 +621,7 @@ describe("bio API validation, 404s, and service error mapping", () => {
       .spyOn(console, "error")
       .mockImplementation(() => {})
     const upsertSpy = vi
-      .spyOn(bioService, "upsertRootBioPage")
+      .spyOn(bioService, "upsertBioPage")
       .mockRejectedValueOnce(new Error("database offline"))
     try {
       const crashRes = await callApi("PUT", "/bio/page", FULL_PAGE)
@@ -671,6 +672,7 @@ describe("OpenAPI document generation", () => {
       "400",
       "401",
       "403",
+      "404",
     ])
     expect(Object.keys(doc.paths["/bio/blocks"].post.responses).sort()).toEqual(
       ["201", "400", "401", "403", "404"]
@@ -758,7 +760,7 @@ describe("PUT /bio/document", () => {
       blocks: [{ id: a.id, fields: text("Deleted before") }],
     })
     expect(bad.status).toBe(404)
-    const root = await bioService.getRootBioPage()
+    const root = await bioService.getBioPage()
     expect(root?.page.display_name).toBe(FULL_PAGE.display_name)
     expect(root?.blocks).toHaveLength(2)
   })
@@ -783,7 +785,7 @@ describe("PUT /bio/document", () => {
       title: "Renamed",
       hasShortLink: true,
     })
-    expect((await bioService.getRootBioPage())?.blocks[0].url_id).toBe(urlId)
+    expect((await bioService.getBioPage())?.blocks[0].url_id).toBe(urlId)
   })
 })
 
@@ -809,7 +811,7 @@ it("stores uploads by content, serves them and drops old unused ones", async () 
   expect(served.headers.get("content-type")).toBe("image/png")
   expect(Buffer.from(await served.arrayBuffer())).toEqual(png)
 
-  await bioService.upsertRootBioPage({ ...FULL_PAGE, avatar_url: url })
+  await bioService.upsertBioPage({ ...FULL_PAGE, avatar_url: url })
   const unused = (await (await upload(png)).json()).url
   await pool.query(
     "UPDATE bio_assets SET created_at = now() - interval '2 day'"
@@ -817,4 +819,34 @@ it("stores uploads by content, serves them and drops old unused ones", async () 
   await upload(png)
   expect((await read(url)).status).toBe(200)
   expect((await read(unused)).status).toBe(404)
+})
+
+it("manages other pages, only for people who can write the bio", async () => {
+  await callApi("PUT", "/bio/page", FULL_PAGE)
+  expect((await callApi("POST", "/bio/pages", { slug: "cv" })).status).toBe(201)
+  expect((await callApi("POST", "/bio/pages", { slug: "cv" })).status).toBe(409)
+  const block = { block_type: "text", content: "Hi" }
+  expect((await callApi("POST", "/bio/blocks?page=cv", block)).status).toBe(201)
+  expect((await callApi("POST", "/bio/blocks?page=no", block)).status).toBe(404)
+  const read = async (query: string) =>
+    (await (await callApi("GET", `/bio/page${query}`)).json()).blocks.length
+  expect([await read(""), await read("?page=cv")]).toEqual([0, 1])
+
+  setCaller(["viewer"])
+  expect((await callApi("GET", "/bio/pages")).status).toBe(200)
+  for (const response of await Promise.all([
+    callApi("POST", "/bio/pages", { slug: "x1" }),
+    callApi("PATCH", "/bio/pages/cv", { slug: "x1" }),
+    callApi("DELETE", "/bio/pages/cv"),
+    callApi("GET", "/bio/feed?url=https://example.invalid/feed"),
+  ]))
+    expect(response.status).toBe(403)
+
+  setCaller(["bio"])
+  const feed = await callApi("GET", "/bio/feed?url=http://127.0.0.1/feed")
+  expect(feed.status).toBe(400)
+  expect((await callApi("PATCH", "/bio/pages/cv", { slug: "me" })).status).toBe(
+    200
+  )
+  expect((await callApi("DELETE", "/bio/pages/me")).status).toBe(204)
 })

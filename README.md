@@ -56,6 +56,9 @@ That makes the codebase easy to inspect, change, and operate.
 - **Social preview** — Choose the title, description and image that chats show
   for a link.
 - **Destination rules** — Send visitors elsewhere by country and device.
+- **Bio pages** — A main page at `/` and others such as `/cv`, in one or two
+  languages. Blocks include links, countdowns, the newest entry of a feed, and
+  YouTube, Spotify and Cal.com embeds that load only when pressed.
 - **API tokens** — Give scripts limited, revocable access to the REST API.
 - **Broken links** — A daily job finds destinations that stopped answering and
   marks them in the dashboard.
@@ -114,6 +117,9 @@ ANALYTICS_HASH_SECRET=replace-with-a-different-long-random-secret
 
 # Daily check of broken links, sent by Vercel Cron as a bearer token
 CRON_SECRET=replace-with-at-least-16-random-characters
+
+# Optional: a token without scopes, for more GitHub requests (stars on the bio)
+# GITHUB_TOKEN=
 ```
 
 Then start the development server:

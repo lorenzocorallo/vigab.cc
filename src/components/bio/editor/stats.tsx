@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { bioContract } from "@/lib/bio-contract"
 import { request } from "./api"
 
-/** Traffic of the public page over the last 30 days. */
+/** Traffic of all public pages over the last 30 days. */
 export function Stats() {
   const { data } = useQuery({
     queryKey: ["bio-stats"],
@@ -21,7 +21,7 @@ export function Stats() {
   return (
     <span
       className="text-xs text-muted-foreground tabular-nums max-md:hidden"
-      title="Last 30 days. CTR is clicks per view."
+      title="All pages, last 30 days. CTR is clicks per view."
     >
       30 days: {data.views} views · {data.unique_views} unique
       {clicks !== null && ` · ${clicks} clicks`}

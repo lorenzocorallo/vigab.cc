@@ -1,10 +1,17 @@
+import { useQuery } from "@tanstack/react-query"
 import { ArrowLeft, CopyPlus, Trash2, TriangleAlert } from "lucide-react"
+import { useDebounce } from "use-debounce"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import type { BioPagePutInput } from "@/lib/bio-contract"
-import { BIO_BENTO_SIZES } from "@/lib/validations"
+import { type BioPagePutInput, bioContract } from "@/lib/bio-contract"
+import {
+  BIO_BENTO_SIZES,
+  type BioBlockTranslation,
+  bioBlockTranslationSchema,
+} from "@/lib/validations"
 import { resolveBioTheme } from "../bio-presentation"
+import { request } from "./api"
 import { Destination } from "./destination"
 import {
   BlockGlyph,
@@ -17,7 +24,8 @@ import {
   More,
   SwitchField,
 } from "./fields"
-import { type Block, blockProblem } from "./model"
+import { type Block, blockProblem, normalizeDestination } from "./model"
+import { languageLabel } from "./profile-panel"
 
 export const blockNames: Record<Block["block_type"], string> = {
   link: "Link",
@@ -26,6 +34,9 @@ export const blockNames: Record<Block["block_type"], string> = {
   text: "Text",
   copy: "Copy text",
   image: "Image",
+  embed: "Player or calendar",
+  countdown: "Countdown",
+  feed: "Latest post",
 }
 
 const sizeNames: Record<Block["bento_size"], string> = {
@@ -52,6 +63,80 @@ function SizeArt({ size }: { size: string }) {
         />
       ))}
     </span>
+  )
+}
+
+/** Shows what the feed says now, so a wrong address is noticed here. */
+function FeedStatus({ url }: { url: string }) {
+  const { data, error, isFetching } = useQuery({
+    queryKey: ["bio-feed", url],
+    queryFn: async () =>
+      bioContract.previewFeed.responses[200].parse(
+        await request(`bio/feed?url=${encodeURIComponent(url)}`)
+      ),
+    retry: false,
+    staleTime: 60_000,
+  })
+  return (
+    <p aria-live="polite" className="text-xs text-muted-foreground">
+      {isFetching
+        ? "Reading the feed…"
+        : error
+          ? `${error.message} The card stays hidden until it works.`
+          : data && `Newest: ${data.title}`}
+    </p>
+  )
+}
+
+function TranslationFields({
+  block,
+  lang,
+  update,
+}: {
+  block: Block
+  lang: string
+  update: (change: Partial<Block>, tag?: string) => void
+}) {
+  const words = block.translation ?? bioBlockTranslationSchema.parse({})
+  const fields: [keyof BioBlockTranslation, string, number, string | null][] = [
+    ["title", "Title", 80, block.title],
+    ["subtitle", "Subtitle", 140, block.subtitle],
+  ]
+  if (["text", "countdown"].includes(block.block_type))
+    fields.push(["content", "Text", 1000, block.content])
+  if (block.block_type === "image")
+    fields.push(["image_alt", "Image description", 140, block.image_alt])
+  return (
+    <Group title={languageLabel(lang)}>
+      {fields.map(([key, label, max, original]) => (
+        <Field key={key} label={label}>
+          {(id) => {
+            const props = {
+              id,
+              maxLength: max,
+              placeholder: original ?? "",
+              value: words[key],
+              onChange: (e: { target: { value: string } }) => {
+                const translation = { ...words, [key]: e.target.value }
+                update(
+                  {
+                    translation: Object.values(translation).some(Boolean)
+                      ? translation
+                      : null,
+                  },
+                  `translation.${key}`
+                )
+              },
+            }
+            return key === "content" ? (
+              <Textarea {...props} />
+            ) : (
+              <Input {...props} />
+            )
+          }}
+        </Field>
+      ))}
+    </Group>
   )
 }
 
@@ -84,6 +169,11 @@ export function BlockPanel({
   remove: () => void
 }) {
   const type = block.block_type
+  const feedUrl =
+    type === "feed" && !blockProblem(block)
+      ? normalizeDestination(block.direct_url ?? "")
+      : null
+  const [settledFeed] = useDebounce(feedUrl, 700)
   const problem = blockProblem(block)
   const isCard = type !== "section" && type !== "social"
   return (
@@ -169,6 +259,71 @@ export function BlockPanel({
             </Field>
           </>
         )}
+        {(type === "embed" || type === "feed") && (
+          <Field
+            label={type === "feed" ? "Feed address" : "Link"}
+            hint={
+              type === "feed"
+                ? "An RSS or Atom feed, a YouTube channel or a blog. For GitHub, add .atom to the releases page of a repository."
+                : "A YouTube video, something on Spotify or a Cal.com event. It loads only when a visitor opens it."
+            }
+          >
+            {(id) => (
+              <Input
+                id={id}
+                inputMode="url"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="https://…"
+                value={block.direct_url ?? ""}
+                onChange={(e) =>
+                  update({ direct_url: e.target.value || null }, "direct_url")
+                }
+              />
+            )}
+          </Field>
+        )}
+        {settledFeed && <FeedStatus url={settledFeed} />}
+        {type === "countdown" && (
+          <>
+            <Field label="Date and time">
+              {(id) => (
+                <Input
+                  id={id}
+                  type="datetime-local"
+                  className="[color-scheme:dark]"
+                  value={toLocal(block.event_at)}
+                  onChange={(e) =>
+                    update(
+                      {
+                        event_at: e.target.value
+                          ? new Date(e.target.value).toISOString()
+                          : null,
+                      },
+                      "event_at"
+                    )
+                  }
+                />
+              )}
+            </Field>
+            <Field
+              label="Text when it ends"
+              hint="To make the block disappear instead, set “Hide after” below."
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  maxLength={1000}
+                  placeholder="It’s time!"
+                  value={block.content ?? ""}
+                  onChange={(e) =>
+                    update({ content: e.target.value || null }, "content")
+                  }
+                />
+              )}
+            </Field>
+          </>
+        )}
         {type === "copy" && (
           <Field label="Text to copy">
             {(id) => (
@@ -184,7 +339,10 @@ export function BlockPanel({
             )}
           </Field>
         )}
-        <Field label="Title" count={[block.title.length, 80]}>
+        <Field
+          label={type === "feed" ? "Label" : "Title"}
+          count={[block.title.length, 80]}
+        >
           {(id) => (
             <Input
               id={id}
@@ -220,7 +378,7 @@ export function BlockPanel({
             )}
           </Field>
         )}
-        {type === "image" && (
+        {(type === "image" || type === "countdown") && (
           <Destination
             block={block}
             readUrls={readUrls}
@@ -230,6 +388,14 @@ export function BlockPanel({
           />
         )}
       </Group>
+
+      {page.translation && (
+        <TranslationFields
+          block={block}
+          lang={page.translation.lang}
+          update={update}
+        />
+      )}
 
       {isCard && (
         <Group title="Look">

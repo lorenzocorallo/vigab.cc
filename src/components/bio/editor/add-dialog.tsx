@@ -1,10 +1,14 @@
 import {
   ArrowLeft,
+  CalendarClock,
+  CirclePlay,
   Copy,
   Heading,
   ImageIcon,
   Link2,
+  Rss,
   Search,
+  Timer,
   Type,
 } from "lucide-react"
 import { useState } from "react"
@@ -19,6 +23,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { useUrls } from "@/hooks/urls"
+import { parseEmbed } from "@/lib/bio-embeds"
 import { isSafeHref } from "@/lib/validations"
 import { BlockGlyph, Choice, Field } from "./fields"
 import {
@@ -39,6 +44,10 @@ const otherBlocks = [
   ["text", "Text", "A short note", Type],
   ["image", "Image", "With or without a link", ImageIcon],
   ["copy", "Copy text", "A handle or a code to copy", Copy],
+  ["embed", "Video or music", "YouTube or Spotify player", CirclePlay],
+  ["embed", "Booking", "Cal.com calendar", CalendarClock],
+  ["feed", "Latest post", "From YouTube, GitHub or a blog", Rss],
+  ["countdown", "Countdown", "To a launch or an event", Timer],
 ] as const
 
 const tile =
@@ -146,14 +155,33 @@ function AddContent({ placement, readUrls, add }: Props) {
 
       <div className="-mx-2 min-h-0 flex-1 space-y-5 overflow-y-auto px-2 pb-1 [scrollbar-width:thin]">
         {href ? (
-          <FoundLink href={href} placement={placement} add={addLink} />
+          <FoundLink
+            href={href}
+            placement={placement}
+            add={addLink}
+            addPlayer={
+              !iconsOnly && parseEmbed(href)
+                ? () =>
+                    add(
+                      newBlock({
+                        block_type: "embed",
+                        direct_url: href,
+                        ...describeLink(href),
+                        // Its guess would be the id of the video.
+                        subtitle: null,
+                      }),
+                      false
+                    )
+                : null
+            }
+          />
         ) : (
           <>
             {foundBlocks.length > 0 && (
               <div className="grid gap-2 sm:grid-cols-2">
                 {foundBlocks.map(([type, label, hint, Icon]) => (
                   <button
-                    key={type}
+                    key={label}
                     type="button"
                     className={tile}
                     onClick={() => addOther(type)}
@@ -239,10 +267,13 @@ function FoundLink({
   href,
   placement,
   add,
+  addPlayer,
 }: {
   href: string
   placement: Placement
   add: (placement: Placement) => void
+  /** Set when the link can open inside the page. */
+  addPlayer: (() => void) | null
 }) {
   if (!isSafeHref(href))
     return (
@@ -279,6 +310,16 @@ function FoundLink({
             {label}
           </Button>
         ))}
+        {addPlayer && (
+          <Button
+            type="button"
+            variant="outline"
+            className="sm:col-span-2"
+            onClick={addPlayer}
+          >
+            Open it inside the page
+          </Button>
+        )}
       </div>
     </div>
   )
