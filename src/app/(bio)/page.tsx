@@ -1,11 +1,11 @@
-import { bioMetadata, PublicBioPage, type SearchParams } from "./public-page"
+import { PublicBioPage, publicMetadata, type SearchParams } from "./public-page"
 
 export const dynamic = "force-dynamic"
 
 type Props = { searchParams: SearchParams }
 
 export function generateMetadata({ searchParams }: Props) {
-  return bioMetadata(null, searchParams)
+  return publicMetadata(null, searchParams)
 }
 
 export default function HomePage({ searchParams }: Props) {

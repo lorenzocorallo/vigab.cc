@@ -1,6 +1,6 @@
 import {
-  bioMetadata,
   PublicBioPage,
+  publicMetadata,
   type SearchParams,
 } from "../../public-page"
 
@@ -12,7 +12,7 @@ type Props = {
 }
 
 export async function generateMetadata({ params, searchParams }: Props) {
-  return bioMetadata((await params).slug, searchParams)
+  return publicMetadata((await params).slug, searchParams)
 }
 
 export default async function OtherBioPage({ params, searchParams }: Props) {

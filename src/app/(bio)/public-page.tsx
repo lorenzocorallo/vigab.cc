@@ -10,7 +10,7 @@ import { analyticsService } from "@/lib/analytics-service"
 import { getBioPageCached } from "@/lib/bio-cache"
 import { localizeBio, pickLanguage } from "@/lib/bio-language"
 import { loadBioLiveData } from "@/lib/bio-live"
-import { bioPath, jsonLdScript, personJsonLd } from "@/lib/bio-seo"
+import { bioMetadata, jsonLdScript, personJsonLd } from "@/lib/bio-seo"
 import { selectVisibleBlocks } from "@/lib/bio-visibility"
 import { extractIp, isVisit } from "@/lib/request-ip"
 
@@ -28,39 +28,16 @@ async function loadPage(slug: string | null, searchParams: SearchParams) {
   return localizeBio(data, pickLanguage(data.page, accepted, asked))
 }
 
-export async function bioMetadata(
+export async function publicMetadata(
   slug: string | null,
   searchParams: SearchParams
 ): Promise<Metadata> {
   const data = await loadPage(slug, searchParams)
   if (!data) return {}
-
-  const { page } = data
-  const title = page.display_name
-  const description = page.bio || null
-  const path = bioPath(slug)
-  return {
-    metadataBase: new URL(`https://${env.NEXT_PUBLIC_DOMAIN}`),
-    title,
-    description,
-    alternates: {
-      canonical: path,
-      ...(page.other_lang && {
-        languages: {
-          [page.lang]: `${path}?lang=${page.lang}`,
-          [page.other_lang]: `${path}?lang=${page.other_lang}`,
-          "x-default": path,
-        },
-      }),
-    },
-    openGraph: {
-      type: "profile",
-      title,
-      description: description ?? "",
-      url: path,
-    },
-    twitter: { card: "summary_large_image" },
-  }
+  const langInUrl =
+    data.page.other_lang !== null &&
+    (await searchParams).lang === data.page.lang
+  return bioMetadata(data.page, env.NEXT_PUBLIC_DOMAIN, langInUrl)
 }
 
 export async function PublicBioPage({

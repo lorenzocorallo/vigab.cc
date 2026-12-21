@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { parseEmbed } from "./bio-embeds"
 import { localizeBio, pickLanguage } from "./bio-language"
-import { jsonLdScript, personJsonLd } from "./bio-seo"
+import { bioMetadata, jsonLdScript, personJsonLd } from "./bio-seo"
 import { BioService } from "./bio-service"
 import { feedLinkOf, fetchLatestItem, newestFeedItem } from "./feed"
 import type { safeFetch } from "./safe-fetch"
@@ -286,4 +286,35 @@ it("describes the person without leaving the script element", () => {
     },
   })
   expect(jsonLdScript(data)).not.toContain("<")
+})
+
+it("gives chats and social networks a complete card", () => {
+  const page = {
+    display_name: "Ada",
+    bio: "One\n\ntwo",
+    lang: "it",
+    other_lang: "en",
+    slug: null,
+    updated_at: new Date(1000),
+  }
+  expect(bioMetadata(page, "a.it", false)).toMatchObject({
+    description: "One two",
+    alternates: { canonical: "/", languages: { en: "/links?lang=en" } },
+    openGraph: {
+      siteName: "a.it",
+      url: "/",
+      locale: "it_IT",
+      alternateLocale: "en_US",
+      images: [{ url: "/preview.png?lang=it&v=1-1000", width: 1200 }],
+    },
+    twitter: { card: "summary_large_image" },
+  })
+  const cv = { ...page, bio: "", slug: "cv", lang: "not a tag" }
+  expect(bioMetadata(cv, "a.it", true)).toMatchObject({
+    description: null,
+    openGraph: { url: "/p/cv?lang=not%20a%20tag", description: "Ada" },
+  })
+  expect(bioMetadata(cv, "a.it", true).openGraph).toMatchObject({
+    locale: undefined,
+  })
 })

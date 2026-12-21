@@ -42,7 +42,7 @@ src/app/bio-clicks/[id]/route.ts      click beacon of the public bio page
 src/app/api/route.tsx                 Scalar API docs at /api
 src/app/openapi.json/route.ts         OpenAPI doc generated from contract
 src/app/(bio)/contact.vcf/route.ts   public contact card, only when enabled in the editor
-src/app/(bio)/opengraph-image.tsx    link preview image of the bio page
+src/app/(bio)/preview.png/route.ts   link preview image of the bio page (`bio-image.tsx` draws it)
 src/app/(bio)/p/[slug]/page.tsx      other bio pages; /<slug> redirects here
 src/app/(bio)/public-page.tsx        what every public bio page shares
 src/app/sitemap.ts, robots.ts        published bio pages only

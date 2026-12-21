@@ -1,9 +1,17 @@
 import type { Metadata } from "next"
+import { env } from "@/env"
 import "./globals.css"
 
 export const metadata: Metadata = {
   title: "Gabriele Viganò Short URLs",
   description: "viganogabriele.com, but shorter.",
+  metadataBase: new URL(`https://${env.NEXT_PUBLIC_DOMAIN}`),
+  openGraph: {
+    type: "website",
+    siteName: env.NEXT_PUBLIC_DOMAIN,
+    images: "/apple-touch-icon.png?v=10",
+  },
+  twitter: { card: "summary" },
 }
 
 export default function RootLayout({
