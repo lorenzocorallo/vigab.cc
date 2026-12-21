@@ -122,6 +122,7 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 - `/<code>+` previews the destination without counting a click; it hides protected, limited and offline ones.
 - `PUT`/`PATCH`/`DELETE` on `/urls/:shortCode` targets the **primary** code; they do not work via alias.
 - `urls.check_*` hold the last daily check. A link is broken after 2 failures in a row (`isBroken()`); changing the destination resets them.
+- The dashboard's link editor sends only what changed to `editUrlAction`, which applies it in one transaction (`urlService.editUrl()`). Server Actions must return expected errors, not throw them: Next hides thrown messages in production.
 - Click recording is fire-and-forget (`recordClickSafely` never throws; errors only log).
 
 ## Analytics

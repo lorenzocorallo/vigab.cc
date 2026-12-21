@@ -31,7 +31,7 @@ import {
   PATCH,
   POST,
 } from "@/app/api/[...ts-rest]/route"
-import { accessChanges, accessDraft, formFields } from "./link-access-draft"
+import { accessChanges, accessDraft } from "./link-access-draft"
 import { linksToCsv, parseLinksCsv } from "./links-csv"
 import { pickDestination } from "./redirect-url"
 import { resetDatabase } from "./test-postgres"
@@ -235,13 +235,12 @@ it("round-trips the settings through the form and the CSV", async () => {
     ],
   }
   const changes = accessChanges(draft)
-  expect(formFields(changes)).toEqual([
-    ["og_title", "Title"],
-    ["targets[0].countries[0]", "IT"],
-    ["targets[0].countries[1]", "CH"],
-    ["targets[0].devices[0]", "Mobile"],
-    ["targets[0].url", "https://m.test/"],
-  ])
+  expect(changes).toEqual({
+    og_title: "Title",
+    targets: [
+      { countries: ["IT", "CH"], devices: ["Mobile"], url: "https://m.test/" },
+    ],
+  })
   const link = await links.createShortUrl(
     "https://example.org/",
     "one",
@@ -257,4 +256,6 @@ it("round-trips the settings through the form and the CSV", async () => {
   })
   await links.createShortUrl("https://example.org/", "two")
   await expect(links.addAlias(2, "one", true)).rejects.toThrow("its own expiry")
+  const edited = await links.editUrl(2, { settings: changes })
+  expect(edited?.record).toMatchObject(changes)
 })
