@@ -124,6 +124,24 @@ it("renders an allowlisted avatar through Next Image", () => {
   expect(html).toContain("/_next/image?url=%2Fbio-assets%2Favatar.png")
 })
 
+it("shows the big photo, or the big name when there is none", () => {
+  const render = (avatar_url: string | null) =>
+    renderToStaticMarkup(
+      <BioPageView
+        page={{ ...page, theme_preset: "ambient", avatar_url }}
+        blocks={[]}
+      />
+    )
+  const photo = render("/bio-assets/avatar.png")
+  expect(photo).toContain('data-header="hero"')
+  expect(photo).toContain('data-background="photo"')
+  expect(photo).toContain(`class="${styles.hero}"`)
+  const name = render(null)
+  expect(name).toContain('data-header="poster"')
+  expect(name).toContain('data-background="mesh"')
+  expect(name).not.toContain("<img")
+})
+
 it("identifies repository links and keeps tracked project destinations", () => {
   const html = renderToStaticMarkup(
     <BioPageView

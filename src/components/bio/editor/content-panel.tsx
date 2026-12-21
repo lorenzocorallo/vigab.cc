@@ -1,40 +1,31 @@
 import { useQuery } from "@tanstack/react-query"
-import { Copy, Heading, ImageIcon, Link2, Plus, Type } from "lucide-react"
-import { useState } from "react"
+import { ChevronRight, Plus, UserRound } from "lucide-react"
+import Image from "next/image"
 import { z } from "zod"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { isSafeHref } from "@/lib/validations"
+import type { BioPagePutInput } from "@/lib/bio-contract"
+import { cn } from "@/lib/utils"
+import { isAllowedImageUrl } from "@/lib/validations"
+import type { Placement } from "./add-dialog"
 import { request } from "./api"
-import {
-  type Block,
-  describeLink,
-  linkedIds,
-  newBlock,
-  normalizeDestination,
-} from "./model"
+import { BlockGlyph } from "./fields"
+import { blockProblem, linkedIds } from "./model"
 import { Order } from "./order"
 
-const otherBlocks = [
-  ["section", "Heading", Heading],
-  ["text", "Text", Type],
-  ["image", "Image", ImageIcon],
-  ["copy", "Copy text", Copy],
-] as const
-
+/** Mirrors the page from top to bottom: you, your icons, then the cards. */
 export function ContentPanel({
+  page,
   blocks,
   readUrls,
-  disabled,
   add,
+  editProfile,
   ...order
 }: Omit<React.ComponentProps<typeof Order>, "counts"> & {
+  page: BioPagePutInput
   readUrls: boolean
-  /** `open` goes straight to the new block's own fields. */
-  add: (block: Block, open: boolean) => void
+  add: (placement: Placement) => void
+  editProfile: () => void
 }) {
-  const [link, setLink] = useState("")
-  const [error, setError] = useState("")
   const ids = linkedIds(blocks)
   const clicks = useQuery({
     queryKey: ["bio-clicks", ids],
@@ -44,89 +35,89 @@ export function ContentPanel({
         .record(z.string(), z.number())
         .parse(await request("bio/clicks", "POST", { ids })),
   })
+  const icons = blocks.filter((b) => b.block_type === "social")
+  const cards = blocks.filter((b) => b.block_type !== "social")
 
   return (
-    <div className="space-y-5">
-      <div className="space-y-2">
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault()
-            const href = normalizeDestination(link)
-            if (!href) return
-            if (!isSafeHref(href)) {
-              setError("Use a web, email or phone link.")
-              return
-            }
-            add(newBlock({ direct_url: href, ...describeLink(href) }), false)
-            setLink("")
-            setError("")
-          }}
+    <div className="space-y-4">
+      <div className="rounded-xl border bg-card">
+        <button
+          type="button"
+          className="flex w-full items-center gap-3 rounded-xl p-3 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          onClick={editProfile}
         >
-          <Input
-            aria-label="Paste a link, an email or a phone number"
-            aria-invalid={!!error}
-            placeholder="Paste a link, email or phone"
-            autoComplete="off"
-            value={link}
-            onChange={(e) => {
-              setLink(e.target.value)
-              setError("")
-            }}
-          />
-          <Button type="submit" disabled={!link.trim()}>
-            <Plus /> Add
-          </Button>
-        </form>
-        {error && (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
-          </p>
-        )}
-        <div className="flex flex-wrap gap-1.5">
-          {readUrls && (
-            <Button
+          <span className="relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-full bg-muted">
+            {page.avatar_url && isAllowedImageUrl(page.avatar_url) ? (
+              <Image
+                src={page.avatar_url}
+                alt=""
+                fill
+                sizes="56px"
+                className="object-cover"
+              />
+            ) : (
+              <UserRound className="size-6 text-muted-foreground" />
+            )}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-semibold">
+              {page.display_name || "Your name"}
+            </span>
+            <span className="block truncate text-sm text-muted-foreground">
+              {page.bio || "Add a photo and a short bio"}
+            </span>
+          </span>
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+        </button>
+        <div className="flex flex-wrap items-center gap-1.5 px-3 pb-3">
+          {icons.map((b) => (
+            <button
+              key={b.key}
               type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => add(newBlock({}), true)}
+              aria-label={`Edit ${b.title || "icon"}`}
+              title={b.title}
+              className={cn(
+                "grid size-9 place-items-center rounded-full bg-muted outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                !b.is_active && "opacity-40",
+                blockProblem(b) && "ring-1 ring-amber-300"
+              )}
+              onClick={() => order.edit(b)}
             >
-              <Link2 /> Short link
-            </Button>
-          )}
-          {otherBlocks.map(([block_type, label, Icon]) => (
-            <Button
-              key={block_type}
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                add(
-                  newBlock({
-                    block_type,
-                    title: block_type === "section" ? "New section" : "",
-                    bento_size: block_type === "image" ? "2x2" : "2x1",
-                  }),
-                  true
-                )
-              }
-            >
-              <Icon /> {label}
-            </Button>
+              {b.icon_key ? (
+                <BlockGlyph name={b.icon_key} />
+              ) : (
+                <span className="text-xs">{b.title.slice(0, 2) || "?"}</span>
+              )}
+            </button>
           ))}
+          <Button
+            type="button"
+            variant="outline"
+            size={icons.length ? "icon" : "sm"}
+            className="rounded-full border-dashed"
+            aria-label="Add an icon under your name"
+            onClick={() => add("social")}
+          >
+            <Plus /> {!icons.length && "Social icons"}
+          </Button>
         </div>
       </div>
 
-      {blocks.length ? (
-        <Order
-          {...order}
-          blocks={blocks}
-          disabled={disabled}
-          counts={clicks.data}
-        />
+      <Button
+        type="button"
+        size="lg"
+        className="w-full rounded-full"
+        onClick={() => add("link")}
+      >
+        <Plus /> Add
+      </Button>
+
+      {cards.length ? (
+        <Order {...order} blocks={cards} counts={clicks.data} />
       ) : (
-        <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-          Paste your first link above. The icon and title are filled in for you.
+        <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+          Your page has no cards yet. Press Add and paste your first link: the
+          icon and the title are filled in for you.
         </p>
       )}
       {clicks.error && (

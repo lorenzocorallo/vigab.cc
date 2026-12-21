@@ -7,19 +7,21 @@ import { BIO_BENTO_SIZES } from "@/lib/validations"
 import { resolveBioTheme } from "../bio-presentation"
 import { Destination } from "./destination"
 import {
+  BlockGlyph,
   Choice,
   ColorField,
   Field,
   Group,
   IconField,
   ImageField,
+  More,
   SwitchField,
 } from "./fields"
 import { type Block, blockProblem } from "./model"
 
 export const blockNames: Record<Block["block_type"], string> = {
   link: "Link",
-  social: "Profile link",
+  social: "Icon under your name",
   section: "Heading",
   text: "Text",
   copy: "Copy text",
@@ -88,7 +90,7 @@ export function BlockPanel({
     <div className="space-y-5">
       <div className="flex items-center gap-1">
         <Button type="button" variant="ghost" size="sm" onClick={close}>
-          <ArrowLeft /> Blocks
+          <ArrowLeft /> Back
         </Button>
         <h2 className="flex-1 truncate text-center text-sm font-semibold">
           {blockNames[type]}
@@ -136,7 +138,7 @@ export function BlockPanel({
               value={type}
               options={[
                 { value: "link", label: "Card" },
-                { value: "social", label: "Under your name" },
+                { value: "social", label: "Icon under your name" },
               ]}
               onChange={(block_type) => update({ block_type })}
             />
@@ -229,9 +231,9 @@ export function BlockPanel({
         )}
       </Group>
 
-      {type !== "section" && (
+      {isCard && (
         <Group title="Look">
-          {isCard && page.layout_mode === "bento" && (
+          {page.layout_mode === "bento" && (
             <Choice
               label="Size"
               value={block.bento_size}
@@ -243,7 +245,7 @@ export function BlockPanel({
               onChange={(bento_size) => update({ bento_size })}
             />
           )}
-          {isCard && type !== "image" && (
+          {type !== "image" && (
             <ColorField
               label="Card color"
               value={block.color}
@@ -254,26 +256,43 @@ export function BlockPanel({
               onChange={(color) => update({ color }, "color")}
             />
           )}
-          {isCard && (
-            <SwitchField
-              label="Featured"
-              hint={
-                type === "image"
-                  ? "Adds a star."
-                  : "Adds a star and the accent color."
-              }
-              checked={block.is_featured}
-              onChange={(is_featured) => update({ is_featured })}
-            />
-          )}
-          <IconField
-            value={block.icon_key}
-            onChange={(icon_key) => update({ icon_key })}
+          <SwitchField
+            label="Featured"
+            hint={
+              type === "image"
+                ? "Adds a star."
+                : "Adds a star and makes the card stand out."
+            }
+            checked={block.is_featured}
+            onChange={(is_featured) => update({ is_featured })}
           />
         </Group>
       )}
 
-      <Group title="Visibility">
+      {type !== "section" && (
+        <More
+          title="Icon"
+          summary={
+            block.icon_key ? <BlockGlyph name={block.icon_key} /> : "None"
+          }
+        >
+          <IconField
+            value={block.icon_key}
+            onChange={(icon_key) => update({ icon_key })}
+          />
+        </More>
+      )}
+
+      <More
+        title="Visibility"
+        summary={
+          !block.is_active
+            ? "Hidden"
+            : block.starts_at || block.ends_at
+              ? "Scheduled"
+              : "Always visible"
+        }
+      >
         <SwitchField
           label="Visible"
           checked={block.is_active}
@@ -308,7 +327,7 @@ export function BlockPanel({
             </Field>
           ))}
         </div>
-      </Group>
+      </More>
     </div>
   )
 }

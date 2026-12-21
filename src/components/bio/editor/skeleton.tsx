@@ -18,8 +18,9 @@ export function BioEditorSkeleton() {
       >
         <div className="space-y-4">
           <div className={`${bar} h-9`} />
-          <div className={`${bar} h-9`} />
-          {["first", "second", "third", "fourth", "fifth"].map((row) => (
+          <div className={`${bar} h-28 rounded-xl`} />
+          <div className={`${bar} h-10 rounded-full`} />
+          {["first", "second", "third", "fourth"].map((row) => (
             <div
               key={row}
               className="flex items-center gap-3 rounded-lg border p-3"
@@ -34,7 +35,7 @@ export function BioEditorSkeleton() {
         </div>
         <div className="flex min-h-0 flex-col items-center gap-3 max-lg:hidden">
           <div className={`${bar} h-8 w-64`} />
-          <div className="flex min-h-0 w-full max-w-[390px] flex-1 flex-col items-center gap-3 rounded-[2rem] border p-8">
+          <div className="flex min-h-0 w-full max-w-[340px] flex-1 flex-col items-center gap-3 rounded-[3rem] border p-8">
             <div className="size-24 shrink-0 rounded-full bg-muted" />
             <div className={`${bar} h-6 w-40`} />
             <div className={`${bar} h-4 w-56`} />

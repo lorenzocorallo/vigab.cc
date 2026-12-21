@@ -107,8 +107,9 @@ Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `r
 ## Bio
 
 - `BioPageView` renders both `/links` and the editor preview, so it must stay free of server-only code.
-- Themes live in `BIO_THEME_DETAILS` (`bio-presentation.ts`); look options in `bioStyleSchema` (`validations.ts`), where `auto` means "what the theme chooses". A new theme also needs the `bio_pages_theme_chk` constraint in `bio-schema.ts`.
+- Themes live in `BIO_THEME_DETAILS` (`bio-presentation.ts`); look options in `bioStyleSchema` (`validations.ts`), where `auto` means "what the theme chooses". The database constraint on theme names is built from `BIO_THEMES`. Themes marked `showcase` are listed on their own in the editor.
 - The editor (`src/components/bio/editor/`) edits one local draft with undo history (`model.ts`) and saves it through `PUT /bio/document`, a single transaction that returns 409 when `revision` is stale.
+- The editor's thumbnails (`mini-page.tsx`) are the real `BioPageView`, scaled down. Backgrounds that fill the screen use `--bio-viewport` instead of `100svh`, so they also fit the previews.
 - Bump the key in `bio-cache.ts` when the shape of the cached page changes.
 
 ## Environment

@@ -7,16 +7,17 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 import {
+  Copy,
   ExternalLink,
   Loader2,
   Palette,
   Redo2,
   Rows3,
   Undo2,
-  UserRound,
 } from "lucide-react"
 import { useEffect, useReducer, useRef, useState } from "react"
 import { toast } from "sonner"
+import { bioFontVariables } from "@/app/bio-fonts"
 import type { DashboardProps } from "@/components/dashboard"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
@@ -26,7 +27,9 @@ import {
   type BioPageWithBlocksApiResponse,
   BioPageWithBlocksResponse,
 } from "@/lib/bio-contract"
+import { copyToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
+import { AddDialog, type Placement } from "./add-dialog"
 import { RequestError, request } from "./api"
 import { BlockPanel } from "./block-panel"
 import { ContentPanel } from "./content-panel"
@@ -38,11 +41,11 @@ import {
   documentBody,
   fingerprint,
   historyReducer,
+  moveBlock,
   newBlock,
   normalize,
   pageBody,
   pageProblem,
-  reorder,
   startHistory,
   withIds,
 } from "./model"
@@ -51,7 +54,9 @@ import { ProfilePanel } from "./profile-panel"
 import { BioEditorSkeleton } from "./skeleton"
 
 type Saved = { doc: Doc; revision: string | null }
-type Tab = "content" | "profile" | "design"
+type Tab = "content" | "design"
+/** Selected in place of a block: the photo, name and bio. */
+const PROFILE = "profile"
 
 const loadBio = async () =>
   BioPageWithBlocksResponse.nullable().parse(await request("bio/page"))
@@ -112,6 +117,9 @@ function Editor({
   )
   const [tab, setTab] = useState<Tab>("content")
   const [selected, setSelected] = useState<string | null>(null)
+  // Where the next thing goes, while the "Add" dialog is open.
+  const [adding, setAdding] = useState<Placement | null>(null)
+  const [lastPlacement, setLastPlacement] = useState<Placement>("link")
   // Small screens show either the fields or the preview.
   const [showPreview, setShowPreview] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -140,21 +148,41 @@ function Editor({
         ? doc
         : { ...doc, blocks: doc.blocks.toSpliced(index, 0, added) }
     )
-  const remove = (removed: Block) => {
+  const remove = (removed: Block, next: string | null = null) => {
     const index = blocks.findIndex((b) => b.key === removed.key)
     change((doc) => ({
       ...doc,
       blocks: doc.blocks.filter((b) => b.key !== removed.key),
     }))
-    setSelected(null)
+    setSelected(next)
     toast("Block deleted", {
       action: { label: "Undo", onClick: () => insert(removed, index) },
     })
   }
   const open = (key: string | null) => {
-    setSelected(key)
-    setTab(key ? "content" : "profile")
+    setSelected(key ?? PROFILE)
+    setTab("content")
     setShowPreview(false)
+  }
+  const startAdding = (placement: Placement) => {
+    setLastPlacement(placement)
+    setAdding(placement)
+  }
+  const add = (added: Block, openIt: boolean) => {
+    insert(added, blocks.length)
+    setAdding(null)
+    if (openIt) open(added.key)
+    else
+      toast.success(`${added.title || "Link"} added`, {
+        action: { label: "Edit", onClick: () => open(added.key) },
+      })
+  }
+  const listActions = {
+    disabled: !writeBio,
+    edit: (b: Block) => setSelected(b.key),
+    toggle: (b: Block) => updateBlock(b.key, { is_active: !b.is_active }),
+    move: (from: string, to: string) =>
+      change((doc) => ({ ...doc, blocks: moveBlock(doc.blocks, from, to) })),
   }
 
   const reload = useMutation({
@@ -233,7 +261,8 @@ function Editor({
       const key = event.key.toLowerCase()
       const inSearch =
         event.target instanceof HTMLInputElement &&
-        event.target.type === "search"
+        (event.target.type === "search" ||
+          !!event.target.closest("[role=dialog]"))
       if (key === "s") {
         event.preventDefault()
         save()
@@ -256,7 +285,10 @@ function Editor({
   return (
     <div
       ref={root}
-      className="container mx-auto flex flex-col gap-4 px-3 pt-4 pb-4 sm:px-6 lg:h-[calc(100dvh-4rem)]"
+      className={cn(
+        "container mx-auto flex flex-col gap-4 px-3 pt-4 pb-4 sm:px-6 lg:h-[calc(100dvh-4rem)]",
+        bioFontVariables
+      )}
     >
       <div className="sticky top-0 z-20 -mx-3 flex flex-wrap items-center gap-2 border-b bg-background px-3 py-2 sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:px-0 lg:pt-0">
         {writeBio ? (
@@ -303,12 +335,24 @@ function Editor({
             />
           </label>
           {saved.doc.page.is_published && (
-            <Button asChild variant="ghost" size="sm">
-              <a href="/links" target="_blank" rel="noopener">
-                <ExternalLink />
-                <span className="max-sm:sr-only">View page</span>
-              </a>
-            </Button>
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  copyToClipboard(new URL("/links", window.location.href).href)
+                }
+              >
+                <Copy />
+                <span className="max-sm:sr-only">Copy link</span>
+              </Button>
+              <Button asChild variant="ghost" size="sm">
+                <a href="/links" target="_blank" rel="noopener">
+                  <ExternalLink />
+                  <span className="max-sm:sr-only">View page</span>
+                </a>
+              </Button>
+            </>
           )}
           {writeBio && (
             <Button
@@ -349,66 +393,66 @@ function Editor({
         >
           <TabsList className="w-full shrink-0">
             <TabsTrigger value="content">
-              <Rows3 /> Blocks
-            </TabsTrigger>
-            <TabsTrigger value="profile">
-              <UserRound /> Profile
+              <Rows3 /> Content
             </TabsTrigger>
             <TabsTrigger value="design">
               <Palette /> Design
             </TabsTrigger>
           </TabsList>
-          <fieldset
-            disabled={!writeBio}
-            className="min-h-0 min-w-0 flex-1 lg:overflow-y-auto lg:[scrollbar-width:thin] lg:-mx-1 lg:px-1 lg:pr-3"
-          >
+          <div className="min-h-0 min-w-0 flex-1 lg:overflow-y-auto lg:[scrollbar-width:thin] lg:-mx-1 lg:px-1 lg:pr-3">
             <TabsContent value="content">
-              {block ? (
-                <BlockPanel
-                  key={block.key}
-                  block={block}
-                  page={page}
-                  readUrls={readUrls}
-                  writeUrls={writeUrls}
-                  update={(values, tag) => updateBlock(block.key, values, tag)}
-                  close={() => setSelected(null)}
-                  duplicate={() => {
-                    const copy = newBlock(block)
-                    insert(copy, blocks.indexOf(block) + 1)
-                    setSelected(copy.key)
-                  }}
-                  remove={() => remove(block)}
-                />
-              ) : (
-                <ContentPanel
-                  blocks={blocks}
-                  readUrls={readUrls}
-                  disabled={!writeBio}
-                  add={(added, openIt) => {
-                    insert(added, blocks.length)
-                    if (openIt) setSelected(added.key)
-                  }}
-                  edit={(b) => setSelected(b.key)}
-                  toggle={(b) =>
-                    updateBlock(b.key, { is_active: !b.is_active })
-                  }
-                  remove={remove}
-                  move={(from, to) =>
-                    change((doc) => ({
-                      ...doc,
-                      blocks: reorder(doc.blocks, from, to),
-                    }))
-                  }
-                />
-              )}
-            </TabsContent>
-            <TabsContent value="profile">
-              <ProfilePanel page={page} update={updatePage} />
+              <fieldset disabled={!writeBio} className="min-w-0">
+                {block ? (
+                  <BlockPanel
+                    key={block.key}
+                    block={block}
+                    page={page}
+                    readUrls={readUrls}
+                    writeUrls={writeUrls}
+                    update={(values, tag) =>
+                      updateBlock(block.key, values, tag)
+                    }
+                    close={() => setSelected(null)}
+                    duplicate={() => {
+                      const copy = newBlock(block)
+                      insert(copy, blocks.indexOf(block) + 1)
+                      setSelected(copy.key)
+                    }}
+                    remove={() => remove(block)}
+                  />
+                ) : selected === PROFILE ? (
+                  <ProfilePanel
+                    {...listActions}
+                    page={page}
+                    update={updatePage}
+                    close={() => setSelected(null)}
+                    addIcon={() => startAdding("social")}
+                    blocks={blocks.filter((b) => b.block_type === "social")}
+                    remove={(b) => remove(b, PROFILE)}
+                  />
+                ) : (
+                  <ContentPanel
+                    {...listActions}
+                    page={page}
+                    blocks={blocks}
+                    readUrls={readUrls}
+                    add={startAdding}
+                    editProfile={() => setSelected(PROFILE)}
+                    remove={remove}
+                  />
+                )}
+              </fieldset>
             </TabsContent>
             <TabsContent value="design">
-              <DesignPanel page={page} update={updatePage} />
+              <DesignPanel
+                page={page}
+                blocks={blocks}
+                disabled={!writeBio}
+                update={updatePage}
+                addPhoto={() => open(null)}
+              />
             </TabsContent>
-          </fieldset>
+          </div>
         </Tabs>
         <section
           aria-label="Preview"
@@ -419,13 +463,18 @@ function Editor({
         >
           <Preview
             doc={history.present}
-            selected={
-              tab === "content" ? selected : tab === "profile" ? tab : null
-            }
+            selected={tab === "content" ? selected : null}
             select={(key) => open(key)}
           />
         </section>
       </div>
+      <AddDialog
+        open={adding !== null}
+        close={() => setAdding(null)}
+        placement={lastPlacement}
+        readUrls={readUrls}
+        add={add}
+      />
     </div>
   )
 }

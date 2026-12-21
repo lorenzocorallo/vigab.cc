@@ -34,7 +34,7 @@ import { type Block, blockProblem } from "./model"
 type Props = {
   blocks: Block[]
   disabled: boolean
-  move: (from: number, to: number) => void
+  move: (from: string, to: string) => void
   edit: (b: Block) => void
   toggle: (b: Block) => void
   remove: (b: Block) => void
@@ -48,6 +48,15 @@ const typeIcons = {
   text: Type,
   copy: Copy,
   image: ImageIcon,
+}
+
+/** Where a block leads, short enough for one line. */
+function destination(b: Block) {
+  if (b.opaque) return "Private short link"
+  if (b.short_code) return `/${b.short_code}`
+  return b.direct_url
+    ?.replace(/^(https?:\/\/(www\.)?|mailto:|tel:)/i, "")
+    .replace(/\/$/, "")
 }
 
 function schedule(b: Block) {
@@ -76,11 +85,11 @@ function Row({
   const name = b.title || b.subtitle || b.content || blockNames[b.block_type]
   const problem = blockProblem(b)
   const TypeIcon = typeIcons[b.block_type]
+  const isHeading = b.block_type === "section"
   const details = [
-    blockNames[b.block_type],
     !b.is_active && "Hidden",
     schedule(b),
-    b.opaque ? "Private short link" : b.short_code && `/${b.short_code}`,
+    destination(b) ?? blockNames[b.block_type],
     counts && b.url_id && `${counts[b.url_id] ?? 0} clicks in 30 days`,
   ].filter(Boolean)
 
@@ -94,8 +103,9 @@ function Row({
         transition,
       }}
       className={cn(
-        "relative flex items-center gap-1 rounded-lg border bg-card p-1.5",
-        b.block_type === "section" && "mt-4 first:mt-0",
+        "relative flex items-center gap-1 rounded-xl border bg-card p-1.5",
+        // Headings read as headings, so the list looks like the page.
+        isHeading && "mt-5 border-transparent bg-transparent first:mt-0",
         isDragging && "z-10 border-primary shadow-lg"
       )}
     >
@@ -119,8 +129,9 @@ function Row({
       >
         <span
           className={cn(
-            "grid size-8 shrink-0 place-items-center rounded-md bg-muted",
-            !b.is_active && "opacity-50"
+            "grid size-9 shrink-0 place-items-center rounded-md bg-muted",
+            !b.is_active && "opacity-50",
+            isHeading && "hidden"
           )}
           style={
             b.color ? { boxShadow: `inset 0 0 0 2px ${b.color}` } : undefined
@@ -133,7 +144,12 @@ function Row({
           )}
         </span>
         <span className={cn("min-w-0 flex-1", !b.is_active && "opacity-60")}>
-          <span className="flex items-center gap-1.5 text-sm font-medium">
+          <span
+            className={cn(
+              "flex items-center gap-1.5 text-sm font-medium",
+              isHeading && "text-base font-semibold"
+            )}
+          >
             <span className="truncate">{name}</span>
             {b.is_featured && (
               <Star
@@ -157,6 +173,7 @@ function Row({
         type="button"
         variant="ghost"
         size="icon-sm"
+        className="text-muted-foreground"
         aria-label={b.is_active ? `Hide ${name}` : `Show ${name}`}
         title={b.is_active ? "Hide" : "Show"}
         disabled={disabled}
@@ -168,6 +185,7 @@ function Row({
         type="button"
         variant="ghost"
         size="icon-sm"
+        className="text-muted-foreground"
         aria-label={`Delete ${name}`}
         title="Delete"
         disabled={disabled}
@@ -192,7 +210,7 @@ export function Order({ blocks, move, ...row }: Props) {
       collisionDetection={closestCenter}
       onDragEnd={({ active, over }) => {
         if (over && active.id !== over.id)
-          move(keys.indexOf(String(active.id)), keys.indexOf(String(over.id)))
+          move(String(active.id), String(over.id))
       }}
     >
       <SortableContext items={keys} strategy={verticalListSortingStrategy}>

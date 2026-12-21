@@ -10,9 +10,13 @@ import {
   emptyBlock,
   historyReducer,
   linkedIds,
+  looksLikeLink,
+  moveBlock,
   normalizeDestination,
   pageBody,
   reorder,
+  serviceHref,
+  services,
   startHistory,
 } from "./model"
 
@@ -34,6 +38,50 @@ it("moves blocks without mutating the source and deduplicates URL ids", () => {
   expect(reorder(blocks, 0, 2).map((b) => b.id)).toEqual([1, 2, 0, 3])
   expect(reorder(blocks, 0, -1)).toBe(blocks)
   expect(blocks[0].id).toBe(0)
+})
+
+it("moves a block to another one past the icons between them", () => {
+  const blocks = [
+    block("a"),
+    block("icon", { block_type: "social" }),
+    block("b"),
+    block("c"),
+  ]
+  const keys = (from: string, to: string) =>
+    moveBlock(blocks, from, to)
+      .filter((b) => b.block_type !== "social")
+      .map((b) => b.key)
+  expect(keys("a", "b")).toEqual(["b", "a", "c"])
+  expect(keys("c", "a")).toEqual(["c", "a", "b"])
+  expect(moveBlock(blocks, "a", "gone")).toBe(blocks)
+})
+
+it("tells links from words typed to search", () => {
+  for (const text of [
+    "example.com",
+    "https://localhost:3000",
+    "me@example.com",
+    "+39 333 1234567",
+    "youtube.com/@me",
+  ])
+    expect(looksLikeLink(text), text).toBe(true)
+  for (const text of ["", "insta", "copy text", "v1.2", "https://"])
+    expect(looksLikeLink(text), text).toBe(false)
+})
+
+it.each([
+  ["Instagram", "@name", "https://instagram.com/name"],
+  ["Instagram", "instagram.com/name", "https://instagram.com/name"],
+  ["YouTube", "https://youtube.com/@name", "https://youtube.com/@name"],
+  ["Bluesky", "name.bsky.social", "https://bsky.app/profile/name.bsky.social"],
+  ["WhatsApp", "+39 333 123 4567", "https://wa.me/393331234567"],
+  ["Phone", "+39 (333) 123-4567", "tel:+393331234567"],
+  ["Email", "me@example.com", "mailto:me@example.com"],
+  ["Email", "me", null],
+  ["GitHub", "  ", null],
+])("builds the %s link for %s", (label, typed, href) => {
+  const service = services.find((item) => item.label === label)
+  expect(service && serviceHref(service, typed)).toBe(href)
 })
 
 it("omits opaque targets and explicitly clears a replaced target", () => {

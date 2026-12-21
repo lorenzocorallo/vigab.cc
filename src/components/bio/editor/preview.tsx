@@ -1,6 +1,6 @@
-import { Monitor, Smartphone, Tablet } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
-import { bioFontVariables } from "@/app/bio-fonts"
+import { Monitor, Smartphone } from "lucide-react"
+import { type CSSProperties, useEffect, useRef, useState } from "react"
+import { env } from "@/env"
 import { selectVisibleBlocks } from "@/lib/bio-visibility"
 import { cn } from "@/lib/utils"
 import { BioPageView } from "../bio-page-view"
@@ -8,13 +8,15 @@ import { blockNames } from "./block-panel"
 import { type Block, type Doc, normalizeDestination } from "./model"
 
 const devices = [
-  { width: 390, label: "Phone", Icon: Smartphone },
-  { width: 768, label: "Tablet", Icon: Tablet },
-  { width: 1280, label: "Desktop", Icon: Monitor },
-]
+  { width: 390, height: 800, label: "Phone", Icon: Smartphone },
+  { width: 1280, height: 800, label: "Desktop", Icon: Monitor },
+] as const
+/** Room for the phone's edge or the browser's address bar. */
+const FRAME = 24
+const BAR = 36
 
 /** Fill in what is still missing, so a block shows up while it is written. */
-function previewBlock(b: Block, position: number) {
+export function previewBlock(b: Block, position: number) {
   const direct_url = b.opaque ? null : normalizeDestination(b.direct_url ?? "")
   const needsTarget =
     !b.url_id && !direct_url && ["link", "social"].includes(b.block_type)
@@ -43,7 +45,8 @@ export function Preview({
   /** Null when the profile was clicked. */
   select: (key: string | null) => void
 }) {
-  const [width, setWidth] = useState(390)
+  const [device, setDevice] = useState<(typeof devices)[number]>(devices[0])
+  const isPhone = device.label === "Phone"
   const [canvas, setCanvas] = useState({ width: 390, height: 700 })
   const canvasRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
@@ -88,7 +91,17 @@ export function Preview({
       })
       ?.getAttribute("data-block-id") ?? null
 
-  const scale = Math.min(1, canvas.width / width)
+  // A phone always shows whole; a desktop page fills the width.
+  const scale = isPhone
+    ? Math.min(
+        1,
+        (canvas.width - FRAME) / device.width,
+        Math.max(0.5, (canvas.height - FRAME) / device.height)
+      )
+    : Math.min(1, canvas.width / device.width)
+  const height = isPhone
+    ? device.height * scale
+    : Math.min(canvas.height - BAR - 2, device.height * scale)
   const blocks = selectVisibleBlocks(doc.blocks.map(previewBlock), new Date())
   const outline = (id: string, color: string) =>
     `[data-bio-preview] [data-block-id="${id}"]{outline:3px solid ${color};outline-offset:3px}`
@@ -97,48 +110,82 @@ export function Preview({
     <div className="flex h-full min-h-0 flex-col gap-3">
       <fieldset className="mx-auto flex gap-1 rounded-lg bg-muted p-1">
         <legend className="sr-only">Preview size</legend>
-        {devices.map(({ width: w, label, Icon }) => (
+        {devices.map((item) => (
           <button
-            key={w}
+            key={item.label}
             type="button"
-            aria-pressed={width === w}
+            aria-pressed={device === item}
             className="flex items-center gap-1.5 rounded-md px-3 py-1 text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-background aria-pressed:text-foreground"
-            onClick={() => setWidth(w)}
+            onClick={() => setDevice(item)}
           >
-            <Icon className="size-3.5" /> {label}
+            <item.Icon className="size-3.5" /> {item.label}
           </button>
         ))}
       </fieldset>
-      <div ref={canvasRef} className="min-h-0 flex-1">
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: shortcut for the block list, which has the same buttons */}
-        {/* biome-ignore lint/a11y/useKeyWithClickEvents: shortcut for the block list, which has the same buttons */}
+      <div
+        ref={canvasRef}
+        className="grid min-h-0 flex-1 content-start justify-center"
+      >
         <div
-          ref={frameRef}
-          data-bio-preview
           className={cn(
-            "mx-auto h-full cursor-pointer overflow-x-hidden overflow-y-auto rounded-2xl ring-1 ring-border [scrollbar-width:thin]",
-            width === 390 && "rounded-[2rem]"
+            "overflow-hidden",
+            isPhone
+              ? "rounded-[3rem] border-[11px] border-neutral-900 bg-neutral-900 shadow-2xl ring-1 ring-white/20"
+              : "rounded-xl border bg-muted"
           )}
-          style={{ width: width * scale }}
-          onPointerMove={(e) => setHovered(blockAt(e.clientX, e.clientY))}
-          onPointerLeave={() => setHovered(null)}
-          onClick={(e) => {
-            const id = blockAt(e.clientX, e.clientY)
-            const block = doc.blocks[Number(id) - 1]
-            if (block) select(block.key)
-            else if (id) select(null)
-          }}
         >
-          <style>
-            {hovered && outline(hovered, "#7aa2ff80")}
-            {selectedId && outline(selectedId, "#7aa2ff")}
-          </style>
+          {!isPhone && (
+            <div
+              aria-hidden="true"
+              className="flex h-9 items-center gap-1.5 px-3 text-xs text-muted-foreground"
+            >
+              <span className="size-2.5 rounded-full bg-foreground/20" />
+              <span className="size-2.5 rounded-full bg-foreground/20" />
+              <span className="size-2.5 rounded-full bg-foreground/20" />
+              <span className="mx-auto rounded-full bg-background px-6 py-0.5">
+                {env.NEXT_PUBLIC_DOMAIN}/links
+              </span>
+            </div>
+          )}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: shortcut for the block list, which has the same buttons */}
+          {/* biome-ignore lint/a11y/useKeyWithClickEvents: shortcut for the block list, which has the same buttons */}
           <div
-            inert
-            className={cn("grid", bioFontVariables)}
-            style={{ width, zoom: scale, minHeight: canvas.height / scale }}
+            ref={frameRef}
+            data-bio-preview
+            className={cn(
+              "cursor-pointer overflow-x-hidden overflow-y-auto",
+              isPhone
+                ? "rounded-[2.3rem] [scrollbar-width:none]"
+                : "[scrollbar-width:thin]"
+            )}
+            style={{ width: device.width * scale, height }}
+            onPointerMove={(e) => setHovered(blockAt(e.clientX, e.clientY))}
+            onPointerLeave={() => setHovered(null)}
+            onClick={(e) => {
+              const id = blockAt(e.clientX, e.clientY)
+              const block = doc.blocks[Number(id) - 1]
+              if (block) select(block.key)
+              else if (id) select(null)
+            }}
           >
-            <BioPageView page={doc.page} blocks={blocks} />
+            <style>
+              {hovered && outline(hovered, "#7aa2ff80")}
+              {selectedId && outline(selectedId, "#7aa2ff")}
+            </style>
+            <div
+              inert
+              className="grid"
+              style={
+                {
+                  width: device.width,
+                  zoom: scale,
+                  minHeight: height / scale,
+                  "--bio-viewport": `${height / scale}px`,
+                } as CSSProperties
+              }
+            >
+              <BioPageView page={doc.page} blocks={blocks} />
+            </div>
           </div>
         </div>
       </div>
