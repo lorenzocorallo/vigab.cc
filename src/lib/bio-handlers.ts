@@ -98,6 +98,18 @@ export function createBioHandlers(service: BioService = bioService) {
       }
     },
 
+    patchPage: async ({ body }) => {
+      const auth = await authorizeApi(canWriteBio)
+      if (!auth.ok) return auth.response
+      try {
+        const page = await service.patchRootBioPage(body)
+        revalidateBio()
+        return { status: 200, body: page }
+      } catch (error) {
+        return mapBioError(error, [400])
+      }
+    },
+
     saveDocument: async ({ body }) => {
       const auth = await authorizeApi(canWriteBio)
       if (!auth.ok) return auth.response
