@@ -34,7 +34,7 @@ src/app/auth/login/route.ts           OIDC PKCE S256 login redirect
 src/app/auth/openiddict/route.ts      OIDC callback (also aliased at /auth/callback)
 src/app/auth/logout/route.ts          session logout
 src/app/session/route.ts              session inspection endpoint
-src/app/(bio)/links/page.tsx          public bio page (/ is still rewritten elsewhere)
+src/app/(bio)/page.tsx          public bio page, also served at /links
 src/app/bio-assets/[name]/route.ts    uploaded bio images, read from PostgreSQL
 src/app/api/route.tsx                 Scalar API docs at /api
 src/app/openapi.json/route.ts         OpenAPI doc generated from contract
@@ -92,7 +92,7 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 
 - Static Next routes take precedence over `[shortCode]`.
 - `getUrlByShortCode()` accepts both primary codes and alias codes.
-- `next.config.ts` has a `beforeFiles` rewrite mapping `/` to `https://vigab-links.vercel.app`.
+- `/` serves the published bio page (404 while it is a draft); `/links` is the same page.
 - Short URLs are always `https://${env.NEXT_PUBLIC_DOMAIN}/${short_code}`. `NEXT_PUBLIC_DOMAIN` is read from `process.env.DOMAIN` in `src/env.ts`; setting only `NEXT_PUBLIC_DOMAIN` is ineffective.
 - Custom codes: 2–25 chars `[a-zA-Z0-9_-]`; `admin`, `api`, `auth`, `privacy`, `session`, `_next` are reserved for new codes/aliases/renames (`RESERVED_SHORT_CODES` in `validations.ts`). Generated codes: 8-char nanoid. Alias codes use the same validation and are checked against both primary codes and other aliases. Generated codes are redrawn up to 5 times on collision.
 - `PUT`/`DELETE` on `/urls/:shortCode` targets the **primary** code; they do not work via alias.
