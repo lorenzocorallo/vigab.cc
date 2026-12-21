@@ -48,8 +48,13 @@ That makes the codebase easy to inspect, change, and operate.
   dates, limit its clicks (1 makes a one-time link), protect it with a password
   and choose where it goes when it is not available.
 - **Analytics** — See click volume, recent activity, and per-route aggregates.
-- **QR codes** — Generate canvas-based QR codes with plain/styled and
-  white/transparent variants.
+- **QR codes** — Plain or styled, in your colors, as PNG or SVG. Scans are
+  counted apart from clicks.
+- **Query strings and UTM** — `/code?utm_source=cv` reaches the destination, and
+  the dashboard edits UTM parameters for you.
+- **Link preview** — Add `+` to a short URL to see where it goes.
+- **CSV** — Export links and daily statistics, and import up to 500 links at a
+  time.
 - **API-first design** — Browse and try the REST API at `/api`; consume its
   generated OpenAPI document at `/openapi.json`.
 

@@ -58,7 +58,7 @@ it.each([null, 12])("defers writes for alias ID %s", async (aliasId) => {
     expect.objectContaining({
       urlId: 42,
       aliasId: aliasId ?? 0,
-      fromBio: false,
+      source: null,
     })
   )
 })
@@ -70,7 +70,7 @@ it("records analytics for the route actually credited, or none if it vanished", 
   await redirect("moved", "GET", "?src=bio")
   await after.mock.calls[0][0]()
   expect(record).toHaveBeenCalledWith(
-    expect.objectContaining({ urlId: 43, aliasId: 7, fromBio: true })
+    expect.objectContaining({ urlId: 43, aliasId: 7, source: "bio" })
   )
 
   countClick.mockResolvedValueOnce(null)
@@ -106,7 +106,7 @@ it("keeps route and link analytics without bio attribution if the click counter 
       expect.objectContaining({
         urlId: 42,
         aliasId: PRIMARY_SCOPE,
-        fromBio: false,
+        source: null,
       })
     )
   } finally {
@@ -166,6 +166,68 @@ it("sends missing short URLs to the styled 404 page and leaves HEAD bodyless", a
   expect(head.status).toBe(404)
   expect(await head.text()).toBe("")
   expect(after).not.toHaveBeenCalled()
+})
+
+describe("query string and preview", () => {
+  const originalUrl = "https://example.org/p?a=1%202&utm_source=old#top"
+  const plain = { urlId: 42, aliasId: null, originalUrl }
+
+  it("forwards parameters, replaces duplicates and drops only our src", async () => {
+    lookup.mockResolvedValue(plain)
+    const go = async (query: string) =>
+      (await redirect("code", "GET", query)).headers.get("location")
+    expect(await go("?src=qr")).toBe(originalUrl)
+    expect(await go("?src=bio&ref=x&ref=y")).toBe(
+      "https://example.org/p?a=1%202&utm_source=old&ref=x&ref=y#top"
+    )
+    expect(await go("?utm_source=cv")).toBe(
+      "https://example.org/p?a=1+2&utm_source=cv#top"
+    )
+    expect(await go("?src=other")).toContain("src=other")
+    countClick.mockResolvedValue(plain)
+    await after.mock.calls[0][0]()
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({ source: "qr" })
+    )
+  })
+
+  it.each(["code+", "code%2B"])(
+    "previews %s without counting",
+    async (code) => {
+      lookup.mockResolvedValue({
+        ...plain,
+        originalUrl: 'https://example.org/?q="><script>',
+      })
+      const page = await redirect(code)
+      const html = await page.text()
+      expect(page.status).toBe(200)
+      expect(lookup).toHaveBeenCalledWith("code")
+      expect(html).toContain("example.org")
+      expect(html).toContain('href="/code"')
+      expect(html).not.toContain("<script>")
+      expect(after).not.toHaveBeenCalled()
+    }
+  )
+
+  it("does not reveal a protected, limited or offline destination", async () => {
+    const access = {
+      activeFrom: null,
+      expiresAt: null,
+      fallbackUrl: null,
+      limited: false,
+      protected: false,
+    }
+    for (const rule of [
+      { limited: true },
+      { protected: true },
+      { expiresAt: "2020-01-01T00:00:00Z" },
+    ]) {
+      lookup.mockResolvedValue({ ...plain, access: { ...access, ...rule } })
+      expect(await (await redirect("code+")).text()).not.toContain(
+        "example.org"
+      )
+    }
+  })
 })
 
 describe("restricted links", () => {

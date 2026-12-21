@@ -63,6 +63,22 @@ export function passwordPage(error?: "wrong" | "limited"): Response {
   )
 }
 
+/** `/<code>+`: where a link goes, without following it or counting a click. */
+export function previewPage(
+  href: string,
+  link: { destination: string } | { hidden: string }
+): Response {
+  if ("hidden" in link)
+    return page(
+      "Link preview",
+      `<p>${escapeHtml(link.hidden)}</p><a class="button" href="${escapeHtml(href)}">Continue</a>`
+    )
+  return page(
+    "Link preview",
+    `<p>This short link goes to <strong>${escapeHtml(new URL(link.destination).hostname)}</strong></p><p><code>${escapeHtml(link.destination)}</code></p><a class="button" href="${escapeHtml(href)}" rel="noreferrer">Continue</a>`
+  )
+}
+
 /**
  * Shown to link preview crawlers and prefetches instead of using up a click.
  * In-app browsers can look like crawlers, so people get a button.

@@ -72,9 +72,10 @@ export const AnalyticsCountryPoint = z.object({
 })
 
 export const AnalyticsScope = z.object({
-  // "link" (whole link), "primary" (short_code route), "source:bio", or an alias code
+  // "link" (whole link), "primary" (short_code route), "source:bio",
+  // "source:qr", or an alias code
   key: z.string(),
-  // -2 = bio source, -1 = link, 0 = primary short_code, >0 = url_aliases.id
+  // -3 = QR source, -2 = bio source, -1 = link, 0 = primary short_code, >0 = url_aliases.id
   aliasId: z.number().int(),
   label: z.string(),
   totalClicks: z.number().int().nonnegative(),
@@ -105,6 +106,12 @@ export const PaginatedUrlsResponse = z.object({
     totalPages: z.number().int().nonnegative(),
   }),
 })
+
+export const ImportResult = z.object({
+  created: z.array(z.string()),
+  errors: z.array(z.object({ line: z.number().int(), error: z.string() })),
+})
+export type ImportResult = z.infer<typeof ImportResult>
 
 export const GetUrlsQueryParams = z.object({
   page: z.coerce.number().int().positive().optional().default(1),

@@ -6,7 +6,7 @@
  * All tables are AGGREGATE-ONLY: they hold no IP addresses, no User-Agent
  * strings, no referrers, and no per-user rows beyond a short-lived,
  * daily-rotating dedup hash. `alias_id` is a scope tag:
- *   -2 = bio source, -1 = the whole link, 0 = the primary short_code,
+ *   -3 = QR source, -2 = bio source, -1 = the whole link, 0 = the primary short_code,
  *   >0 = a url_aliases.id.
  * The integer column accepts scope sentinels. Rows are still cleaned up
  * because url_id cascades on URL deletion.

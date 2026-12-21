@@ -3,9 +3,9 @@
 import type { Options } from "qr-code-styling"
 import QRCodeStyling from "qr-code-styling"
 import type React from "react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef } from "react"
 import logo from "@/assets/logo.png"
-import type { QrOptions } from "@/lib/qr-config"
+import { type QrOptions, qrColors } from "@/lib/qr-config"
 import { cn } from "@/lib/utils"
 
 export type QrCodeProps = React.HTMLAttributes<HTMLDivElement> & {
@@ -13,6 +13,40 @@ export type QrCodeProps = React.HTMLAttributes<HTMLDivElement> & {
   options: QrOptions
   size?: number
   onImageData?: (data: Blob | null) => void
+}
+
+function qrSettings(url: string, options: QrOptions, size: number): Options {
+  const styled = options.style === "styled"
+  const { color, background } = qrColors(options)
+  return {
+    type: "canvas",
+    width: size,
+    height: size,
+    margin: size / 32,
+    data: url,
+    image: styled ? logo.src : undefined,
+    imageOptions: { margin: size / 64 },
+    qrOptions: {
+      typeNumber: 0,
+      mode: "Byte",
+      errorCorrectionLevel: styled ? "Q" : "M",
+    },
+    dotsOptions: { color, type: styled ? "extra-rounded" : "square" },
+    cornersDotOptions: { color },
+    cornersSquareOptions: { color, type: styled ? "extra-rounded" : "square" },
+    backgroundOptions: { color: background ?? "transparent" },
+  }
+}
+
+/** The same code as a scalable file for print. The logo is embedded. */
+export async function qrSvg(url: string, options: QrOptions): Promise<Blob> {
+  const qr = new QRCodeStyling({
+    ...qrSettings(url, options, 1024),
+    type: "svg",
+  })
+  return new Blob([(await qr.getRawData("svg")) as Blob], {
+    type: "image/svg+xml",
+  })
 }
 
 export function QrCode({
@@ -24,51 +58,10 @@ export function QrCode({
 }: QrCodeProps) {
   const ref = useRef<HTMLDivElement>(null)
 
-  const [themeColor, setThemeColor] = useState("#000000")
-
-  useEffect(() => {
-    const primary = getComputedStyle(document.documentElement)
-      .getPropertyValue("--primary")
-      .trim()
-    if (primary) {
-      setThemeColor(primary)
-    }
-  }, [])
-
-  const { style, background } = options
-  const styled = style === "styled"
-
-  const settings = useMemo<Options>(() => {
-    const color = styled ? themeColor : "#000000"
-    return {
-      type: "canvas",
-      width: size,
-      height: size,
-      margin: size / 32,
-      data: url,
-      image: styled ? logo.src : undefined,
-      imageOptions: { margin: size / 64 },
-      qrOptions: {
-        typeNumber: 0,
-        mode: "Byte",
-        errorCorrectionLevel: styled ? "Q" : "M",
-      },
-      dotsOptions: {
-        color,
-        type: styled ? "extra-rounded" : "square",
-      },
-      cornersDotOptions: {
-        color,
-      },
-      cornersSquareOptions: {
-        color,
-        type: styled ? "extra-rounded" : "square",
-      },
-      backgroundOptions: {
-        color: background === "white" ? "#ffffff" : "transparent",
-      },
-    }
-  }, [url, styled, background, size, themeColor])
+  const settings = useMemo(
+    () => qrSettings(url, options, size),
+    [url, options, size]
+  )
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: manually updated externally
   const qr = useMemo(() => new QRCodeStyling(settings), [])

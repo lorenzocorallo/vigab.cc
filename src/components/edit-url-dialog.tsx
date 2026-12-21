@@ -28,6 +28,7 @@ import type { UrlRecord } from "@/lib/schemas"
 import { getTagColor, makeShortUrl } from "@/lib/utils"
 import { LinkAccessFields } from "./link-access-fields"
 import { Badge } from "./ui/badge"
+import { UtmFields } from "./utm-fields"
 
 export type EditDialogState = { open: false } | { open: true; url: UrlRecord }
 
@@ -381,6 +382,7 @@ export function EditUrlDialog({
                 placeholder="https://…"
                 className="w-full"
               />
+              <UtmFields url={localUrl} onChange={setLocalUrl} />
             </div>
 
             {/* Tags */}

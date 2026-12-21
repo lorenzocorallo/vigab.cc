@@ -25,6 +25,7 @@ import { createUrlSchema } from "@/lib/validations"
 import { LinkAccessFields } from "./link-access-fields"
 import { RandomText } from "./random-text"
 import { Badge } from "./ui/badge"
+import { UtmFields } from "./utm-fields"
 
 interface CreateUrlDialogProps {
   open: boolean
@@ -293,6 +294,15 @@ export function CreateUrlDialog({
 
             <div className="col-span-4 text-sm text-muted-foreground">
               Leave <i>Short Code</i> empty to auto-generate one.
+            </div>
+
+            <div className="col-span-4 mt-2">
+              <UtmFields
+                url={fields.url.value ?? ""}
+                onChange={(value) =>
+                  form.update({ name: fields.url.name, value })
+                }
+              />
             </div>
 
             <details className="col-span-4 mt-2">

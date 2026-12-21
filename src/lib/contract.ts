@@ -5,6 +5,7 @@ import {
   AliasRecord,
   AnalyticsResult,
   GetUrlsQueryParams,
+  ImportResult,
   PaginatedUrlsResponse,
   URLRecord,
 } from "./schemas"
@@ -13,6 +14,7 @@ import {
   createUrlSchema,
   destinationSchema,
   patchUrlSchema,
+  shortCodeValidator,
   tagSchema,
 } from "./validations"
 
@@ -106,6 +108,31 @@ export const contract = c.router(
       path: "/urls/:shortCode/analytics",
       responses: { 200: AnalyticsResult, 404: APIError },
       summary: "Get privacy-preserving aggregated click analytics for a URL",
+    },
+    exportLinks: {
+      method: "GET",
+      path: "/export/links",
+      responses: {
+        200: c.otherResponse({ contentType: "text/csv", body: z.string() }),
+      },
+      summary: "Download all links as CSV",
+    },
+    exportAnalytics: {
+      method: "GET",
+      path: "/export/analytics",
+      query: z.object({ shortCode: shortCodeValidator.optional() }),
+      responses: {
+        200: c.otherResponse({ contentType: "text/csv", body: z.string() }),
+      },
+      summary:
+        "Download daily clicks and countries as CSV, for one or all links",
+    },
+    importLinks: {
+      method: "POST",
+      path: "/import/links",
+      body: z.object({ csv: z.string().max(1_000_000) }),
+      responses: { 200: ImportResult, 400: APIError },
+      summary: "Create up to 500 links from a CSV; invalid rows are reported",
     },
     bio: bioContract,
   },

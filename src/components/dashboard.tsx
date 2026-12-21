@@ -3,12 +3,14 @@
 import { SiGithub as Github } from "@icons-pack/react-simple-icons"
 import { useQueryClient } from "@tanstack/react-query"
 import {
+  Download,
   FileCodeCorner,
   LogOut,
   Plus,
   Search,
   Star,
   Tag,
+  Upload,
   X,
 } from "lucide-react"
 import Image from "next/image"
@@ -20,6 +22,7 @@ import logo from "@/assets/logo.png"
 import { Button } from "@/components/ui/button"
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -51,6 +54,7 @@ import { AnalyticsDialog } from "./analytics-dialog"
 import { BioEditor, bioQuery } from "./bio/editor"
 import { CreateUrlDialog } from "./create-url-dialog"
 import { type EditDialogState, EditUrlDialog } from "./edit-url-dialog"
+import { ImportLinksDialog } from "./import-links-dialog"
 import { PaginationControls } from "./pagination"
 import { QrCodeDialog } from "./qr-code-dialog"
 import { Badge } from "./ui/badge"
@@ -142,6 +146,7 @@ function ShortLinks({
   const { tags: allTags, refetch: refetchTags } = useAllTags()
 
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const [editDialog, setEditDialog] = useState<EditDialogState>({ open: false })
   const [aliasStatsDialog, setAliasStatsDialog] = useState<{
     open: boolean
@@ -332,6 +337,30 @@ function ShortLinks({
           <CardDescription>
             All your shortened URLs and their statistics
           </CardDescription>
+          <CardAction className="flex flex-wrap justify-end gap-2">
+            {canWrite && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setImportOpen(true)}
+              >
+                <Upload />
+                Import
+              </Button>
+            )}
+            <Button asChild size="sm" variant="outline">
+              <a href="/api/export/links" download>
+                <Download />
+                Links CSV
+              </a>
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <a href="/api/export/analytics" download>
+                <Download />
+                Stats CSV
+              </a>
+            </Button>
+          </CardAction>
         </CardHeader>
         <CardContent className="space-y-4">
           {/* Filters */}
@@ -514,6 +543,15 @@ function ShortLinks({
           )}
         </CardContent>
       </Card>
+
+      <ImportLinksDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onImported={() => {
+          refetch()
+          refetchTags()
+        }}
+      />
 
       <CreateUrlDialog
         open={createDialogOpen}

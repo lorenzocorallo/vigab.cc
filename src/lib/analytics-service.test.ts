@@ -160,7 +160,7 @@ describe("AnalyticsService.recordClick", () => {
       ip: RAW_IP,
       userAgent: RAW_UA,
       country: "IT",
-      fromBio: true,
+      source: "bio" as const,
     }
     await ctx.service.recordClick({ ...visit, aliasId: PRIMARY_SCOPE, at: D1 })
     await ctx.service.recordClick({
@@ -198,7 +198,7 @@ describe("AnalyticsService.recordClick", () => {
       ip: RAW_IP,
       userAgent: RAW_UA,
       country: "IT",
-      fromBio: true,
+      source: "bio" as const,
     }
     await ctx.service.recordClick({
       ...visit,
@@ -211,7 +211,7 @@ describe("AnalyticsService.recordClick", () => {
       ...visit,
       urlId: unused.id,
       at,
-      fromBio: false,
+      source: null,
     })
     await ctx.service.recordClick({ ...visit, at: new Date("2026-08-17") })
 
