@@ -143,6 +143,15 @@ export default function PrivacyPage() {
             outside this counting.
           </p>
           <p>
+            Visits to the bio page are counted in daily totals. To estimate
+            unique visitors, the same short-lived, daily-rotating hash is used
+            as for clicks. No cookies are set.
+          </p>
+          <p>
+            If offered, the contact card contains only details the owner chose
+            to publish.
+          </p>
+          <p>
             Bio page images are served through the Next.js image proxy
             (next/image), so your browser loads them from this site.
           </p>
