@@ -490,6 +490,29 @@ describe("OIDC discovery, PKCE S256 login, callback, and logout flow", () => {
     expect(mockSessionStore.role).toBeUndefined()
   })
 
+  it("keeps the existing session expiry when login routes are revisited", async () => {
+    await importWithEnv({
+      NODE_ENV: "production",
+      DOMAIN: "vigab.cc",
+      OIDC_URL: "https://auth.vigab.cc",
+      OIDC_CLIENT_ID: "vigab-client",
+      SESSION_SECRET: VALID_SECRET,
+    })
+    resetMockSession({ isLoggedIn: true, roles: ["admin"] })
+
+    const { GET: loginGet } = await import("@/app/auth/login/route")
+    const { GET: callbackGet } = await import("@/app/auth/openiddict/route")
+    const login = await loginGet()
+    const callback = await callbackGet(
+      new NextRequest("https://vigab.cc/auth/openiddict")
+    )
+
+    expect(login.headers.get("location")).toBe("https://vigab.cc/admin")
+    expect(callback.headers.get("location")).toBe("https://vigab.cc/admin")
+    expect(mockSessionStore.save).not.toHaveBeenCalled()
+    expect(discoveryMock).not.toHaveBeenCalled()
+  })
+
   it("redirects safely to /admin?error=... when callback state is missing or token exchange fails", async () => {
     await importWithEnv({
       NODE_ENV: "production",

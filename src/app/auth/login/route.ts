@@ -13,6 +13,10 @@ export async function GET() {
   }
 
   const session = await getSession()
+  if (session.isLoggedIn) {
+    return Response.redirect(config.postLoginRoute)
+  }
+
   const codeVerifier = client.randomPKCECodeVerifier()
   const codeChallenge = await client.calculatePKCECodeChallenge(codeVerifier)
   const openIdClientConfig = await getClientConfig()

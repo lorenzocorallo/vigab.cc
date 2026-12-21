@@ -38,13 +38,14 @@ export async function GET(request: NextRequest) {
   }
 
   const session = await getSession()
+  if (session.isLoggedIn) {
+    return Response.redirect(config.postLoginRoute)
+  }
+
   const codeVerifier = session.codeVerifier
   const expectedState = session.state
 
   if (!codeVerifier || !expectedState) {
-    session.codeVerifier = undefined
-    session.state = undefined
-    await session.save()
     return Response.redirect(`${config.postLoginRoute}?error=invalid_state`)
   }
 
