@@ -2,13 +2,18 @@ import { createNextHandler } from "@ts-rest/serverless/next"
 import type { NextRequest } from "next/server"
 import { analyticsService } from "@/lib/analytics-service"
 import { authorizeApi, UNAUTHENTICATED_RESPONSE } from "@/lib/api-auth"
-import { canReadUrls, canWriteUrls, getAuthContext } from "@/lib/auth"
+import {
+  canReadUrls,
+  canWriteBio,
+  canWriteUrls,
+  getAuthContext,
+} from "@/lib/auth"
 import { revalidateBio } from "@/lib/bio-cache"
 import { bioHandlers } from "@/lib/bio-handlers"
 import { BioError } from "@/lib/bio-service"
 import { contract } from "@/lib/contract"
 import { revalidateUrlCodes } from "@/lib/url-cache"
-import { urlService } from "@/lib/url-service"
+import { BioLinkMergeForbiddenError, urlService } from "@/lib/url-service"
 
 const handler = createNextHandler(
   contract,
@@ -30,12 +35,15 @@ const handler = createNextHandler(
           body.url,
           body.shortCode,
           body.aliases,
-          body.tags
+          body.tags,
+          canWriteBio(auth.caller.roles)
         )
         revalidateUrlCodes([urlRecord.short_code, ...urlRecord.aliases])
         if (body.aliases?.length) revalidateBio()
         return { status: 201, body: urlRecord }
       } catch (error) {
+        if (error instanceof BioLinkMergeForbiddenError)
+          return { status: 403, body: { error: error.message } }
         return {
           status: 400,
           body: {
@@ -134,7 +142,8 @@ const handler = createNextHandler(
       try {
         const affectedCodes = await urlService.addAlias(
           urlRecord.id,
-          body.aliasCode
+          body.aliasCode,
+          canWriteBio(auth.caller.roles)
         )
         revalidateUrlCodes(affectedCodes)
         revalidateBio()
@@ -149,6 +158,8 @@ const handler = createNextHandler(
           }
         return { status: 201, body: aliasRow }
       } catch (error) {
+        if (error instanceof BioLinkMergeForbiddenError)
+          return { status: 403, body: { error: error.message } }
         return {
           status: 400,
           body: {

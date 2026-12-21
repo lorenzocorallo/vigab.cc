@@ -38,7 +38,7 @@ export const emptyBlock = {
 export type Block = {
   -readonly [K in keyof typeof emptyBlock]: ReturnType<typeof normalize>[K]
 }
-export function blockBody(b: Block) {
+export function blockBody(b: Block, saved?: Block) {
   const {
     title,
     subtitle,
@@ -58,7 +58,7 @@ export function blockBody(b: Block) {
     bento_size,
     is_active,
     is_featured,
-    icon_key,
+    ...(saved?.icon_key === icon_key ? {} : { icon_key }),
     block_type,
     ...(b.opaque ? {} : { url_id, direct_url }),
   }

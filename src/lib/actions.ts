@@ -3,7 +3,13 @@
 import type { SubmissionResult } from "@conform-to/react"
 import { parseWithZod } from "@conform-to/zod"
 import { z } from "zod"
-import { canReadUrls, canWriteUrls, getAuthContext } from "./auth"
+import {
+  type AuthContext,
+  canReadUrls,
+  canWriteBio,
+  canWriteUrls,
+  getAuthContext,
+} from "./auth"
 import { revalidateBio } from "./bio-cache"
 import { BioError } from "./bio-service"
 import { revalidateUrlCodes } from "./url-cache"
@@ -20,16 +26,17 @@ const UNAUTHENTICATED_ERROR = "Authentication required"
 const FORBIDDEN_WRITE_ERROR = "You don't have permission to modify URLs"
 const FORBIDDEN_READ_ERROR = "You don't have permission to view URLs"
 
-async function getWriteAuthError(): Promise<string | null> {
-  const ctx = await getAuthContext()
+function getWriteAuthError(ctx: AuthContext): string | null {
   if (!ctx.authenticated) return UNAUTHENTICATED_ERROR
   if (!canWriteUrls(ctx.roles)) return FORBIDDEN_WRITE_ERROR
   return null
 }
 
-async function assertCanWriteUrls(): Promise<void> {
-  const err = await getWriteAuthError()
+async function assertCanWriteUrls(): Promise<AuthContext> {
+  const ctx = await getAuthContext()
+  const err = getWriteAuthError(ctx)
   if (err) throw new Error(err)
+  return ctx
 }
 
 async function assertCanReadUrls(): Promise<void> {
@@ -68,7 +75,8 @@ export async function createUrl(
     lastResult: submission.reply(),
   }
 
-  const authError = await getWriteAuthError()
+  const auth = await getAuthContext()
+  const authError = getWriteAuthError(auth)
   if (authError) {
     return withFormError(result, submission, authError)
   }
@@ -91,7 +99,8 @@ export async function createUrl(
         submission.value.url,
         submission.value.shortCode,
         aliases,
-        extractArray("tags")
+        extractArray("tags"),
+        auth.authenticated && canWriteBio(auth.roles)
       )
       revalidateUrlCodes([created.short_code, ...created.aliases])
       if (aliases.length) revalidateBio()
@@ -110,7 +119,7 @@ export async function createUrl(
 export async function deleteUrlAction(
   shortCode: string
 ): Promise<{ error: string | null }> {
-  const authError = await getWriteAuthError()
+  const authError = getWriteAuthError(await getAuthContext())
   if (authError) return { error: authError }
   const code = shortCodeValidator.safeParse(shortCode)
   if (!code.success) return { error: code.error.issues[0].message }
@@ -151,7 +160,8 @@ export async function addAlias(
     lastResult: submission.reply(),
   }
 
-  const authError = await getWriteAuthError()
+  const auth = await getAuthContext()
+  const authError = getWriteAuthError(auth)
   if (authError) {
     return withFormError(result, submission, authError)
   }
@@ -162,7 +172,8 @@ export async function addAlias(
     try {
       const affectedCodes = await urlService.addAlias(
         urlId,
-        submission.value.aliasCode
+        submission.value.aliasCode,
+        auth.authenticated && canWriteBio(auth.roles)
       )
       revalidateUrlCodes(affectedCodes)
       revalidateBio()
@@ -187,10 +198,14 @@ export async function removeAlias(urlId: number, aliasCode: string) {
 }
 
 export async function addAliasDirect(urlId: number, aliasCode: string) {
-  await assertCanWriteUrls()
+  const auth = await assertCanWriteUrls()
   const id = z.number().int().positive().parse(urlId)
   newShortCodeValidator.parse(aliasCode)
-  const affectedCodes = await urlService.addAlias(id, aliasCode)
+  const affectedCodes = await urlService.addAlias(
+    id,
+    aliasCode,
+    auth.authenticated && canWriteBio(auth.roles)
+  )
   revalidateUrlCodes(affectedCodes)
   revalidateBio()
 }

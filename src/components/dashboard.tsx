@@ -68,6 +68,7 @@ export interface DashboardProps {
 
 export function Dashboard(props: DashboardProps) {
   const [bio, setBio] = useState(!props.readUrls)
+  const [bioOpened, setBioOpened] = useState(!props.readUrls)
   return (
     <>
       <nav
@@ -87,7 +88,10 @@ export function Dashboard(props: DashboardProps) {
           <Button
             aria-pressed={bio}
             variant={bio ? "default" : "outline"}
-            onClick={() => setBio(true)}
+            onClick={() => {
+              setBioOpened(true)
+              setBio(true)
+            }}
           >
             Bio
           </Button>
@@ -98,11 +102,12 @@ export function Dashboard(props: DashboardProps) {
           </Button>
         )}
       </nav>
-      {bio && props.readBio ? (
-        <BioEditor {...props} />
-      ) : (
-        props.readUrls && <ShortLinks {...props} />
+      {props.readBio && bioOpened && (
+        <div hidden={!bio}>
+          <BioEditor {...props} />
+        </div>
       )}
+      {!bio && props.readUrls && <ShortLinks {...props} />}
     </>
   )
 }

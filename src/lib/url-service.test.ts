@@ -28,10 +28,13 @@ describe("UrlService (PostgreSQL)", () => {
     await bio.createBlock({ block_type: "link", url_id: absorbed.id })
 
     await expect(
-      ctx.service.createShortUrl("https://another.org", "fresh", [
-        "early",
-        "taken",
-      ])
+      ctx.service.createShortUrl(
+        "https://another.org",
+        "fresh",
+        ["early", "taken"],
+        undefined,
+        true
+      )
     ).rejects.toThrow(/different URL/)
     expect(await ctx.service.resolveClickTarget("early")).toMatchObject({
       urlId: absorbed.id,
@@ -287,7 +290,13 @@ describe("UrlService (PostgreSQL)", () => {
       { id: block.id, url_id: absorbed.id, short_code: "merge-me" },
     ])
 
-    const affected = await ctx.service.addAlias(target.id, "merge-me")
+    await expect(ctx.service.addAlias(target.id, "merge-me")).rejects.toThrow(
+      /permission to edit Bio blocks/
+    )
+    expect((await bio.getRootBioPage())?.blocks).toMatchObject([
+      { url_id: absorbed.id, short_code: "merge-me" },
+    ])
+    const affected = await ctx.service.addAlias(target.id, "merge-me", true)
     expect(new Set(affected)).toEqual(new Set(["merge-me", "child-alias"]))
 
     const mergedTarget = await ctx.service.resolveClickTarget("child-alias")
@@ -306,9 +315,17 @@ describe("UrlService (PostgreSQL)", () => {
     await bio.upsertRootBioPage({ display_name: "Bio" })
     await bio.createBlock({ block_type: "link", url_id: absorbed.id })
 
-    const created = await ctx.service.createShortUrl(destination, "created", [
-      "absorbed",
-    ])
+    await expect(
+      ctx.service.createShortUrl(destination, "created", ["absorbed"])
+    ).rejects.toThrow(/permission to edit Bio blocks/)
+    expect(await ctx.service.resolveClickTarget("created")).toBeNull()
+    const created = await ctx.service.createShortUrl(
+      destination,
+      "created",
+      ["absorbed"],
+      undefined,
+      true
+    )
     expect(created.aliases).toEqual(
       expect.arrayContaining(["absorbed", "child-alias"])
     )

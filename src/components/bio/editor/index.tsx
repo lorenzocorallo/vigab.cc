@@ -113,8 +113,10 @@ export function BioEditor(props: DashboardProps) {
     queryFn: async () =>
       BioPageWithBlocksResponse.nullable().parse(await request("bio/page")),
   })
-  if (query.error) return <p role="alert">{query.error.message}</p>
-  if (query.data === undefined) return <p>Loading bio…</p>
+  if (query.data === undefined) {
+    if (query.error) return <p role="alert">{query.error.message}</p>
+    return <p>Loading bio…</p>
+  }
   return (
     <Editor
       {...props}
@@ -193,7 +195,10 @@ function Editor({
     await request(
       next.id ? `bio/blocks/${next.id}` : "bio/blocks",
       next.id ? "PATCH" : "POST",
-      blockBody(next)
+      blockBody(
+        next,
+        blocks.find((block) => block.id === next.id)
+      )
     )
   }
   const Rows = readUrls ? Counts : Order
@@ -500,7 +505,10 @@ function Editor({
                         edit({
                           ...emptyBlock,
                           block_type: type,
-                          position: blocks.length + 1,
+                          position: blocks.reduce(
+                            (next, block) => Math.max(next, block.position + 1),
+                            0
+                          ),
                         })
                       }
                     >

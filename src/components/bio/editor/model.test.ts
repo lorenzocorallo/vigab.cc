@@ -26,3 +26,14 @@ it("sends a complete replacement and requires an avatar description unless decor
   expect(() => pageBody(page, false)).toThrow(/avatar/)
   expect(bioPagePutSchema.parse(pageBody(page, true)).avatar_alt).toBe("")
 })
+
+it("preserves an unchanged legacy icon and includes intentional changes", () => {
+  const saved = { ...emptyBlock, id: 1, icon_key: "unknown" }
+  expect(blockBody({ ...saved, title: "Edited" }, saved)).not.toHaveProperty(
+    "icon_key"
+  )
+  expect(blockBody({ ...saved, icon_key: null }, saved)).toHaveProperty(
+    "icon_key",
+    null
+  )
+})
