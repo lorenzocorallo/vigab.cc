@@ -45,7 +45,7 @@ import {
   URL_CACHE_TAG_ALL,
   urlCodeCacheTag,
 } from "./url-cache"
-import { urlService } from "./url-service"
+import { LinkEditError, urlService } from "./url-service"
 
 describe("redirect safety & lookup guards", () => {
   it("rejects unreachable API inputs", () => {
@@ -164,9 +164,13 @@ describe("url-cache helpers", () => {
 
     // Failures are returned: thrown messages are hidden in production.
     revalidateTagMock.mockClear()
-    editSpy.mockRejectedValue(new Error("taken"))
+    editSpy.mockRejectedValueOnce(new LinkEditError("taken"))
     expect(await editUrlAction(1, { shortCode: "new" })).toEqual({
       error: "taken",
+    })
+    editSpy.mockRejectedValueOnce(new Error("internal database details"))
+    expect(await editUrlAction(1, { shortCode: "new" })).toEqual({
+      error: "Failed to save the link",
     })
     expect(await editUrlAction(1, { addAliases: ["admin"] })).toEqual({
       error: "This short code is reserved",

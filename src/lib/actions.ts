@@ -11,7 +11,7 @@ import {
 import { revalidateBio } from "./bio-cache"
 import { BioError } from "./bio-service"
 import { revalidateUrlCodes } from "./url-cache"
-import { urlService } from "./url-service"
+import { LinkEditError, urlService } from "./url-service"
 import {
   type EditUrlInput,
   editUrlSchema,
@@ -82,7 +82,10 @@ export async function editUrlAction(
       return { error: "That code has just been taken. Choose another one." }
     if (error instanceof z.ZodError) return { error: error.issues[0].message }
     return {
-      error: error instanceof Error ? error.message : "Failed to save the link",
+      error:
+        error instanceof LinkEditError
+          ? error.message
+          : "Failed to save the link",
     }
   }
 }

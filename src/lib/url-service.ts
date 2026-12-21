@@ -26,7 +26,9 @@ export interface ClickTarget {
 /** Attempts at drawing an unused generated code before giving up. */
 const GENERATED_CODE_ATTEMPTS = 5
 
-export class BioLinkMergeForbiddenError extends Error {
+export class LinkEditError extends Error {}
+
+export class BioLinkMergeForbiddenError extends LinkEditError {
   constructor() {
     super("You need permission to edit Bio blocks to merge this short link.")
   }
@@ -488,11 +490,11 @@ export class UrlService {
     ])
 
     if (oldUrlRes.rows[0]?.id === urlId)
-      throw new Error("Alias cannot match the primary code.")
+      throw new LinkEditError("Alias cannot match the primary code.")
     if (oldUrlRes.rows.length > 0) {
       // aliasCode exists as a primary short_code — verify destinations match
       if (currentRes.rows[0]?.original_url !== oldUrlRes.rows[0].original_url) {
-        throw new Error(
+        throw new LinkEditError(
           `"${aliasCode}" is already used as a short code pointing to a different URL.`
         )
       }
@@ -514,7 +516,7 @@ export class UrlService {
         [aliasCode]
       )
       if (inAliases.rows.length > 0)
-        throw new Error(`Alias "${aliasCode}" already exists.`)
+        throw new LinkEditError(`Alias "${aliasCode}" already exists.`)
 
       // Compute direct clicks for the old primary code:
       // total clicks minus clicks already attributed to its aliases
@@ -598,7 +600,7 @@ export class UrlService {
         [aliasCode]
       )
       if (inAliases.rows.length > 0)
-        throw new Error(`Alias "${aliasCode}" already exists.`)
+        throw new LinkEditError(`Alias "${aliasCode}" already exists.`)
 
       await client.query(
         "INSERT INTO url_aliases (url_id, alias_code) VALUES ($1, $2)",
@@ -862,7 +864,7 @@ export class UrlService {
       }
 
       if (removeCodes.includes(primary)) {
-        throw new Error(
+        throw new LinkEditError(
           `"${primary}" is now the primary link and cannot be removed. Reload and try again.`
         )
       }
@@ -898,7 +900,7 @@ export class UrlService {
       [code]
     )
     if (taken.rows.length > 0)
-      throw new Error(`"${code}" is already used by another link.`)
+      throw new LinkEditError(`"${code}" is already used by another link.`)
   }
 
   async getAliasRow(
