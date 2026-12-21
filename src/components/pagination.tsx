@@ -1,4 +1,3 @@
-import { useState } from "react"
 import type { PaginatedUrlsResponse } from "@/lib/schemas"
 import { withPages } from "@/lib/utils"
 import {
@@ -23,23 +22,13 @@ export function PaginationControls(
     onLimitChange?: (limit: number) => void
   } & PaginatedUrlsResponse["pagination"]
 ) {
-  const [limit, setLimit] = useState(props.limit)
-
-  const handleLimitChange = (value: string) => {
-    const newLimit = parseInt(value, 10)
-    setLimit(newLimit)
-    if (props.onLimitChange) {
-      props.onLimitChange(newLimit)
-    }
-  }
-  console.log(props.page, props.totalPages)
-
   return (
     <div className="flex items-center justify-between max-md:flex-col gap-2">
       <div className="flex flex-[1_0_auto] items-center gap-4 max-md:order-2">
         <p className="text-sm text-muted-foreground">
-          Showing {(props.page - 1) * limit + 1} to{" "}
-          {Math.min(props.page * limit, props.total)} of {props.total} results
+          Showing {(props.page - 1) * props.limit + 1} to{" "}
+          {Math.min(props.page * props.limit, props.total)} of {props.total}{" "}
+          links
         </p>
       </div>
       <Pagination className="max-md:order-1">
@@ -95,9 +84,12 @@ export function PaginationControls(
         </PaginationContent>
       </Pagination>
       <div className="flex flex-[1_0_auto] items-center gap-2 max-md:order-3">
-        <span className="text-sm text-muted-foreground">Items per page:</span>
-        <Select value={limit.toString()} onValueChange={handleLimitChange}>
-          <SelectTrigger className="w-[70px] h-8">
+        <span className="text-sm text-muted-foreground">Links per page:</span>
+        <Select
+          value={props.limit.toString()}
+          onValueChange={(value) => props.onLimitChange?.(Number(value))}
+        >
+          <SelectTrigger className="w-[70px] h-8" aria-label="Links per page">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

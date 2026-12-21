@@ -629,19 +629,11 @@ describe("API and Server Actions authorization enforcement", () => {
     })
 
     const actions = await import("./actions")
-    const formData = new FormData()
-    formData.set("url", "https://example.com")
-    formData.set("shortCode", "testcode")
 
     // Anonymous -> rejected
-    const anonResult = await actions.createUrl(
-      { error: null, lastResult: null },
-      formData
-    )
-    expect(anonResult.error).toBe("Authentication required")
-    await expect(actions.addTag(1, "news")).rejects.toThrow(
-      "Authentication required"
-    )
+    expect(await actions.editUrlAction(1, { addTags: ["news"] })).toEqual({
+      error: "Authentication required",
+    })
     await expect(actions.getAliasStatsDirect(1)).rejects.toThrow(
       "Authentication required"
     )
@@ -653,13 +645,10 @@ describe("API and Server Actions authorization enforcement", () => {
       roles: ["viewer"],
       userInfo: { sub: "u1", name: "Viewer", email: "v@vigab.cc" },
     })
-    const viewerResult = await actions.createUrl(
-      { error: null, lastResult: null },
-      formData
-    )
-    expect(viewerResult.error).toBe("You don't have permission to modify URLs")
-    await expect(actions.removeAlias(1, "myalias")).rejects.toThrow(
-      "You don't have permission to modify URLs"
-    )
+    const forbidden = { error: "You don't have permission to modify URLs" }
+    expect(
+      await actions.editUrlAction(1, { removeCodes: ["myalias"] })
+    ).toEqual(forbidden)
+    expect(await actions.deleteUrlAction("mycode")).toEqual(forbidden)
   })
 })

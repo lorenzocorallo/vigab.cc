@@ -156,13 +156,21 @@ it("marks a link as broken after two failures and resets on a new destination", 
     check_error: "Page not found",
     check_status: 404,
   })
+  const reset = { check_failures: 0, check_error: null, checked_at: null }
   expect(await links.updateUrl("gone", "https://example.org/ok")).toMatchObject(
-    {
-      check_failures: 0,
-      check_error: null,
-      checked_at: null,
-    }
+    reset
   )
+
+  // The link editor: only a new destination clears the result.
+  await pool.query("UPDATE urls SET check_failures = 2, checked_at = now()")
+  const id = (await links.getUrlByShortCode("gone"))?.id ?? 0
+  expect(
+    (await links.editUrl(id, { url: "https://example.org/ok", addTags: ["a"] }))
+      ?.record.check_failures
+  ).toBe(2)
+  expect(
+    (await links.editUrl(id, { url: "https://example.org/new" }))?.record
+  ).toMatchObject(reset)
 })
 
 it("runs the cron only with the secret", async () => {
