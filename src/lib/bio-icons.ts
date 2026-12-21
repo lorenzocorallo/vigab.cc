@@ -21,9 +21,11 @@ import {
   SiYoutube,
 } from "@icons-pack/react-simple-icons"
 import {
+  BookMarked,
   Briefcase,
   Calendar,
   FileText,
+  FolderGit2,
   Globe,
   Link,
   Linkedin,
@@ -53,6 +55,8 @@ export const BIO_ICONS = {
   mastodon: SiMastodon,
   medium: SiMedium,
   phone: Phone,
+  project: FolderGit2,
+  repository: BookMarked,
   rss: Rss,
   spotify: SiSpotify,
   substack: SiSubstack,

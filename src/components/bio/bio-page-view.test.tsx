@@ -118,3 +118,27 @@ it("renders an allowlisted avatar through Next Image", () => {
   expect(html).toContain('alt="Profile portrait"')
   expect(html).toContain("/_next/image?url=%2Fbio-assets%2Favatar.png")
 })
+
+it("identifies repository links and keeps tracked project destinations", () => {
+  const html = renderToStaticMarkup(
+    <BioPageView
+      page={{ ...page, layout_mode: "bento" }}
+      blocks={[
+        block(0, {
+          direct_url: "https://github.com/example/demo",
+          title: "Source",
+        }),
+        block(1, {
+          icon_key: "project",
+          url_id: 42,
+          short_code: "demo",
+          title: "Demo",
+        }),
+      ]}
+    />
+  )
+  expect(html).toContain('data-kind="repository"')
+  expect(html).toContain("example/demo")
+  expect(html).toContain("Progetto")
+  expect(html).toContain('href="/demo?src=bio"')
+})

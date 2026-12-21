@@ -74,19 +74,48 @@ function SocialLinks({ blocks }: { blocks: readonly Block[] }) {
   return links.length > 0 ? <ul className={styles.socials}>{links}</ul> : null
 }
 
-function BioCard({ block }: { block: Block }) {
+function BioCard({ block, italian }: { block: Block; italian: boolean }) {
   const href = block.block_type === "link" ? getBioHref(block) : null
   if (block.block_type === "link" && !href) return null
 
+  const repo = href?.match(
+    /^https?:\/\/(?:www\.)?(github\.com|gitlab\.com|codeberg\.org)\/([\w.-]+\/[\w.-]+)\/?(?:[?#].*)?$/i
+  )
+  const kind =
+    href && (block.icon_key === "project" || block.icon_key === "repository")
+      ? block.icon_key
+      : repo
+        ? "repository"
+        : null
+  const label =
+    kind === "repository"
+      ? repo?.[2] || "Repository"
+      : kind === "project"
+        ? italian
+          ? "Progetto"
+          : "Project"
+        : null
   const attributes = {
     className: styles.card,
+    "data-kind": kind,
+    "data-featured": block.is_featured,
     "data-size": block.bento_size,
     "data-rich": block.is_featured || block.bento_size === "2x2",
   }
   const title = block.title || (!block.subtitle && href)
   const body = (
     <>
-      <BlockIcon name={block.icon_key} />
+      {(block.icon_key || kind || block.is_featured) && (
+        <div className={styles.meta}>
+          <BlockIcon name={block.icon_key || kind} />
+          {label && <span>{label}</span>}
+          {block.is_featured && (
+            <span role="img" aria-label={italian ? "In evidenza" : "Featured"}>
+              ★
+            </span>
+          )}
+        </div>
+      )}
       <div className={styles.cardCopy}>
         {title && <div className={styles.cardTitle}>{title}</div>}
         {block.subtitle && (
@@ -94,6 +123,11 @@ function BioCard({ block }: { block: Block }) {
         )}
         {block.content && <p className={styles.cardContent}>{block.content}</p>}
       </div>
+      {href && (
+        <span aria-hidden="true" className={styles.arrow}>
+          ↗
+        </span>
+      )}
     </>
   )
 
@@ -162,7 +196,11 @@ export function BioPageView({ page, blocks }: BioPageViewProps) {
                 {cards.length > 0 && (
                   <div className={styles.cards}>
                     {cards.map((block) => (
-                      <BioCard key={block.id} block={block} />
+                      <BioCard
+                        italian={page.lang.startsWith("it")}
+                        key={block.id}
+                        block={block}
+                      />
                     ))}
                   </div>
                 )}

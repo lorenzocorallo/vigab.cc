@@ -18,6 +18,8 @@ export const BIO_ICON_KEYS = [
   "mastodon",
   "medium",
   "phone",
+  "project",
+  "repository",
   "rss",
   "spotify",
   "substack",
