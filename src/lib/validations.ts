@@ -224,6 +224,12 @@ export const bioPageSchema = z
   })
   .strict()
 
+/** Only the given fields change; `style` is merged key by key. */
+export const bioPagePatchSchema = bioPageSchema
+  .partial()
+  .extend({ style: bioStyleSchema.partial().optional() })
+export type BioPagePatch = z.infer<typeof bioPagePatchSchema>
+
 export const bioIdSchema = z.number().int().positive().max(2147483647)
 const timestamp = z.union([z.date(), z.string().datetime({ offset: true })])
 const storedBioBlockFields = z

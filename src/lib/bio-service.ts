@@ -13,10 +13,12 @@ import {
   type RootBioPage,
 } from "./schemas"
 import {
+  type BioPagePatch,
   bioBlockPatchSchema,
   bioBlockSchema,
   bioIdSchema,
   bioOrderSchema,
+  bioPagePatchSchema,
   bioPageSchema,
   isSafeHref,
   storedBioBlockPatchSchema,
@@ -160,6 +162,28 @@ export class BioService {
   async upsertRootBioPage(input: BioPageInput) {
     try {
       return await upsertPage(this.pool, input)
+    } catch (error) {
+      throw toBioError(error)
+    }
+  }
+
+  /** One statement, so overlapping patches keep each other's fields. */
+  async patchRootBioPage(input: BioPagePatch) {
+    try {
+      const patch = bioPagePatchSchema.parse(input)
+      // Column names come from the strict schema, never from request keys.
+      const set = Object.keys(patch).map((key, i) =>
+        key === "style"
+          ? `style = style || $${i + 1}::jsonb`
+          : `${key} = $${i + 1}`
+      )
+      set.push("updated_at = clock_timestamp()")
+      const { rows } = await this.pool.query(
+        `UPDATE bio_pages SET ${set.join(", ")} WHERE is_root RETURNING *`,
+        Object.values(patch)
+      )
+      if (rows.length) return BioPageRecord.parse(rows[0])
+      return await upsertPage(this.pool, bioPageSchema.parse(patch))
     } catch (error) {
       throw toBioError(error)
     }

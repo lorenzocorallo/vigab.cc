@@ -8,6 +8,7 @@ import {
   bioDocumentBlocksSchema,
   bioIdSchema,
   bioOrderSchema,
+  bioPagePatchSchema,
   bioPageSchema,
 } from "./validations"
 
@@ -142,6 +143,17 @@ export const bioContract = c.router({
       400: APIError,
     },
     summary: "Create or replace the root bio page",
+  },
+  patchPage: {
+    method: "PATCH",
+    path: "/bio/page",
+    body: bioPagePatchSchema,
+    responses: {
+      200: BioPageRecord,
+      400: APIError,
+    },
+    summary:
+      "Change only the given fields of the root bio page, creating it if missing",
   },
   saveDocument: {
     method: "PUT",

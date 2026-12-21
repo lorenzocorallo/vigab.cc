@@ -497,6 +497,39 @@ describe("bio API validation, 404s, and service error mapping", () => {
     expect(page.accent_color).toBe("#112233")
   })
 
+  it("patches only the given page fields", async () => {
+    const missingName = await callApi("PATCH", "/bio/page", { bio: "x" })
+    expect(missingName.status).toBe(400)
+    expect(
+      (await callApi("PATCH", "/bio/page", { display_name: "New" })).status
+    ).toBe(200)
+
+    await callApi("PUT", "/bio/page", FULL_PAGE)
+    // A read-merge-write would let overlapping patches undo each other.
+    const patches = [
+      { is_published: false },
+      { bio: "Patched" },
+      { style: { corners: "sharp" } },
+      { style: { share: true } },
+    ]
+    const results = await Promise.all(
+      patches.map((patch) => callApi("PATCH", "/bio/page", patch))
+    )
+    expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200])
+    const { page } = await (await callApi("GET", "/bio/page")).json()
+    expect(page).toMatchObject({
+      ...FULL_PAGE,
+      is_published: false,
+      bio: "Patched",
+      style: { ...FULL_PAGE.style, corners: "sharp", share: true },
+    })
+
+    const unknown = await callApi("PATCH", "/bio/page", { unexpected: true })
+    expect(unknown.status).toBe(400)
+    setCaller(["viewer"])
+    expect((await callApi("PATCH", "/bio/page", { bio: "x" })).status).toBe(403)
+  })
+
   it("returns 404 across endpoints when the root bio page does not exist", async () => {
     const getRes = await callApi("GET", "/bio/page")
     expect(getRes.status).toBe(404)

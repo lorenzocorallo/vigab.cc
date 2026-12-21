@@ -4,8 +4,7 @@ import { GetUrlsQueryParams } from "./schemas"
 import {
   bioBlockPatchSchema,
   bioIdSchema,
-  bioPageSchema,
-  bioStyleSchema,
+  bioPagePatchSchema,
   createUrlSchema,
   destinationSchema,
   newShortCodeValidator,
@@ -195,28 +194,8 @@ export function createMcpServer(api: ApiCall, domain: string) {
     "update_bio_page",
     "Change the bio page profile, look or publication. Only the given fields change; creating the page needs display_name.",
     DESTRUCTIVE,
-    {
-      ...bioPageSchema.partial().shape,
-      style: bioStyleSchema.partial().optional(),
-    },
-    async (input) => {
-      const current = await api("GET", "/bio/page")
-      if (!current.ok && current.status !== 404) return current
-      const page: Record<string, unknown> = current.ok
-        ? (await current.json()).page
-        : {}
-      const kept = Object.fromEntries(
-        Object.keys(bioPageSchema.shape)
-          .filter((key) => key in page)
-          .map((key) => [key, page[key]])
-      )
-      const merged = {
-        ...kept,
-        ...input,
-        style: { ...(page.style as object), ...input.style },
-      }
-      return api("PUT", "/bio/page", bioPageSchema.parse(merged))
-    }
+    bioPagePatchSchema.shape,
+    (input) => api("PATCH", "/bio/page", input)
   )
   tool(
     "add_bio_block",
