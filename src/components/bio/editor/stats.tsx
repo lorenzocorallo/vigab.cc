@@ -24,7 +24,9 @@ export function Stats() {
       title="All pages, last 30 days. CTR is clicks per view."
     >
       30 days: {data.views} views · {data.unique_views} unique
-      {clicks !== null && ` · ${clicks} clicks`}
+      {clicks !== null
+        ? ` · ${clicks} clicks`
+        : ` · ${data.direct_clicks} clicks outside short links`}
       {ctr && ` · ${ctr} CTR`}
     </span>
   )

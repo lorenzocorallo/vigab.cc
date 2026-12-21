@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { AnalyticsService, BIO_SCOPE } from "./analytics-service"
 import { BioError, BioService } from "./bio-service"
+import { GetUrlsQueryParams } from "./schemas"
 import { resetDatabase } from "./test-postgres"
 import { UrlService } from "./url-service"
 
@@ -180,6 +181,9 @@ describe("UrlService (PostgreSQL)", () => {
     const searched = await ctx.service.getAllUrls({ search: "BETA" })
     expect(searched.urls.map((u) => u.short_code)).toEqual(["beta"])
 
+    expect(
+      GetUrlsQueryParams.parse({ customOnly: "false", brokenOnly: "true" })
+    ).toMatchObject({ customOnly: false, brokenOnly: true })
     const starred = await ctx.service.getAllUrls({ customOnly: true })
     expect(starred.urls.map((u) => u.short_code)).toEqual(["alpha"])
 

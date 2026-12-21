@@ -59,6 +59,8 @@ export interface SafeFetchOptions {
   /** How much of the body to read; the rest is dropped. */
   maxBytes?: number
   maxRedirects?: number
+  /** Hosts that must not be requested, not even through a redirect. */
+  blockedHosts?: string[]
   /** Replaces the address and port rules. Only for tests. */
   allow?: (address: string) => boolean
 }
@@ -95,7 +97,13 @@ export async function safeFetch(
 
 function requestOnce(
   url: URL,
-  { method = "GET", headers, maxBytes = 0, allow }: SafeFetchOptions,
+  {
+    method = "GET",
+    headers,
+    maxBytes = 0,
+    blockedHosts,
+    allow,
+  }: SafeFetchOptions,
   signal: AbortSignal
 ): Promise<SafeResponse> {
   const allowed = allow ?? isPublicAddress
@@ -103,6 +111,7 @@ function requestOnce(
   // `port` is empty for the default port of the protocol.
   if (
     !["http:", "https:"].includes(url.protocol) ||
+    blockedHosts?.includes(host) ||
     (!allow && !["", "80", "443"].includes(url.port)) ||
     (isIP(host) && !allowed(host))
   )

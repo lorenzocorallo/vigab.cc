@@ -58,7 +58,14 @@ it("keeps only the host name of a referrer", () => {
   expect(referrerHost("android-app://com.instagram.android/")).toBe(
     "com.instagram.android"
   )
-  for (const raw of [null, "", "not a url", "data:text/html,x"])
+  for (const raw of [
+    null,
+    "",
+    "not a url",
+    "data:text/html,x",
+    "https://=1+1/",
+    "https://-a.example/",
+  ])
     expect(referrerHost(raw)).toBe("Direct")
 })
 

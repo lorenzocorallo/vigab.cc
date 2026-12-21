@@ -36,15 +36,13 @@ export async function checkLink(
   url: string,
   fetcher: typeof safeFetch = safeFetch
 ): Promise<LinkCheck> {
-  // Our own pages would wake this app up, and count as visits.
-  if (URL.canParse(url) && new URL(url).hostname === env.DOMAIN)
-    return { status: null, error: null }
-
   const attempt = async (method: "HEAD" | "GET"): Promise<LinkCheck> => {
     try {
       const { status } = await fetcher(url, {
         method,
         timeoutMs: TIMEOUT_MS,
+        // Our own links would count a visit, or use up a one-time link.
+        blockedHosts: [env.DOMAIN, `www.${env.DOMAIN}`],
         headers: {
           Accept: "text/html,*/*",
           "User-Agent": `Mozilla/5.0 (compatible; LinkCheck/1.0; +https://${env.DOMAIN})`,
@@ -58,7 +56,7 @@ export async function checkLink(
   }
   const head = await attempt("HEAD")
   // Many servers do not implement HEAD properly.
-  return head.error ? attempt("GET") : head
+  return head.error || head.status === 405 ? attempt("GET") : head
 }
 
 /**
@@ -88,11 +86,13 @@ export async function checkLinks({
     // The iterator is shared, so each link is taken by one worker.
     for (const { id, original_url } of queue) {
       const { status, error } = await check(original_url)
-      // Skipped if the destination was changed in the meantime.
+      // Skipped if the destination was changed in the meantime, or if another
+      // run stored a result: one day must not count as two failures.
       await pool.query(
         `UPDATE urls SET checked_at = now(), check_status = $3, check_error = $4,
            check_failures = CASE WHEN $4::text IS NULL THEN 0 ELSE check_failures + 1 END
-         WHERE id = $1 AND original_url = $2`,
+         WHERE id = $1 AND original_url = $2
+           AND (checked_at IS NULL OR checked_at < now() - interval '20 hours')`,
         [id, original_url, status, error]
       )
       checked++
