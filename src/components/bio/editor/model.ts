@@ -150,6 +150,12 @@ export function reorder<T>(blocks: T[], from: number, to: number) {
   return arrayMove(blocks, from, to)
 }
 
+/** Move one block to where another one is, whatever sits between them. */
+export function moveBlock(blocks: Block[], from: string, to: string) {
+  const index = (key: string) => blocks.findIndex((b) => b.key === key)
+  return reorder(blocks, index(from), index(to))
+}
+
 /* Problems */
 
 const linkTypes = ["link", "social"]
@@ -192,6 +198,68 @@ export function normalizeDestination(raw: string): string | null {
   if (/^\+?\d[\d ().-]{5,}$/.test(value))
     return `tel:${value.replaceAll(" ", "")}`
   return `https://${value}`
+}
+
+/** Tell a link, an email or a phone number from words typed to search. */
+export function looksLikeLink(raw: string) {
+  const value = raw.trim()
+  if (/^(https?:\/\/|mailto:|tel:)./i.test(value)) return true
+  if (/^\+?\d[\d ().-]{5,}$/.test(value)) return true
+  return /^[^\s/]+\.[a-z]{2,}(?:[/?#:]\S*)?$/i.test(value)
+}
+
+export type Service = {
+  icon: BioIconKey
+  label: string
+  /** What comes before the part people know by heart. */
+  base: string
+  placeholder: string
+}
+
+export const services: Service[] = (
+  [
+    ["instagram", "Instagram", "https://instagram.com/", "username"],
+    ["tiktok", "TikTok", "https://tiktok.com/@", "username"],
+    ["youtube", "YouTube", "https://youtube.com/@", "channel"],
+    ["linkedin", "LinkedIn", "https://linkedin.com/in/", "username"],
+    ["github", "GitHub", "https://github.com/", "username"],
+    ["x", "X", "https://x.com/", "username"],
+    ["mail", "Email", "mailto:", "name@example.com"],
+    ["whatsapp", "WhatsApp", "https://wa.me/", "39 333 1234567"],
+    ["telegram", "Telegram", "https://t.me/", "username"],
+    ["phone", "Phone", "tel:", "+39 333 1234567"],
+    ["spotify", "Spotify", "https://open.spotify.com/user/", "username"],
+    ["discord", "Discord", "https://discord.gg/", "invite"],
+    ["threads", "Threads", "https://threads.com/@", "username"],
+    ["bluesky", "Bluesky", "https://bsky.app/profile/", "name.bsky.social"],
+    ["twitch", "Twitch", "https://twitch.tv/", "channel"],
+    ["calendar", "Cal.com", "https://cal.com/", "username"],
+    ["medium", "Medium", "https://medium.com/@", "username"],
+    ["behance", "Behance", "https://behance.net/", "username"],
+    ["dribbble", "Dribbble", "https://dribbble.com/", "username"],
+    ["dev", "DEV", "https://dev.to/", "username"],
+  ] as const
+).map(([icon, label, base, placeholder]) => ({
+  icon,
+  label,
+  base,
+  placeholder,
+}))
+
+/** The link for a username, or for the whole address when that was pasted. */
+export function serviceHref({ base }: Service, typed: string): string | null {
+  const value = typed.trim()
+  let href: string | null
+  // A slash alone is not an address: "name/30min" is a Cal.com event.
+  if (
+    (value.includes("/") && looksLikeLink(value)) ||
+    /^(mailto|tel):/i.test(value)
+  )
+    href = normalizeDestination(value)
+  else if (/^\+?[\d ().-]+$/.test(value) && /^(tel:|https:\/\/wa)/.test(base))
+    href = base + value.replace(base === "tel:" ? /[ ().-]/g : /\D/g, "")
+  else href = base + value.replace(/^@/, "")
+  return value && href && isSafeHref(href) ? href : null
 }
 
 const hosts: [host: string, icon: BioIconKey, label: string][] = [

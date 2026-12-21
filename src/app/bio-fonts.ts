@@ -1,9 +1,12 @@
 import {
+  Anton,
   Bricolage_Grotesque,
   Fraunces,
+  Instrument_Serif,
   JetBrains_Mono,
   Nunito,
   Space_Grotesk,
+  Unbounded,
 } from "next/font/google"
 
 // Self-hosted at build time. Without preload, a visitor only downloads the
@@ -34,6 +37,33 @@ const mono = JetBrains_Mono({
   variable: "--bio-font-mono",
 })
 
-export const bioFontVariables = [grotesk, rounded, serif, display, mono]
+const wide = Unbounded({
+  subsets: ["latin"],
+  preload: false,
+  variable: "--bio-font-wide",
+})
+const condensed = Anton({
+  weight: "400",
+  subsets: ["latin"],
+  preload: false,
+  variable: "--bio-font-condensed",
+})
+const elegant = Instrument_Serif({
+  weight: "400",
+  subsets: ["latin"],
+  preload: false,
+  variable: "--bio-font-elegant",
+})
+
+export const bioFontVariables = [
+  grotesk,
+  rounded,
+  serif,
+  display,
+  mono,
+  wide,
+  condensed,
+  elegant,
+]
   .map((font) => font.variable)
   .join(" ")

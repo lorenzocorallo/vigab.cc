@@ -143,6 +143,12 @@ export const BIO_THEMES = [
   "terminal",
   "synthwave",
   "forest",
+  "ember",
+  "liquid",
+  "horizon",
+  "headline",
+  "pearl",
+  "ambient",
 ] as const
 export const BIO_BENTO_SIZES = ["1x1", "2x1", "1x2", "2x2", "4x1"] as const
 
@@ -150,15 +156,37 @@ export const BIO_BENTO_SIZES = ["1x1", "2x1", "1x2", "2x2", "4x1"] as const
 export const bioStyleSchema = z.object({
   base_color: hexColor,
   background: z
-    .enum(["auto", "plain", "glow", "aurora", "dots", "grid"])
+    .enum([
+      "auto",
+      "plain",
+      "glow",
+      "aurora",
+      "mesh",
+      "photo",
+      "horizon",
+      "dots",
+      "grid",
+    ])
     .default("auto"),
   cards: z
-    .enum(["auto", "solid", "flat", "outline", "glass", "pop"])
+    .enum(["auto", "solid", "flat", "outline", "glass", "pop", "fill", "neon"])
     .default("auto"),
   corners: z.enum(["auto", "sharp", "soft", "round", "extra"]).default("auto"),
   font: z
-    .enum(["auto", "system", "grotesk", "rounded", "serif", "display", "mono"])
+    .enum([
+      "auto",
+      "system",
+      "grotesk",
+      "rounded",
+      "serif",
+      "display",
+      "mono",
+      "wide",
+      "condensed",
+      "elegant",
+    ])
     .default("auto"),
+  header: z.enum(["auto", "classic", "hero", "poster"]).default("auto"),
   avatar_shape: z.enum(["squircle", "circle", "square"]).default("squircle"),
   socials: z.enum(["labels", "icons"]).default("labels"),
   profile: z.enum(["side", "top"]).default("side"),

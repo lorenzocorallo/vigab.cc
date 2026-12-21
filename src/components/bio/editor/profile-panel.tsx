@@ -1,3 +1,5 @@
+import { ArrowLeft, Plus } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
   Select,
@@ -8,7 +10,8 @@ import {
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import type { BioPagePutInput } from "@/lib/bio-contract"
-import { Choice, Field, Group, ImageField, SwitchField } from "./fields"
+import { Field, Group, ImageField, More, SwitchField } from "./fields"
+import { Order } from "./order"
 
 const emptyVcard = { email: "", phone: "", organization: "", title: "" }
 const vcardFields = [
@@ -29,17 +32,34 @@ const languages: Record<string, string> = {
 export function ProfilePanel({
   page,
   update,
-}: {
+  close,
+  addIcon,
+  ...icons
+}: Omit<React.ComponentProps<typeof Order>, "counts"> & {
   page: BioPagePutInput
   update: (change: Partial<BioPagePutInput>, tag?: string) => void
+  close: () => void
+  addIcon: () => void
 }) {
+  const sharing = [page.style.share && "Share button", page.vcard && "Contact"]
+    .filter(Boolean)
+    .join(", ")
   return (
     <div className="space-y-5">
+      <div className="flex items-center gap-1">
+        <Button type="button" variant="ghost" size="sm" onClick={close}>
+          <ArrowLeft /> Back
+        </Button>
+        {/* As wide as the button, so the title sits in the middle. */}
+        <h2 className="flex-1 pr-20 text-center text-sm font-semibold">
+          Profile
+        </h2>
+      </div>
       <Group title="About you">
         <ImageField
           label="Photo"
           value={page.avatar_url}
-          maxSize={512}
+          maxSize={1400}
           round
           onChange={(avatar_url) => update({ avatar_url })}
         />
@@ -81,7 +101,13 @@ export function ProfilePanel({
           )}
         </Field>
       </Group>
-      <Group title="Sharing">
+      <Group title="Icons under your name">
+        {icons.blocks.length > 0 && <Order {...icons} />}
+        <Button type="button" variant="outline" size="sm" onClick={addIcon}>
+          <Plus /> Add an icon
+        </Button>
+      </Group>
+      <More title="Sharing" summary={sharing || "Off"}>
         <SwitchField
           label="Share button"
           hint="Shows a QR code of the page and copies its address."
@@ -118,38 +144,24 @@ export function ProfilePanel({
               )}
             </Field>
           ))}
-      </Group>
-      <Group title="Details">
+      </More>
+      <More title="More" summary={languages[page.lang] ?? page.lang}>
         {page.avatar_url && (
-          <>
-            <Choice
-              label="Photo shape"
-              value={page.style.avatar_shape}
-              options={[
-                { value: "squircle", label: "Rounded" },
-                { value: "circle", label: "Circle" },
-                { value: "square", label: "Square" },
-              ]}
-              onChange={(avatar_shape) =>
-                update({ style: { ...page.style, avatar_shape } })
-              }
-            />
-            <Field
-              label="Photo description"
-              hint="For people who cannot see it. Leave empty if it is only decoration."
-            >
-              {(id) => (
-                <Input
-                  id={id}
-                  maxLength={140}
-                  value={page.avatar_alt}
-                  onChange={(e) =>
-                    update({ avatar_alt: e.target.value }, "avatar_alt")
-                  }
-                />
-              )}
-            </Field>
-          </>
+          <Field
+            label="Photo description"
+            hint="For people who cannot see it. Leave empty if it is only decoration."
+          >
+            {(id) => (
+              <Input
+                id={id}
+                maxLength={140}
+                value={page.avatar_alt}
+                onChange={(e) =>
+                  update({ avatar_alt: e.target.value }, "avatar_alt")
+                }
+              />
+            )}
+          </Field>
         )}
         <Field label="Page language">
           {(id) => (
@@ -172,7 +184,7 @@ export function ProfilePanel({
             </Select>
           )}
         </Field>
-      </Group>
+      </More>
     </div>
   )
 }

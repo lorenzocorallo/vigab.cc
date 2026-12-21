@@ -6,7 +6,7 @@ export { selectVisibleBlocks } from "./bio-visibility"
 
 export const BIO_CACHE_TAG = "bio"
 export const getRootBioPageCached = cache(
-  unstable_cache(() => bioService.getRootBioPage(true), ["bio-root-v3"], {
+  unstable_cache(() => bioService.getRootBioPage(true), ["bio-root-v4"], {
     tags: [BIO_CACHE_TAG],
     revalidate: 3600,
   })

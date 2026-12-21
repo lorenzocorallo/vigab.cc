@@ -1,4 +1,10 @@
-import { ImagePlus, Loader2, RotateCcw, Trash2 } from "lucide-react"
+import {
+  ChevronDown,
+  ImagePlus,
+  Loader2,
+  RotateCcw,
+  Trash2,
+} from "lucide-react"
 import Image from "next/image"
 import { type ReactNode, useId, useState } from "react"
 import { Button } from "@/components/ui/button"
@@ -22,6 +28,30 @@ export function Group({
       <h3 className="text-sm font-semibold">{title}</h3>
       {children}
     </section>
+  )
+}
+
+/** Settings most people never need, one click away. */
+export function More({
+  title,
+  summary,
+  children,
+}: {
+  title: string
+  summary?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <details className="group border-t pt-1">
+      <summary className="-mx-2 flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-2 text-sm font-semibold outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+        {title}
+        <span className="ml-auto flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
+          {summary}
+        </span>
+        <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="space-y-4 pt-3 pb-1">{children}</div>
+    </details>
   )
 }
 
@@ -105,7 +135,7 @@ export function Choice<T extends string>({
         {options.map((option) => (
           <label
             key={option.value}
-            className="flex min-h-9 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-md border px-1.5 py-2 text-center text-xs transition-colors hover:bg-accent has-checked:border-primary has-checked:bg-primary/15 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:cursor-not-allowed"
+            className="flex min-h-10 min-w-0 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border px-1.5 py-1.5 text-center text-xs transition-colors hover:bg-accent has-checked:border-primary has-checked:bg-primary/15 has-checked:ring-1 has-checked:ring-primary has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:cursor-not-allowed"
           >
             <input
               type="radio"
@@ -337,10 +367,8 @@ export function IconField({
 }) {
   const name = useId()
   return (
-    <fieldset className="min-w-0 space-y-1.5">
-      <legend className="text-sm text-muted-foreground">
-        Icon{value ? `: ${value}` : ""}
-      </legend>
+    <fieldset className="min-w-0">
+      <legend className="sr-only">Icon</legend>
       <div className="grid grid-cols-8 gap-1">
         {[null, ...BIO_ICON_KEYS].map((key) => (
           <label

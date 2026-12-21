@@ -273,8 +273,27 @@ function isCard(block: Block) {
   }
 }
 
+/** Backgrounds that stay in place while the page scrolls over them. */
+const backdrops = new Set<string>(["mesh", "photo", "horizon"])
+
 export function BioPageView({ page, blocks }: BioPageViewProps) {
   const look = resolveBioLook(page)
+  const photo =
+    page.avatar_url && isAllowedImageUrl(page.avatar_url)
+      ? page.avatar_url
+      : null
+  // Without a photo, the big name carries the page instead.
+  const header =
+    look.attributes["data-header"] === "hero" && !photo
+      ? "poster"
+      : look.attributes["data-header"]
+  const background =
+    look.attributes["data-background"] === "photo" && !photo
+      ? "mesh"
+      : look.attributes["data-background"]
+  const longestWord = Math.max(
+    ...page.display_name.split(/\s+/).map((word) => word.length)
+  )
   const ordered = [...blocks].sort((a, b) => a.position - b.position)
   const socials = ordered.filter((block) => block.block_type === "social")
   const cards = ordered.filter(isCard)
@@ -288,23 +307,48 @@ export function BioPageView({ page, blocks }: BioPageViewProps) {
       lang={page.lang}
       style={look.vars}
       {...look.attributes}
+      data-header={header}
+      data-background={background}
     >
+      {backdrops.has(background) && (
+        <div className={styles.backdrop} aria-hidden="true">
+          {background === "photo" && photo && (
+            <Image src={photo} alt="" fill sizes="128px" />
+          )}
+          <span className={styles.grain} />
+        </div>
+      )}
       <div
         className={styles.layout}
         data-layout={page.layout_mode}
         data-profile={page.style.profile}
       >
-        <header className={styles.profile} data-block-id="profile">
-          {page.avatar_url && isAllowedImageUrl(page.avatar_url) && (
-            <Image
-              className={styles.avatar}
-              src={page.avatar_url}
-              alt={page.avatar_alt}
-              priority
-              width={104}
-              height={104}
-            />
-          )}
+        <header
+          className={styles.profile}
+          data-block-id="profile"
+          style={{ "--longest-word": longestWord } as CSSProperties}
+        >
+          {photo &&
+            (header === "hero" ? (
+              <div className={styles.hero}>
+                <Image
+                  src={photo}
+                  alt={page.avatar_alt}
+                  priority
+                  fill
+                  sizes="(min-width: 640px) 480px, 100vw"
+                />
+              </div>
+            ) : (
+              <Image
+                className={styles.avatar}
+                src={photo}
+                alt={page.avatar_alt}
+                priority
+                width={104}
+                height={104}
+              />
+            ))}
           {page.badge_text && <p className={styles.badge}>{page.badge_text}</p>}
           <h1 className={styles.name}>{page.display_name}</h1>
           {page.bio && <p className={styles.bio}>{page.bio}</p>}

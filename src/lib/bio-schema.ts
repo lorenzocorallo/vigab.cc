@@ -1,3 +1,7 @@
+import { BIO_THEMES } from "./validations"
+
+const themes = BIO_THEMES.map((name) => `'${name}'`).join(", ")
+
 export const BIO_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS bio_pages (
   id            SERIAL PRIMARY KEY,
@@ -7,8 +11,7 @@ CREATE TABLE IF NOT EXISTS bio_pages (
     CONSTRAINT bio_pages_layout_chk CHECK (layout_mode IN ('bento', 'list')),
   theme_preset  VARCHAR(24) NOT NULL DEFAULT 'minimal-dark'
     CONSTRAINT bio_pages_theme_chk CHECK (theme_preset IN
-      ('minimal-dark', 'warm-editorial', 'clean-light', 'frosted-glass',
-       'neo-brutal', 'terminal', 'synthwave', 'forest')),
+      (${themes})),
   accent_color  CHAR(7)
     CONSTRAINT bio_pages_accent_chk CHECK (accent_color ~ '^#[0-9a-fA-F]{6}$'),
   lang          VARCHAR(8)   NOT NULL DEFAULT 'it',
@@ -104,8 +107,7 @@ ALTER TABLE bio_blocks ADD COLUMN IF NOT EXISTS color CHAR(7)
   CONSTRAINT bio_blocks_color_chk CHECK (color ~ '^#[0-9a-fA-F]{6}$');
 ALTER TABLE bio_pages DROP CONSTRAINT IF EXISTS bio_pages_theme_chk;
 ALTER TABLE bio_pages ADD CONSTRAINT bio_pages_theme_chk CHECK (theme_preset IN
-  ('minimal-dark', 'warm-editorial', 'clean-light', 'frosted-glass',
-   'neo-brutal', 'terminal', 'synthwave', 'forest'));
+  (${themes}));
 ALTER TABLE bio_blocks DROP CONSTRAINT IF EXISTS bio_blocks_size_chk;
 ALTER TABLE bio_blocks ADD CONSTRAINT bio_blocks_size_chk
   CHECK (bento_size IN ('1x1', '2x1', '1x2', '2x2', '4x1'));
