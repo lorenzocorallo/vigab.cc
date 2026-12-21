@@ -23,10 +23,15 @@ import {
   removeTag,
   renameShortCodeAction,
 } from "@/lib/actions"
-import { accessChanges, accessDraft } from "@/lib/link-access-draft"
+import {
+  accessChanges,
+  accessDraft,
+  targetProblem,
+} from "@/lib/link-access-draft"
 import type { UrlRecord } from "@/lib/schemas"
 import { getTagColor, makeShortUrl } from "@/lib/utils"
 import { LinkAccessFields } from "./link-access-fields"
+import { LinkPreviewFields, LinkTargetFields } from "./link-sharing-fields"
 import { Badge } from "./ui/badge"
 import { UtmFields } from "./utm-fields"
 
@@ -219,7 +224,7 @@ export function EditUrlDialog({
       }
     }
 
-    // Star, expiry, click limit and password
+    // Star, access rules, preview and destination rules
     if (localStarred !== snapStarred || accessChanged) {
       try {
         const res = await fetch(`/api/urls/${state.url.short_code}`, {
@@ -525,6 +530,29 @@ export function EditUrlDialog({
               link={state.url}
               onChange={setLocalAccess}
             />
+            <details open={snapAccess.targets.length > 0}>
+              <summary className="cursor-pointer text-sm font-medium mb-2">
+                Destinations by country and device
+              </summary>
+              <LinkTargetFields draft={localAccess} onChange={setLocalAccess} />
+            </details>
+            <details
+              open={
+                !!(
+                  snapAccess.ogTitle ||
+                  snapAccess.ogDescription ||
+                  snapAccess.ogImage
+                )
+              }
+            >
+              <summary className="cursor-pointer text-sm font-medium mb-2">
+                Social preview
+              </summary>
+              <LinkPreviewFields
+                draft={localAccess}
+                onChange={setLocalAccess}
+              />
+            </details>
           </div>
 
           {/* ── Footer ──────────────────────────────────────────────────── */}
@@ -540,7 +568,9 @@ export function EditUrlDialog({
             <Button
               type="button"
               onClick={handleSave}
-              disabled={saving || !hasChanges}
+              disabled={
+                saving || !hasChanges || localAccess.targets.some(targetProblem)
+              }
             >
               {saving ? "Saving…" : "Save"}
             </Button>

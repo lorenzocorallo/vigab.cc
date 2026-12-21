@@ -286,7 +286,8 @@ export class BioService {
     await this.pool.query(
       `DELETE FROM bio_assets a WHERE created_at < now() - interval '1 day'
  AND NOT EXISTS (SELECT 1 FROM bio_pages WHERE avatar_url='/bio-assets/' || a.name)
- AND NOT EXISTS (SELECT 1 FROM bio_blocks WHERE image_url='/bio-assets/' || a.name)`
+ AND NOT EXISTS (SELECT 1 FROM bio_blocks WHERE image_url='/bio-assets/' || a.name)
+ AND NOT EXISTS (SELECT 1 FROM urls WHERE og_image='/bio-assets/' || a.name)`
     )
     const name = `u-${nanoid()}.${type}`
     await this.pool.query("INSERT INTO bio_assets(name,data) VALUES($1,$2)", [

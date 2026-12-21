@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import {
   Download,
   FileCodeCorner,
+  KeyRound,
   LogOut,
   Plus,
   Search,
@@ -52,6 +53,7 @@ import type { UrlRecord, UrlsQueryParams } from "@/lib/schemas"
 import { getTagColor, makeShortUrl } from "@/lib/utils"
 import { AliasStatsDialog } from "./alias-stats-dialog"
 import { AnalyticsDialog } from "./analytics-dialog"
+import { ApiTokensDialog } from "./api-tokens-dialog"
 import { BioEditor, bioQuery } from "./bio/editor"
 import { CreateUrlDialog } from "./create-url-dialog"
 import { type EditDialogState, EditUrlDialog } from "./edit-url-dialog"
@@ -69,6 +71,7 @@ export interface DashboardProps {
   writeUrls: boolean
   readBio: boolean
   writeBio: boolean
+  manageTokens?: boolean
   authEnabled?: boolean
 }
 
@@ -126,6 +129,7 @@ function ShortLinks({
   user,
   userRole = "admin",
   writeUrls: canWrite,
+  manageTokens,
   authEnabled = true,
 }: DashboardProps) {
   const [searchInput, setSearchInput] = useState("")
@@ -147,6 +151,7 @@ function ShortLinks({
   const { tags: allTags, refetch: refetchTags } = useAllTags()
 
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const [tokensOpen, setTokensOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [editDialog, setEditDialog] = useState<EditDialogState>({ open: false })
   const [aliasStatsDialog, setAliasStatsDialog] = useState<{
@@ -323,6 +328,17 @@ function ShortLinks({
               <span>API Docs</span>
             </Link>
           </Button>
+          {manageTokens && (
+            <Button
+              size="icon-lg"
+              variant="outline"
+              title="API tokens"
+              aria-label="API tokens"
+              onClick={() => setTokensOpen(true)}
+            >
+              <KeyRound />
+            </Button>
+          )}
           {canWrite && (
             <Button size="lg" onClick={() => setCreateDialogOpen(true)}>
               <Plus />
@@ -557,6 +573,8 @@ function ShortLinks({
           )}
         </CardContent>
       </Card>
+
+      <ApiTokensDialog open={tokensOpen} onOpenChange={setTokensOpen} />
 
       <ImportLinksDialog
         open={importOpen}

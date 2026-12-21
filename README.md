@@ -53,6 +53,10 @@ That makes the codebase easy to inspect, change, and operate.
 - **Query strings and UTM** — `/code?utm_source=cv` reaches the destination, and
   the dashboard edits UTM parameters for you.
 - **Link preview** — Add `+` to a short URL to see where it goes.
+- **Social preview** — Choose the title, description and image that chats show
+  for a link.
+- **Destination rules** — Send visitors elsewhere by country and device.
+- **API tokens** — Give scripts limited, revocable access to the REST API.
 - **Broken links** — A daily job finds destinations that stopped answering and
   marks them in the dashboard.
 - **CSV** — Export links and daily statistics, and import up to 500 links at a
@@ -213,6 +217,10 @@ deployment URL aligned.
 
 ## Security and privacy notes
 
+- Admins create API tokens in the dashboard. Send one as
+  `Authorization: Bearer <token>` to `/api/*`. Only its SHA-256 is stored, and it
+  keeps working until it expires or is revoked, even if the role of whoever
+  created it changes. Tokens do not work on `/admin` or `/api/mcp`.
 - `vercel.json` runs `/api/cron/check-links` once a day. It refuses to run until
   `CRON_SECRET` is set. Elsewhere, call it with
   `Authorization: Bearer <CRON_SECRET>`. Checks never reach private addresses.

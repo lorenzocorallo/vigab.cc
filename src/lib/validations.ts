@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { BIO_ICON_KEYS } from "./bio-icon-keys"
+import type { Device } from "./click-dimensions"
 
 export const shortCodeValidator = z
   .string()
@@ -93,7 +94,81 @@ export const linkAccessSchema = z.object({
 })
 export type LinkAccessInput = z.infer<typeof linkAccessSchema>
 
-export const createUrlSchema = linkAccessSchema.extend({
+/** Card shown by chats and social networks instead of the destination's. */
+export const linkPreviewSchema = z.object({
+  og_title: z.string().trim().max(200).nullable().optional(),
+  og_description: z.string().trim().max(300).nullable().optional(),
+  /** An https address, or the path of an uploaded image. */
+  og_image: z
+    .string()
+    .max(2000)
+    .refine(
+      (raw) =>
+        isAllowedImageUrl(raw) || (isSafeHttpUrl(raw) && /^https:/i.test(raw)),
+      "Use an HTTPS image address"
+    )
+    .nullable()
+    .optional(),
+})
+
+export const TARGET_DEVICES = [
+  "Mobile",
+  "Tablet",
+  "Desktop",
+] as const satisfies readonly Device[]
+
+/** Another destination for some visitors. All given conditions must match. */
+export const linkTargetSchema = z
+  .object({
+    countries: z
+      .array(
+        z
+          .string()
+          .trim()
+          .toUpperCase()
+          .regex(/^[A-Z]{2}$/, "Use two-letter country codes, like IT")
+      )
+      .max(250)
+      .default([]),
+    devices: z.array(z.enum(TARGET_DEVICES)).default([]),
+    url: destinationSchema,
+  })
+  .strict()
+  .refine(
+    ({ countries, devices }) => countries.length > 0 || devices.length > 0,
+    "Choose at least one country or device"
+  )
+export type LinkTarget = z.infer<typeof linkTargetSchema>
+
+export const linkSettingsSchema = linkAccessSchema
+  .merge(linkPreviewSchema)
+  .extend({
+    /** Checked in order; the first match wins, else the normal destination. */
+    targets: z.array(linkTargetSchema).max(20).optional(),
+  })
+export type LinkSettingsInput = z.infer<typeof linkSettingsSchema>
+
+export const API_SCOPES = [
+  "urls:read",
+  "urls:write",
+  "bio:read",
+  "bio:write",
+] as const
+export type ApiScope = (typeof API_SCOPES)[number]
+
+export const createTokenSchema = z
+  .object({
+    name: z.string().trim().min(1, "Give the token a name").max(80),
+    scopes: z
+      .array(z.enum(API_SCOPES))
+      .min(1, "Choose at least one permission"),
+    /** Without it the token works until it is revoked. */
+    expires_in_days: z.number().int().min(1).max(3650).optional(),
+  })
+  .strict()
+export type CreateTokenInput = z.infer<typeof createTokenSchema>
+
+export const createUrlSchema = linkSettingsSchema.extend({
   url: destinationSchema,
   shortCode: newShortCodeValidator.optional(),
   aliases: z.array(newShortCodeValidator).optional(),
@@ -115,7 +190,7 @@ export const tagSchema = z.object({
 })
 
 /** Tags, aliases and the destination have their own endpoints. */
-export const patchUrlSchema = linkAccessSchema.extend({
+export const patchUrlSchema = linkSettingsSchema.extend({
   is_starred: z.boolean().optional(),
 })
 

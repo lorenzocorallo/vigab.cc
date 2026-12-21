@@ -25,6 +25,10 @@ export function linksToCsv(links: readonly UrlRecord[], domain: string) {
       "max_clicks",
       "limited_clicks",
       "has_password",
+      "og_title",
+      "og_description",
+      "og_image",
+      "targets",
     ],
     links.map((link) => [
       link.short_code,
@@ -42,6 +46,10 @@ export function linksToCsv(links: readonly UrlRecord[], domain: string) {
       link.max_clicks,
       link.limited_clicks,
       link.has_password,
+      link.og_title,
+      link.og_description,
+      link.og_image,
+      link.targets.length ? JSON.stringify(link.targets) : null,
     ])
   )
 }
@@ -62,6 +70,18 @@ const COLUMNS: Record<string, keyof CreateUrlInput> = {
   fallbackurl: "fallback_url",
   maxclicks: "max_clicks",
   password: "password",
+  ogtitle: "og_title",
+  ogdescription: "og_description",
+  ogimage: "og_image",
+  targets: "targets",
+}
+
+function parseJson(value: string): unknown {
+  try {
+    return JSON.parse(value)
+  } catch {
+    return value
+  }
 }
 
 export type ImportRow = { line: number } & (
@@ -90,6 +110,7 @@ export function parseLinksCsv(csv: string): ImportRow[] {
           .split(LIST)
           .map((item) => item.trim())
           .filter(Boolean)
+      else if (field === "targets") input[field] = parseJson(value)
       else input[field] = field === "max_clicks" ? Number(value) : value
     }
     const parsed = createUrlSchema.safeParse(input)

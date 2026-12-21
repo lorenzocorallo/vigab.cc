@@ -64,6 +64,10 @@ const NO_ACCESS_RULES = {
   check_status: null,
   check_error: null,
   check_failures: 0,
+  og_title: null,
+  og_description: null,
+  og_image: null,
+  targets: [],
 }
 
 describe("redirect safety & lookup guards", () => {
@@ -125,7 +129,7 @@ describe("url-cache helpers", () => {
     })
     expect(unstableCacheMock).toHaveBeenCalledWith(
       expect.any(Function),
-      ["url-target-v3", "mycode"],
+      ["url-target-v4", "mycode"],
       {
         tags: [URL_CACHE_TAG_ALL, urlCodeCacheTag("mycode")],
         revalidate: URL_CACHE_REVALIDATE_SECONDS,

@@ -19,10 +19,16 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { env } from "@/env"
 import { createUrl } from "@/lib/actions"
-import { accessChanges, accessDraft } from "@/lib/link-access-draft"
+import {
+  accessChanges,
+  accessDraft,
+  formFields,
+  targetProblem,
+} from "@/lib/link-access-draft"
 import { getTagColor } from "@/lib/utils"
 import { createUrlSchema } from "@/lib/validations"
 import { LinkAccessFields } from "./link-access-fields"
+import { LinkPreviewFields, LinkTargetFields } from "./link-sharing-fields"
 import { RandomText } from "./random-text"
 import { Badge } from "./ui/badge"
 import { UtmFields } from "./utm-fields"
@@ -311,13 +317,20 @@ export function CreateUrlDialog({
               </summary>
               <LinkAccessFields draft={access} onChange={setAccess} />
             </details>
-            {Object.entries(accessChanges(access)).map(([name, value]) => (
-              <input
-                key={name}
-                type="hidden"
-                name={name}
-                value={String(value)}
-              />
+            <details className="col-span-4 mt-2">
+              <summary className="cursor-pointer text-sm font-medium mb-2">
+                Social preview
+              </summary>
+              <LinkPreviewFields draft={access} onChange={setAccess} />
+            </details>
+            <details className="col-span-4 mt-2">
+              <summary className="cursor-pointer text-sm font-medium mb-2">
+                Destinations by country and device
+              </summary>
+              <LinkTargetFields draft={access} onChange={setAccess} />
+            </details>
+            {formFields(accessChanges(access)).map(([name, value]) => (
+              <input key={name} type="hidden" name={name} value={value} />
             ))}
           </div>
 
@@ -348,7 +361,10 @@ export function CreateUrlDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={pending}>
+            <Button
+              type="submit"
+              disabled={pending || access.targets.some(targetProblem)}
+            >
               {pending ? "Creating…" : "Create"}
             </Button>
           </DialogFooter>

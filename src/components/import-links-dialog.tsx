@@ -72,8 +72,10 @@ export function ImportLinksDialog({
             The first row names the columns. Only <code>url</code> is required;{" "}
             <code>short_code</code>, <code>aliases</code>, <code>tags</code>,{" "}
             <code>active_from</code>, <code>expires_at</code>,{" "}
-            <code>fallback_url</code>, <code>max_clicks</code> and{" "}
-            <code>password</code> are optional. Separate several aliases or tags
+            <code>fallback_url</code>, <code>max_clicks</code>,{" "}
+            <code>password</code>, <code>og_title</code>,{" "}
+            <code>og_description</code>, <code>og_image</code> and{" "}
+            <code>targets</code> are optional. Separate several aliases or tags
             with <code>|</code>. Up to 500 links.
           </DialogDescription>
         </DialogHeader>

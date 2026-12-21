@@ -8,6 +8,8 @@ import {
   createUrlSchema,
   destinationSchema,
   linkAccessSchema,
+  linkPreviewSchema,
+  linkSettingsSchema,
   newShortCodeValidator,
   shortCodeValidator,
   tagSchema,
@@ -115,6 +117,23 @@ export function createMcpServer(api: ApiCall, domain: string) {
     WRITE,
     { shortCode: primaryCode, ...linkAccessSchema.shape },
     ({ shortCode, ...access }) => api("PATCH", link(shortCode), access)
+  )
+  tool(
+    "set_link_preview",
+    "Set the title, description and image that chats and social networks show for a link. Only the given fields change; null removes one.",
+    WRITE,
+    { shortCode: primaryCode, ...linkPreviewSchema.shape },
+    ({ shortCode, ...preview }) => api("PATCH", link(shortCode), preview)
+  )
+  tool(
+    "set_link_targets",
+    "Replace the rules that send some visitors to another destination by country (ISO two-letter codes) and device. The first match wins; everyone else gets the normal destination. An empty list removes them.",
+    WRITE,
+    {
+      shortCode: primaryCode,
+      targets: linkSettingsSchema.shape.targets.unwrap(),
+    },
+    ({ shortCode, targets }) => api("PATCH", link(shortCode), { targets })
   )
   tool(
     "delete_link",

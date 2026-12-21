@@ -4,6 +4,7 @@ import { bioContract } from "./bio-contract"
 import {
   AliasRecord,
   AnalyticsResult,
+  ApiTokenRecord,
   GetUrlsQueryParams,
   ImportResult,
   PaginatedUrlsResponse,
@@ -11,6 +12,7 @@ import {
 } from "./schemas"
 import {
   aliasSchema,
+  createTokenSchema,
   createUrlSchema,
   destinationSchema,
   patchUrlSchema,
@@ -56,7 +58,8 @@ export const contract = c.router(
       path: "/urls/:shortCode",
       body: patchUrlSchema,
       responses: { 200: URLRecord, 400: APIError, 404: APIError },
-      summary: "Update the star, online window, click limit or password",
+      summary:
+        "Update the star, access rules, social preview or destination rules",
     },
     deleteUrl: {
       method: "DELETE",
@@ -133,6 +136,31 @@ export const contract = c.router(
       body: z.object({ csv: z.string().max(1_000_000) }),
       responses: { 200: ImportResult, 400: APIError },
       summary: "Create up to 500 links from a CSV; invalid rows are reported",
+    },
+    listTokens: {
+      method: "GET",
+      path: "/tokens",
+      responses: { 200: z.array(ApiTokenRecord) },
+      summary: "List API tokens (admins only, not with a token)",
+    },
+    createToken: {
+      method: "POST",
+      path: "/tokens",
+      body: createTokenSchema,
+      responses: {
+        201: z.object({ token: z.string(), record: ApiTokenRecord }),
+        400: APIError,
+      },
+      summary: "Create an API token; its value is returned only here",
+    },
+    revokeToken: {
+      method: "DELETE",
+      path: "/tokens/:id",
+      pathParams: z.object({
+        id: z.coerce.number().int().min(1).max(2147483647),
+      }),
+      responses: { 204: z.void(), 404: APIError },
+      summary: "Revoke an API token",
     },
     bio: bioContract,
   },

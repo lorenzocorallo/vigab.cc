@@ -48,6 +48,25 @@ export const DATABASE_BOOTSTRAP_SQL = `
   ALTER TABLE urls ADD COLUMN IF NOT EXISTS check_error TEXT;
   ALTER TABLE urls ADD COLUMN IF NOT EXISTS check_failures INTEGER NOT NULL DEFAULT 0;
 
+  -- Card shown to link preview crawlers, and other destinations by country and
+  -- device: [{"countries": ["IT"], "devices": ["Mobile"], "url": "..."}].
+  ALTER TABLE urls ADD COLUMN IF NOT EXISTS og_title VARCHAR(200);
+  ALTER TABLE urls ADD COLUMN IF NOT EXISTS og_description VARCHAR(300);
+  ALTER TABLE urls ADD COLUMN IF NOT EXISTS og_image TEXT;
+  ALTER TABLE urls ADD COLUMN IF NOT EXISTS targets JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+  -- API tokens. Only the SHA-256 of a token is stored; revoking deletes the row.
+  CREATE TABLE IF NOT EXISTS api_tokens (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(80) NOT NULL,
+    token_hash CHAR(64) NOT NULL UNIQUE,
+    hint CHAR(4) NOT NULL,
+    scopes TEXT[] NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMPTZ,
+    last_used_at TIMESTAMPTZ
+  );
+
   -- Password rate limit, in 15-minute windows. visitor is a rotating daily
   -- HMAC of the IP, or 'all' for the total of the link. Purged after a day.
   CREATE TABLE IF NOT EXISTS url_password_attempts (

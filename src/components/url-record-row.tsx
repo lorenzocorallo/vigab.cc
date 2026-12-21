@@ -8,6 +8,7 @@ import {
   Lock,
   Pointer,
   QrCode,
+  Split,
   Star,
   Trash2,
   Unlink,
@@ -92,6 +93,12 @@ function AccessBadges({ url }: { url: UrlRecord }) {
         <Badge variant="secondary">
           <Lock className="h-3 w-3" />
           Password
+        </Badge>
+      )}
+      {url.targets.length > 0 && (
+        <Badge variant="secondary" title="Destinations by country and device">
+          <Split className="h-3 w-3" />
+          {url.targets.length}
         </Badge>
       )}
       {isBroken(url) && (

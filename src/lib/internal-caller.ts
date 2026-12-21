@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks"
-import type { Role } from "./auth"
+import type { Grant } from "./auth"
 
 /**
- * Holds the caller's roles only while the MCP route calls the REST handlers
- * in-process, after it has verified the access token. MCP tokens are therefore
- * never accepted by `/api/*`, `/admin` or Server Actions directly.
+ * What the caller may do, set only while a REST handler runs for a caller that
+ * was already verified by something other than the session cookie: the MCP
+ * route (access token) or `/api/*` (API token). `/admin` and Server Actions
+ * never run inside it, so tokens do not work there.
  */
-export const mcpCaller = new AsyncLocalStorage<Role[]>()
+export const verifiedCaller = new AsyncLocalStorage<readonly Grant[]>()

@@ -10,7 +10,8 @@ export class RequestError extends Error {
 export async function request(path: string, method = "GET", body?: unknown) {
   const response = await fetch(`/api/${path}`, {
     method,
-    headers: { "Content-Type": "application/json" },
+    // The server fails to parse an empty body announced as JSON.
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   })
   if (response.status === 404 && method === "GET" && path === "bio/page")
@@ -30,7 +31,11 @@ export async function request(path: string, method = "GET", body?: unknown) {
 const MAX_BYTES = 1024 * 1024
 
 /** Shrink an image in the browser, upload it and return its path. */
-export async function uploadImage(file: File, maxSize: number) {
+export async function uploadImage(
+  file: File,
+  maxSize: number,
+  type = "image/webp"
+) {
   const bitmap = await createImageBitmap(file).catch(() => {
     throw Error("This file is not an image the browser can read.")
   })
@@ -44,7 +49,7 @@ export async function uploadImage(file: File, maxSize: number) {
       canvas
         .getContext("2d")
         ?.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-      const blob = await encode(canvas)
+      const blob = await encode(canvas, type)
       if (blob.size > MAX_BYTES) continue
       const { url } = await request("bio/assets", "POST", {
         data: await toBase64(blob),
@@ -57,15 +62,15 @@ export async function uploadImage(file: File, maxSize: number) {
   throw Error("This image is too large, even after shrinking it.")
 }
 
-async function encode(canvas: HTMLCanvasElement) {
-  const toBlob = (type: string) =>
-    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.86))
+async function encode(canvas: HTMLCanvasElement, type: string) {
+  const toBlob = (format: string) =>
+    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, format, 0.86))
   // Safari cannot write WebP and returns a PNG, which can be over the limit.
-  const webp = await toBlob("image/webp")
+  const wanted = await toBlob(type)
   const blob =
-    webp && webp.type !== "image/webp" && webp.size > MAX_BYTES
+    wanted && wanted.type !== type && wanted.size > MAX_BYTES
       ? await toBlob("image/jpeg")
-      : webp
+      : wanted
   if (!blob) throw Error("The browser could not convert this image.")
   return blob
 }

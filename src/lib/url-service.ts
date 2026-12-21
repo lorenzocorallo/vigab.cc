@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from "pg"
 import { toBioError } from "./bio-service"
 import { getPool } from "./db"
 import { BROKEN_AFTER, type LinkAccess, resolveLinkWindow } from "./link-access"
+import type { LinkPreview } from "./link-pages"
 import { hashPassword, verifyPassword } from "./password"
 import {
   AliasStatsResult,
@@ -15,7 +16,8 @@ import {
 } from "./schemas"
 import {
   destinationSchema,
-  type LinkAccessInput,
+  type LinkSettingsInput,
+  type LinkTarget,
   newShortCodeValidator,
   type PatchUrlInput,
 } from "./validations"
@@ -26,11 +28,16 @@ export interface ClickTarget {
   originalUrl: string
   /** Absent on links without any restriction. */
   access?: LinkAccess
+  /** Card for link preview crawlers, when the link has its own. */
+  preview?: LinkPreview
+  /** Other destinations by country and device; see `pickDestination`. */
+  targets?: LinkTarget[]
 }
 
 const TARGET_COLUMNS = `u.original_url, u.active_from, u.expires_at,
   u.fallback_url, u.max_clicks IS NOT NULL AS limited,
-  u.password_hash IS NOT NULL AS protected`
+  u.password_hash IS NOT NULL AS protected,
+  u.og_title, u.og_description, u.og_image, u.targets`
 
 /** Password attempts allowed in each 15-minute window. */
 export const PASSWORD_ATTEMPTS = { perVisitor: 5, perLink: 100 }
@@ -59,7 +66,7 @@ export class UrlService {
     aliases?: string[],
     tags?: string[],
     allowBioLinkMerge = false,
-    access: LinkAccessInput = {}
+    settings: LinkSettingsInput = {}
   ): Promise<UrlRecord> {
     destinationSchema.parse(originalUrl)
     let shortCode: string
@@ -77,7 +84,7 @@ export class UrlService {
       original_url: originalUrl,
       short_code: shortCode,
       is_custom: Boolean(customShortCode),
-      ...(await this.accessColumns(access)),
+      ...(await this.settingColumns(settings)),
     }
     // Column names come from this file only, never from the request.
     const names = Object.keys(row)
@@ -205,6 +212,14 @@ export class UrlService {
           protected: row.protected,
         },
       }),
+      ...((row.og_title || row.og_description || row.og_image) && {
+        preview: {
+          title: row.og_title,
+          description: row.og_description,
+          image: row.og_image,
+        },
+      }),
+      ...(row.targets.length > 0 && { targets: row.targets }),
     }
   }
 
@@ -400,12 +415,12 @@ export class UrlService {
     )
   }
 
-  /** Update the star and the access settings that are present in `patch`. */
+  /** Update the star and the settings that are present in `patch`. */
   async patchUrl(
     shortCode: string,
     patch: PatchUrlInput
   ): Promise<UrlRecord | null> {
-    const { is_starred, ...access } = patch
+    const { is_starred, ...settings } = patch
     const client = await this.pool.connect()
     try {
       await client.query("BEGIN")
@@ -421,7 +436,7 @@ export class UrlService {
       }
       const changes = {
         ...(is_starred !== undefined && { is_starred }),
-        ...(await this.accessColumns(access, current)),
+        ...(await this.settingColumns(settings, current)),
       }
       const names = Object.keys(changes)
       if (names.length)
@@ -617,7 +632,8 @@ export class UrlService {
       ),
       client.query(
         `SELECT id, original_url, click_count, last_clicked_at,
-           num_nonnulls(active_from, expires_at, max_clicks, password_hash) > 0 AS restricted
+           num_nonnulls(active_from, expires_at, max_clicks, password_hash,
+             og_title, og_description, og_image) > 0 OR targets <> '[]' AS customized
          FROM urls WHERE short_code = $1 FOR UPDATE`,
         [aliasCode]
       ),
@@ -633,10 +649,11 @@ export class UrlService {
         )
       }
 
-      // Merging would silently open a link that is protected or offline.
-      if (oldUrlRes.rows[0].restricted)
+      // Merging would silently open a link that is protected or offline, or
+      // lose its own destinations and card.
+      if (oldUrlRes.rows[0].customized)
         throw new Error(
-          `"${aliasCode}" has its own expiry, click limit or password. Remove them before merging it.`
+          `"${aliasCode}" has its own expiry, click limit, password, preview or destination rules. Remove them before merging it.`
         )
 
       const oldUrlId: number = oldUrlRes.rows[0].id
@@ -985,8 +1002,8 @@ export class UrlService {
   // ── Private helpers ────────────────────────────────────────────────────────
 
   /** Columns to write for the settings present in `input`. */
-  private async accessColumns(
-    input: LinkAccessInput,
+  private async settingColumns(
+    input: LinkSettingsInput,
     current?: {
       active_from: Date | null
       expires_at: Date | null
@@ -1016,6 +1033,13 @@ export class UrlService {
       ...(input.password !== undefined && {
         password_hash: input.password && (await hashPassword(input.password)),
       }),
+      ...Object.fromEntries(
+        (["og_title", "og_description", "og_image"] as const).flatMap((name) =>
+          input[name] === undefined ? [] : [[name, input[name] || null]]
+        )
+      ),
+      // pg would turn a plain array into a PostgreSQL array.
+      ...(input.targets && { targets: JSON.stringify(input.targets) }),
     }
   }
 
