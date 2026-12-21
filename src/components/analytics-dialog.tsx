@@ -1,6 +1,14 @@
 "use client"
 
-import { ChartColumn, Download, Globe, Pointer, Users } from "lucide-react"
+import {
+  ChartColumn,
+  Download,
+  Globe,
+  Link2,
+  MonitorSmartphone,
+  Pointer,
+  Users,
+} from "lucide-react"
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
@@ -51,39 +59,48 @@ function SummaryTile({
   )
 }
 
-function CountryTable({ scope }: { scope: AnalyticsScope }) {
-  if (scope.countries.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground text-center py-6">
-        No country data yet.
-      </p>
-    )
-  }
-  const total = scope.countries.reduce((s, c) => s + c.clicks, 0)
+function Breakdown({
+  title,
+  icon,
+  rows,
+}: {
+  title: string
+  icon: React.ReactNode
+  rows: AnalyticsScope["referrers"]
+}) {
+  const total = rows.reduce((s, row) => s + row.clicks, 0)
   return (
-    <div className="flex flex-col divide-y rounded-md border overflow-hidden">
-      {scope.countries.slice(0, 12).map((c) => {
-        const pct = total > 0 ? Math.round((c.clicks / total) * 100) : 0
-        return (
+    <div className="flex flex-col gap-2">
+      <span className="text-sm font-medium flex items-center gap-1.5 [&_svg]:size-4 [&_svg]:text-muted-foreground">
+        {icon}
+        {title}
+      </span>
+      <div className="flex flex-col divide-y rounded-md border overflow-hidden">
+        {rows.length === 0 && (
+          <p className="text-sm text-muted-foreground text-center py-6">
+            No data yet.
+          </p>
+        )}
+        {rows.slice(0, 12).map(({ value, clicks }) => (
           <div
-            key={c.countryCode}
+            key={value}
             className="flex items-center gap-3 px-3 py-2 text-sm"
           >
-            <span className="flex-1 truncate">
-              {countryName(c.countryCode)}
+            <span className="flex-1 truncate" title={value}>
+              {value}
             </span>
             <div className="w-24 h-2 rounded-full bg-muted overflow-hidden">
               <div
                 className="h-full bg-blue-500/80"
-                style={{ width: `${pct}%` }}
+                style={{ width: `${(clicks / total) * 100}%` }}
               />
             </div>
             <span className="w-10 text-right tabular-nums text-muted-foreground">
-              {c.clicks}
+              {clicks}
             </span>
           </div>
-        )
-      })}
+        ))}
+      </div>
     </div>
   )
 }
@@ -224,19 +241,31 @@ export function AnalyticsDialog({ open, url, onClose }: AnalyticsDialogProps) {
               </TabsContent>
             </Tabs>
 
-            {/* Countries */}
-            <div className="flex flex-col gap-2">
-              <span className="text-sm font-medium flex items-center gap-1.5">
-                <Globe className="h-4 w-4 text-muted-foreground" />
-                Clicks by country
-              </span>
-              <CountryTable scope={scope} />
-            </div>
+            <Breakdown
+              title="Clicks by country"
+              icon={<Globe />}
+              rows={scope.countries.map((c) => ({
+                value: countryName(c.countryCode),
+                clicks: c.clicks,
+              }))}
+            />
+            <Breakdown
+              title="Where clicks come from"
+              icon={<Link2 />}
+              rows={scope.referrers}
+            />
+            <Breakdown
+              title="Devices"
+              icon={<MonitorSmartphone />}
+              rows={scope.devices}
+            />
 
             <p className="text-xs text-muted-foreground opacity-70">
               Unique counts are same-day estimates derived from a rotating daily
               hash — approximate, never used for cross-day tracking. Country is
-              approximate and geolocation may be unavailable ("Unknown").
+              approximate and geolocation may be unavailable ("Unknown"). Sites
+              and devices are counted from the day this was added; apps often do
+              not say where a click comes from ("Direct").
             </p>
           </div>
         )}

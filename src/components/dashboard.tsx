@@ -10,6 +10,7 @@ import {
   Search,
   Star,
   Tag,
+  Unlink,
   Upload,
   X,
 } from "lucide-react"
@@ -464,6 +465,17 @@ function ShortLinks({
                 <Star className="h-4 w-4" />
                 Starred Only
               </Toggle>
+              <Toggle
+                pressed={queryParams.brokenOnly ?? false}
+                onPressedChange={(brokenOnly) =>
+                  setQueryParams((prev) => ({ ...prev, brokenOnly, page: 1 }))
+                }
+                variant="outline"
+                className="flex-[1_0_auto]"
+              >
+                <Unlink className="h-4 w-4" />
+                Broken Only
+              </Toggle>
             </div>
           </div>
 
@@ -474,7 +486,9 @@ function ShortLinks({
             <div className="text-center py-6 text-muted-foreground">
               {searchInput
                 ? "No URLs found matching your search."
-                : "No URLs found. Create your first short URL to get started."}
+                : queryParams.brokenOnly
+                  ? "No broken links."
+                  : "No URLs found. Create your first short URL to get started."}
             </div>
           ) : (
             <>

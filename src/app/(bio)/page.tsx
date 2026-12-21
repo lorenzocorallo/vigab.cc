@@ -4,6 +4,7 @@ import { notFound } from "next/navigation"
 import { after } from "next/server"
 import { bioFontVariables } from "@/app/bio-fonts"
 import { BioPageView } from "@/components/bio/bio-page-view"
+import { ClickTracker } from "@/components/bio/click-tracker"
 import { env } from "@/env"
 import { analyticsService } from "@/lib/analytics-service"
 import { getRootBioPageCached } from "@/lib/bio-cache"
@@ -45,6 +46,7 @@ export default async function HomePage() {
   return (
     <div className={`grid min-h-svh ${bioFontVariables}`}>
       <BioPageView page={data.page} blocks={blocks} />
+      <ClickTracker />
     </div>
   )
 }

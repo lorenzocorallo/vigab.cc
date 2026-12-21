@@ -72,7 +72,7 @@ export function createMcpServer(api: ApiCall, domain: string) {
 
   tool(
     "list_links",
-    "List and search short links, paginated. customOnly keeps starred links.",
+    "List and search short links, paginated. customOnly keeps starred links, brokenOnly those whose destination stopped answering.",
     READ,
     GetUrlsQueryParams.shape,
     (input) => {
@@ -169,7 +169,7 @@ export function createMcpServer(api: ApiCall, domain: string) {
   )
   tool(
     "get_link_analytics",
-    "Get aggregated clicks, unique visitors and countries of a link.",
+    "Get aggregated clicks, unique visitors, countries, referring sites and devices of a link.",
     READ,
     { shortCode: code },
     (i) => api("GET", `${link(i.shortCode)}/analytics`)
@@ -186,10 +186,17 @@ export function createMcpServer(api: ApiCall, domain: string) {
   )
   tool(
     "get_bio_stats",
-    "Get bio page views and short link clicks over the last 30 days.",
+    "Get bio page views and clicks over the last 30 days.",
     READ,
     {},
     () => api("GET", "/bio/stats")
+  )
+  tool(
+    "get_bio_block_clicks",
+    "Get clicks per bio block over the last 30 days, by block id.",
+    READ,
+    {},
+    () => api("GET", "/bio/block-clicks")
   )
   tool(
     "get_bio_link_clicks",

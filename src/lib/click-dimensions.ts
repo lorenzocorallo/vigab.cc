@@ -1,0 +1,48 @@
+export const DEVICES = [
+  "Mobile",
+  "Tablet",
+  "Desktop",
+  "Bot",
+  "Unknown",
+] as const
+export type Device = (typeof DEVICES)[number]
+
+export const NO_REFERRER = "Direct"
+
+/**
+ * Kind of device behind a request. Only this word may be stored, never the
+ * User-Agent. iPads that ask for desktop pages report themselves as Macs.
+ */
+export function deviceFromUserAgent(userAgent: string): Device {
+  if (!userAgent) return "Unknown"
+  // Every browser claims to be Mozilla; scripts and crawlers often do not.
+  if (
+    !/mozilla|opera/i.test(userAgent) ||
+    /bot\b|crawl|spider|preview|facebookexternalhit|headless/i.test(userAgent)
+  )
+    return "Bot"
+  if (/ipad|tablet|kindle|silk|playbook/i.test(userAgent)) return "Tablet"
+  if (/android/i.test(userAgent))
+    return /mobile/i.test(userAgent) ? "Mobile" : "Tablet"
+  if (/iphone|ipod|mobile|windows phone/i.test(userAgent)) return "Mobile"
+  if (/windows|macintosh|linux|x11|cros/i.test(userAgent)) return "Desktop"
+  return "Unknown"
+}
+
+/** Host name of the page a click came from. The path and query are dropped. */
+export function referrerHost(referrer: string | null): string {
+  if (!referrer) return NO_REFERRER
+  try {
+    const { protocol, hostname } = new URL(referrer)
+    if (!["http:", "https:", "android-app:"].includes(protocol))
+      return NO_REFERRER
+    return (
+      hostname
+        .toLowerCase()
+        .replace(/^www\./, "")
+        .slice(0, 100) || NO_REFERRER
+    )
+  } catch {
+    return NO_REFERRER
+  }
+}

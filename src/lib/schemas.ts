@@ -27,6 +27,13 @@ export const URLRecord = z.object({
   /** Clicks taken since the limit was set. */
   limited_clicks: z.number().int().nonnegative().default(0),
   has_password: z.boolean().default(false),
+  /** Last daily check of the destination. */
+  checked_at: z.coerce.date().nullable().default(null),
+  check_status: z.number().int().nullable().default(null),
+  /** Why the last check failed; null when the destination answered. */
+  check_error: z.string().nullable().default(null),
+  /** Failed checks in a row. Two or more mean the link is broken. */
+  check_failures: z.number().int().nonnegative().default(0),
 })
 export const URLRecords = z.array(URLRecord)
 
@@ -71,6 +78,11 @@ export const AnalyticsCountryPoint = z.object({
   clicks: z.number().int().nonnegative(),
 })
 
+export const AnalyticsBreakdownPoint = z.object({
+  value: z.string(),
+  clicks: z.number().int().nonnegative(),
+})
+
 export const AnalyticsScope = z.object({
   // "link" (whole link), "primary" (short_code route), "source:bio",
   // "source:qr", or an alias code
@@ -84,6 +96,10 @@ export const AnalyticsScope = z.object({
   daily: z.array(AnalyticsBucketPoint),
   monthly: z.array(AnalyticsBucketPoint),
   countries: z.array(AnalyticsCountryPoint),
+  /** Host names, or "Direct" and "Other". */
+  referrers: z.array(AnalyticsBreakdownPoint),
+  /** "Mobile", "Tablet", "Desktop", "Bot" or "Unknown". */
+  devices: z.array(AnalyticsBreakdownPoint),
 })
 
 export const AnalyticsResult = z.object({
@@ -126,6 +142,8 @@ export const GetUrlsQueryParams = z.object({
   customOnly: z.coerce.boolean().optional().default(false),
   // filter by a single tag name (URL appears if it owns that tag)
   tag: z.string().optional(),
+  // only links whose destination failed the last daily checks
+  brokenOnly: z.coerce.boolean().optional().default(false),
 })
 
 export type PaginatedUrlsResponse = z.infer<typeof PaginatedUrlsResponse>

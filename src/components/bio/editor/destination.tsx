@@ -120,7 +120,7 @@ export function Destination({
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">
-          Clicks on this block are counted.
+          The short link also counts countries, sites and devices.
         </p>
       </div>
     )
@@ -161,7 +161,7 @@ export function Destination({
             ) : (
               <ChartNoAxesColumn />
             )}
-            Shorten and count clicks
+            Shorten for detailed stats
           </Button>
         )}
         {readUrls && (

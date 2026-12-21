@@ -57,6 +57,16 @@ export function createBioHandlers(service: BioService = bioService) {
           : { ...stats, clicks: null },
       }
     },
+    blockClicks: async () => {
+      const auth = await authorizeApi(canReadBio)
+      if (!auth.ok) return auth.response
+      return {
+        status: 200,
+        body: await analyticsService.getBlockClickCounts(
+          canReadUrls(auth.caller.roles)
+        ),
+      }
+    },
     clickCounts: async ({ body }) => {
       const auth = await authorizeApi(canReadUrls)
       if (!auth.ok) return auth.response

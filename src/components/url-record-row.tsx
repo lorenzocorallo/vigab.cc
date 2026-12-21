@@ -10,9 +10,10 @@ import {
   QrCode,
   Star,
   Trash2,
+  Unlink,
 } from "lucide-react"
 import { copyToClipboard } from "@/lib/clipboard"
-import { linkState } from "@/lib/link-access"
+import { isBroken, linkState } from "@/lib/link-access"
 import type { UrlRecord } from "@/lib/schemas"
 import { getTagColor, makeShortUrl, relativeTime } from "@/lib/utils"
 import { Badge } from "./ui/badge"
@@ -60,7 +61,7 @@ function TagBadges({ tags }: { tags: string[] }) {
   )
 }
 
-/** What restricts a link, e.g. "Expired" or "2/10 clicks". */
+/** What keeps a link from opening, e.g. "Expired" or "Page not found". */
 function AccessBadges({ url }: { url: UrlRecord }) {
   const state = linkState(url)
   const offline = state !== "online"
@@ -91,6 +92,16 @@ function AccessBadges({ url }: { url: UrlRecord }) {
         <Badge variant="secondary">
           <Lock className="h-3 w-3" />
           Password
+        </Badge>
+      )}
+      {isBroken(url) && (
+        <Badge
+          variant="destructive"
+          title={`Checked ${url.checked_at?.toLocaleString()}`}
+        >
+          <Unlink className="h-3 w-3" />
+          {url.check_error}
+          {url.check_status !== null && ` (${url.check_status})`}
         </Badge>
       )}
     </>

@@ -9,7 +9,6 @@ import {
   documentBody,
   emptyBlock,
   historyReducer,
-  linkedIds,
   looksLikeLink,
   moveBlock,
   normalizeDestination,
@@ -30,11 +29,10 @@ const doc = (...blocks: Block[]): Doc => ({
   blocks,
 })
 
-it("moves blocks without mutating the source and deduplicates URL ids", () => {
+it("moves blocks without mutating the source", () => {
   const blocks = [7, 4, 7, null].map((url_id, id) =>
     block(String(id), { id, url_id })
   )
-  expect(linkedIds(blocks)).toEqual([4, 7])
   expect(reorder(blocks, 0, 2).map((b) => b.id)).toEqual([1, 2, 0, 3])
   expect(reorder(blocks, 0, -1)).toBe(blocks)
   expect(blocks[0].id).toBe(0)

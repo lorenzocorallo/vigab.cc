@@ -90,7 +90,7 @@ function Row({
     !b.is_active && "Hidden",
     schedule(b),
     destination(b) ?? blockNames[b.block_type],
-    counts && b.url_id && `${counts[b.url_id] ?? 0} clicks in 30 days`,
+    b.id && counts?.[b.id] !== undefined && `${counts[b.id]} clicks in 30 days`,
   ].filter(Boolean)
 
   return (

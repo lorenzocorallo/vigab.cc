@@ -60,6 +60,10 @@ const NO_ACCESS_RULES = {
   max_clicks: null,
   limited_clicks: 0,
   has_password: false,
+  checked_at: null,
+  check_status: null,
+  check_error: null,
+  check_failures: 0,
 }
 
 describe("redirect safety & lookup guards", () => {

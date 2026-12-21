@@ -435,7 +435,6 @@ function Editor({
                     {...listActions}
                     page={page}
                     blocks={blocks}
-                    readUrls={readUrls}
                     add={startAdding}
                     editProfile={() => setSelected(PROFILE)}
                     remove={remove}

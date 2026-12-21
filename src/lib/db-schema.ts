@@ -41,6 +41,13 @@ export const DATABASE_BOOTSTRAP_SQL = `
   ALTER TABLE urls ADD COLUMN IF NOT EXISTS limited_clicks INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE urls ADD COLUMN IF NOT EXISTS password_hash TEXT;
 
+  -- Last check of the destination by the daily job. check_error is NULL when it
+  -- answered; check_failures counts the failed checks in a row.
+  ALTER TABLE urls ADD COLUMN IF NOT EXISTS checked_at TIMESTAMPTZ;
+  ALTER TABLE urls ADD COLUMN IF NOT EXISTS check_status INTEGER;
+  ALTER TABLE urls ADD COLUMN IF NOT EXISTS check_error TEXT;
+  ALTER TABLE urls ADD COLUMN IF NOT EXISTS check_failures INTEGER NOT NULL DEFAULT 0;
+
   -- Password rate limit, in 15-minute windows. visitor is a rotating daily
   -- HMAC of the IP, or 'all' for the total of the link. Purged after a day.
   CREATE TABLE IF NOT EXISTS url_password_attempts (

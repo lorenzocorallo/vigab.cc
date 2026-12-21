@@ -67,6 +67,9 @@ export const env = createEnv({
     // Optional: when unset we fall back to SESSION_SECRET so deployments keep
     // working, but a dedicated secret is recommended. Never hardcode it.
     ANALYTICS_HASH_SECRET: z.string().min(16).optional(),
+    // Shared with Vercel Cron, which sends it as a bearer token to
+    // /api/cron/*. Without it the daily jobs refuse to run.
+    CRON_SECRET: z.string().min(16).optional(),
     // Optional override for the request header a trusted proxy/CDN uses to
     // expose the visitor's country (e.g. "cf-ipcountry"). When set it is used
     // EXCLUSIVELY (no fallback to other, client-settable headers). Leave unset
@@ -101,6 +104,7 @@ export const env = createEnv({
     ROLE_BIO: process.env.ROLE_BIO,
     ROLE_VIEWER: process.env.ROLE_VIEWER,
     ANALYTICS_HASH_SECRET: process.env.ANALYTICS_HASH_SECRET,
+    CRON_SECRET: process.env.CRON_SECRET,
     GEO_COUNTRY_HEADER: process.env.GEO_COUNTRY_HEADER,
   },
 

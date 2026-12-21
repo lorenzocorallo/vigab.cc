@@ -1,6 +1,11 @@
 import { createHmac } from "node:crypto"
 import type { Pool } from "pg"
 import { env } from "@/env"
+import {
+  deviceFromUserAgent,
+  NO_REFERRER,
+  referrerHost,
+} from "./click-dimensions"
 import { getPool } from "./db"
 import { UNKNOWN_COUNTRY } from "./geo"
 import type { ClickSource } from "./redirect-url"
@@ -34,6 +39,10 @@ export const DEDUP_RETENTION_DAYS = 1
 
 // Fraction of recorded clicks that also trigger an (idempotent) dedup purge.
 const PURGE_PROBABILITY = 0.02
+
+// Different referring sites kept per link, scope and day. Anyone can send any
+// Referer header, so the rest is added up as "Other".
+export const MAX_REFERRERS = 50
 
 // ── Pure, side-effect-free helpers (unit-testable without a database) ─────────
 
@@ -109,14 +118,23 @@ interface CountryRow {
   clicks: number
 }
 
+interface DimensionRow {
+  alias_id: number
+  dimension: "referrer" | "device"
+  value: string
+  clicks: number
+}
+
 export interface RecordClickInput {
   urlId: number
   /** 0 for the primary short_code, or the url_aliases.id when an alias was hit. */
   aliasId: number
   /** Transient. Used only to derive the hash + country, never stored. */
   ip: string
-  /** Transient. Used only to derive the hash, never stored. */
+  /** Transient. Used only to derive the hash + device kind, never stored. */
   userAgent: string
+  /** Transient Referer header. Only its host name is stored. */
+  referrer?: string | null
   /** Country code or "Unknown". */
   country: string
   source?: ClickSource | null
@@ -230,6 +248,22 @@ export class AnalyticsService {
          ON CONFLICT (url_id, alias_id, bucket_date, country_code)
          DO UPDATE SET clicks_count = click_country_analytics.clicks_count + 1,
                        updated_at = CURRENT_TIMESTAMP
+       ), dimensions AS (
+         INSERT INTO click_dimension_analytics
+           (url_id, alias_id, bucket_date, dimension, value, clicks_count)
+         SELECT $1, alias_id, $4, 'device', $12::text, 1 FROM scopes
+         UNION ALL
+         SELECT $1, s.alias_id, $4, 'referrer',
+                CASE WHEN $13::text = '${NO_REFERRER}' OR seen.total < ${MAX_REFERRERS} OR seen.known
+                     THEN $13::text ELSE 'Other' END, 1
+         FROM scopes s CROSS JOIN LATERAL (
+           SELECT COUNT(*) AS total, COALESCE(bool_or(value = $13::text), FALSE) AS known
+           FROM click_dimension_analytics
+           WHERE url_id = $1 AND alias_id = s.alias_id AND bucket_date = $4
+             AND dimension = 'referrer'
+         ) seen
+         ON CONFLICT (url_id, alias_id, bucket_date, dimension, value)
+         DO UPDATE SET clicks_count = click_dimension_analytics.clicks_count + 1
        )
        INSERT INTO click_analytics_buckets
          (url_id, alias_id, bucket_type, bucket_start, clicks_count, unique_estimated_count)
@@ -249,6 +283,8 @@ export class AnalyticsService {
         dateStr,
         country,
         ...buckets.flat(),
+        deviceFromUserAgent(input.userAgent),
+        referrerHost(input.referrer ?? null),
       ]
     )
   }
@@ -316,7 +352,63 @@ export class AnalyticsService {
     }
   }
 
-  /** Page views and bio short link clicks over the last N UTC days. */
+  /** Count a click on a visible block of the published page. Never throws. */
+  async recordBlockClickSafely(blockId: number, at = new Date()) {
+    try {
+      await this.pool.query(
+        `INSERT INTO bio_block_clicks
+         SELECT b.page_id, b.id, $2, b.url_id IS NULL, 1
+         FROM bio_blocks b JOIN bio_pages p ON p.id = b.page_id
+         WHERE b.id = $1 AND b.is_active AND p.is_published
+         ON CONFLICT (block_id, bucket_date, is_direct)
+         DO UPDATE SET clicks_count = bio_block_clicks.clicks_count + 1`,
+        [blockId, utcDateString(at)]
+      )
+    } catch {
+      console.error("Failed to record bio block click")
+    }
+  }
+
+  /**
+   * Clicks per block over the last N UTC days. A short link counts its own
+   * clicks from the bio, also without JavaScript, so its count is used unless
+   * several blocks share the link. Those are left out without `canSeeUrls`.
+   */
+  async getBlockClickCounts(
+    canSeeUrls: boolean,
+    days = 30,
+    at = new Date()
+  ): Promise<Record<string, number>> {
+    const since = utcDateString(
+      new Date(at.getTime() - (days - 1) * 86_400_000)
+    )
+    const { rows } = await this.pool.query(
+      `SELECT b.id, b.url_id,
+         COUNT(*) OVER (PARTITION BY b.url_id) AS sharing,
+         (SELECT COALESCE(SUM(clicks_count), 0) FROM bio_block_clicks
+           WHERE block_id = b.id AND bucket_date >= $1
+             AND is_direct = (b.url_id IS NULL)) AS clicks
+       FROM bio_blocks b JOIN bio_pages p ON p.id = b.page_id AND p.is_root
+       WHERE b.block_type NOT IN ('section', 'text')`,
+      [since]
+    )
+    const visible = rows.filter(({ url_id }) => canSeeUrls || url_id === null)
+    const byUrl = await this.getBioClickCounts(
+      visible.flatMap(({ url_id }) => (url_id === null ? [] : [url_id])),
+      days,
+      at
+    )
+    return Object.fromEntries(
+      visible.map(({ id, url_id, sharing, clicks }) => [
+        id,
+        url_id !== null && Number(sharing) === 1
+          ? (byUrl.get(url_id) ?? 0)
+          : Number(clicks),
+      ])
+    )
+  }
+
+  /** Page views and clicks on the bio page over the last N UTC days. */
   async getBioStats(days = 30, at = new Date()) {
     const since = utcDateString(
       new Date(at.getTime() - (days - 1) * 86_400_000)
@@ -329,10 +421,19 @@ export class AnalyticsService {
            WHERE bucket_date >= $1) AS unique_views,
          (SELECT COALESCE(SUM(clicks_count), 0)::int FROM click_analytics_buckets
            WHERE alias_id = $2 AND bucket_type = 'day'
-             AND bucket_start >= $3) AS clicks`,
+             AND bucket_start >= $3) AS clicks,
+         (SELECT COALESCE(SUM(clicks_count), 0)::int FROM bio_block_clicks
+           WHERE is_direct AND bucket_date >= $1) AS direct_clicks`,
       [since, BIO_SCOPE, new Date(`${since}T00:00:00Z`)]
     )
-    return rows[0] as { views: number; unique_views: number; clicks: number }
+    return rows[0] as {
+      views: number
+      unique_views: number
+      /** Through short links. */
+      clicks: number
+      /** On every other block. */
+      direct_clicks: number
+    }
   }
 
   /** Delete deduplication rows older than the retention window. */
@@ -387,7 +488,7 @@ export class AnalyticsService {
   }
 
   /**
-   * Daily clicks and countries as flat rows, for one link (by primary code or
+   * Daily clicks and their breakdowns as flat rows, for one link (by primary code or
    * alias) or for all of them.
    */
   async getExportRows(shortCode?: string): Promise<AnalyticsExportRow[]> {
@@ -405,6 +506,9 @@ export class AnalyticsService {
          SELECT url_id, alias_id, bucket_date, 'country', country_code,
                 clicks_count, NULL
          FROM click_country_analytics
+         UNION ALL
+         SELECT url_id, alias_id, bucket_date, dimension, value, clicks_count, NULL
+         FROM click_dimension_analytics
        )
        SELECT f.day::text, l.short_code, f.alias_id, a.alias_code,
               f.dimension, f.value, f.clicks_count AS clicks, f.uniques
@@ -458,7 +562,7 @@ export class AnalyticsService {
     const hourFloor = now.getTime() - 48 * 3_600_000
     const dayFloor = now.getTime() - 90 * 86_400_000
 
-    const [aliasRes, bucketRes, countryRes] = await Promise.all([
+    const [aliasRes, bucketRes, countryRes, dimensionRes] = await Promise.all([
       this.pool.query(
         "SELECT id, alias_code FROM url_aliases WHERE url_id = $1 ORDER BY created_at",
         [urlId]
@@ -476,10 +580,17 @@ export class AnalyticsService {
          GROUP BY alias_id, country_code`,
         [urlId]
       ),
+      this.pool.query(
+        `SELECT alias_id, dimension, value, SUM(clicks_count)::int AS clicks
+         FROM click_dimension_analytics WHERE url_id = $1
+         GROUP BY alias_id, dimension, value ORDER BY clicks DESC, value`,
+        [urlId]
+      ),
     ])
 
     const buckets = bucketRes.rows as BucketRow[]
     const countries = countryRes.rows as CountryRow[]
+    const dimensions = dimensionRes.rows as DimensionRow[]
 
     const scopeDefs: { key: string; aliasId: number; label: string }[] = [
       { key: "link", aliasId: LINK_SCOPE, label: "All routes" },
@@ -512,6 +623,12 @@ export class AnalyticsService {
 
       const daySeries = mine.filter((b) => b.bucket_type === "day")
       const totalClicks = daySeries.reduce((s, b) => s + b.clicks_count, 0)
+      const breakdown = (dimension: DimensionRow["dimension"]) =>
+        dimensions
+          .filter(
+            (d) => d.alias_id === def.aliasId && d.dimension === dimension
+          )
+          .map(({ value, clicks }) => ({ value, clicks }))
       const uniqueToday =
         daySeries.find(
           (b) => utcDateString(new Date(b.bucket_start)) === todayStr
@@ -530,6 +647,8 @@ export class AnalyticsService {
           .filter((c) => c.alias_id === def.aliasId)
           .map((c) => ({ countryCode: c.country_code, clicks: c.clicks }))
           .sort((a, b) => b.clicks - a.clicks),
+        referrers: breakdown("referrer"),
+        devices: breakdown("device"),
       }
     })
 

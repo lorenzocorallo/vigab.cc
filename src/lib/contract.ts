@@ -125,7 +125,7 @@ export const contract = c.router(
         200: c.otherResponse({ contentType: "text/csv", body: z.string() }),
       },
       summary:
-        "Download daily clicks and countries as CSV, for one or all links",
+        "Download daily clicks and their breakdowns as CSV, for one or all links",
     },
     importLinks: {
       method: "POST",

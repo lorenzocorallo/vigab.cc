@@ -12,6 +12,13 @@ export interface LinkAccess {
   protected: boolean
 }
 
+/** One failed check can be a short outage, so it takes two days in a row. */
+export const BROKEN_AFTER = 2
+
+export function isBroken(link: Pick<UrlRecord, "check_failures">) {
+  return link.check_failures >= BROKEN_AFTER
+}
+
 type LinkWindow = { active_from: Date | null; expires_at: Date | null }
 
 export type LinkState = "scheduled" | "online" | "expired" | "used-up"
