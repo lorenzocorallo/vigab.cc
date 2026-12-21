@@ -129,7 +129,9 @@ const handler = createNextHandler(
       if (!auth.ok) return auth.response
       const urlRecord = await urlService.getUrlByShortCode(params.shortCode)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
-      const deleted = await urlService.removeTag(urlRecord.id, params.tagName)
+      // ts-rest passes path params still percent-encoded.
+      const tagName = decodeURIComponent(params.tagName)
+      const deleted = await urlService.removeTag(urlRecord.id, tagName)
       if (!deleted) return { status: 404, body: { error: "Tag not found" } }
       return { status: 204, body: undefined }
     },

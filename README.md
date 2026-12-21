@@ -130,6 +130,20 @@ For local dashboard work without an IdP, set both `NODE_ENV=development` and
 `ALLOW_ANONYMOUS_LOCAL_ADMIN=true`. This development-only opt-in bypasses the
 session check locally and is strictly ignored in production.
 
+## MCP server
+
+AI agents can manage links and the bio page through `https://<DOMAIN>/api/mcp`
+(Streamable HTTP). Set `MCP_TOKEN` (at least 32 characters, e.g.
+`openssl rand -hex 32`) to turn it on, then add it to a client:
+
+```bash
+claude mcp add --transport http --scope user vigab https://vigab.cc/api/mcp \
+  --header "Authorization: Bearer $MCP_TOKEN"
+```
+
+The token grants full admin access; change it to revoke it. Clients that only
+support OAuth (such as claude.ai connectors) are not supported.
+
 ## Commands
 
 ```bash

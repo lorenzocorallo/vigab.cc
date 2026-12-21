@@ -36,6 +36,7 @@ src/app/auth/logout/route.ts          session logout
 src/app/session/route.ts              session inspection endpoint
 src/app/(bio)/page.tsx          public bio page, also served at /links
 src/app/bio-assets/[name]/route.ts    uploaded bio images, read from PostgreSQL
+src/app/api/mcp/route.ts              MCP endpoint; tools in src/lib/mcp-server.ts
 src/app/api/route.tsx                 Scalar API docs at /api
 src/app/openapi.json/route.ts         OpenAPI doc generated from contract
 src/app/(bio)/contact.vcf/route.ts   public contact card, only when enabled in the editor
@@ -65,7 +66,7 @@ src/hooks/urls.ts            TanStack Query hooks for the dashboard
 
 ### Change cascade
 
-When changing an API: update `contract.ts` → `validations.ts`/`schemas.ts` → `url-service.ts` or `analytics-service.ts` → `src/app/api/[...ts-rest]/route.ts`. Schema changes go in `DATABASE_BOOTSTRAP_SQL` in `db-schema.ts` as idempotent SQL. Every mutation that changes which code resolves where must call `revalidateUrlCodes()` with the affected codes.
+When changing an API: update `contract.ts` → `validations.ts`/`schemas.ts` → `url-service.ts` or `analytics-service.ts` → `src/app/api/[...ts-rest]/route.ts` → `mcp-server.ts`. Schema changes go in `DATABASE_BOOTSTRAP_SQL` in `db-schema.ts` as idempotent SQL. Every mutation that changes which code resolves where must call `revalidateUrlCodes()` with the affected codes.
 
 ## Database
 
@@ -90,6 +91,8 @@ Schema changes go in `DATABASE_BOOTSTRAP_SQL` in `db-schema.ts` as idempotent SQ
 OIDC with PKCE `S256` (`openid-client` v6) and encrypted cookies (`iron-session` v9, default TTL 1 day via `SESSION_TTL_DAYS`) in `src/lib/auth.ts`. Supports both public and confidential clients (`OIDC_CLIENT_SECRET` optional), and maps `ROLES_CLAIM` (default `groups`) onto `admin`, `urls`, `bio`, and `viewer` roles. `ALLOWED_EMAILS` restricts which accounts can receive any role (and grants `admin` when no `ROLE_*` variables are set); with neither configured nobody receives a role. Roles are stored in the session at sign-in, so the TTL bounds how long a role revoked in the IdP keeps working.
 
 For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` while `NODE_ENV=development`. Both conditions are required; in production `/admin`, Server Actions (`src/lib/actions.ts`), and `/api/*` (`src/app/api/[...ts-rest]/route.ts`) always require an authenticated session with the appropriate `urls:read` / `urls:write` permissions and fail closed if OIDC is unconfigured.
+
+`/api/mcp` authenticates with the `MCP_TOKEN` bearer token (off when unset) and calls the REST handlers in-process as admin through `internalAdmin`; the token is not accepted anywhere else.
 
 ## Routing and URL behaviour
 
@@ -121,7 +124,7 @@ Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `r
 - Access policy (at least one required to sign in): `ALLOWED_EMAILS` (comma-separated), `ROLE_*`.
 - Domain/port: `DOMAIN` (default `vigab.cc`), `PORT` (default `6111`).
 - Database: `DB_URL` or `DATABASE_URL`; or component vars (default `DB_PORT=5432`).
-- Optional: `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `GEO_COUNTRY_HEADER`.
+- Optional: `MCP_TOKEN` (min 32 chars, turns on `/api/mcp`), `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `GEO_COUNTRY_HEADER`.
 
 ## Conventions
 
