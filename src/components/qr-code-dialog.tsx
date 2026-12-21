@@ -142,15 +142,19 @@ export function QrCodeDialog({
           </div>
         </div>
         <DialogFooter>
-          <a
-            href={downloadUrl ?? undefined}
-            download={downloadUrl ? `polinet-qr-${targetCode}.png` : undefined}
-          >
-            <Button className="w-full" disabled={!downloadUrl}>
+          {downloadUrl ? (
+            <Button asChild className="w-full sm:w-auto">
+              <a href={downloadUrl} download={`polinet-qr-${targetCode}.png`}>
+                <Download className="h-4 w-4" />
+                Download QR Code
+              </a>
+            </Button>
+          ) : (
+            <Button className="w-full sm:w-auto" disabled>
               <Download className="h-4 w-4" />
               Download QR Code
             </Button>
-          </a>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
