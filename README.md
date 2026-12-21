@@ -130,6 +130,34 @@ For local dashboard work without an IdP, set both `NODE_ENV=development` and
 `ALLOW_ANONYMOUS_LOCAL_ADMIN=true`. This development-only opt-in bypasses the
 session check locally and is strictly ignored in production.
 
+## MCP server
+
+AI agents can manage links and the bio page through `https://<DOMAIN>/api/mcp`
+(Streamable HTTP). Sign-in goes through your OIDC provider, and the signed-in
+user gets the same roles as in the dashboard.
+
+One-time setup in [Pocket ID](https://pocket-id.org/docs/guides/apis):
+
+1. Under **Configuration → Features**, turn on **APIs** and **Client ID
+   metadata documents**.
+2. Under **Configuration → OIDC → Allowed metadata document URLs**, add
+   `https://claude.ai/oauth/claude-code-client-metadata` (Claude Code) and
+   `https://claude.ai/oauth/mcp-oauth-client-metadata` (claude.ai).
+3. Under **APIs**, add an API with resource URI `https://<DOMAIN>/api/mcp` and a
+   permission with key `mcp`.
+4. On that API's **Metadata documents** tab, give the two clients access **on
+   behalf of people**, with the `mcp` permission.
+
+Then add the server and sign in:
+
+```bash
+claude mcp add --transport http --scope user vigab https://vigab.cc/api/mcp
+claude mcp login vigab               # over SSH or on a VM: add --no-browser
+```
+
+In claude.ai, add the same URL as a custom connector. Clients without a metadata
+document need an OIDC client registered in Pocket ID.
+
 ## Commands
 
 ```bash

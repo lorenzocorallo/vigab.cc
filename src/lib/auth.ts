@@ -6,6 +6,7 @@ import {
 import { cookies } from "next/headers"
 import * as client from "openid-client"
 import { env } from "@/env"
+import { mcpCaller } from "./internal-caller"
 
 const DEFAULT_SCOPE = "openid profile email"
 const DEFAULT_ROLES_CLAIM = "groups"
@@ -411,6 +412,11 @@ export type AuthContext =
  * OIDC or `SESSION_SECRET` is missing outside local anonymous development mode.
  */
 export async function getAuthContext(): Promise<AuthContext> {
+  const mcpRoles = mcpCaller.getStore()
+  if (mcpRoles) {
+    return { authenticated: true, role: mcpRoles[0] ?? null, roles: mcpRoles }
+  }
+
   if (isAnonymousLocalAdminAllowed()) {
     return {
       authenticated: true,

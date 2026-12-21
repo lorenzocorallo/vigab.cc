@@ -261,8 +261,8 @@ export function makeBioBlockSchema<T extends z.ZodRawShape>(metadata: T) {
     )
     .refine(
       (b) =>
-        b.starts_at === null ||
-        b.ends_at === null ||
+        !b.starts_at ||
+        !b.ends_at ||
         new Date(b.starts_at) < new Date(b.ends_at),
       "End must follow start"
     )
