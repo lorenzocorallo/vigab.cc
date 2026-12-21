@@ -61,6 +61,7 @@ src/lib/api-auth.ts          REST API session/role authorization helper
 src/lib/schemas.ts           Zod types for DB rows and API responses
 src/lib/validations.ts       Zod input schemas (create, patch, tags)
 src/lib/bio-service.ts       all DB operations on bio pages, blocks and uploads
+src/lib/links-csv.ts         CSV export and import of links (`csv.ts` holds the format)
 src/lib/qr-config.ts         QR option source of truth
 src/env.ts                   @t3-oss/env-nextjs validated env definition
 src/hooks/urls.ts            TanStack Query hooks for the dashboard
@@ -82,7 +83,7 @@ Tables and their cascade behaviour:
 - `url_tags` — tags per URL.
 - `bio_pages` / `bio_blocks` — the bio page (`style` JSONB holds the look options) and its ordered blocks.
 - `bio_assets` — uploaded bio images (max 1 MiB); unused ones are purged a day later, on the next upload.
-- `click_analytics_buckets` — aggregated click + unique-visitor counts per (url_id, alias_id, bucket_type, bucket_start). `alias_id = -2` tracks clicks from the bio page, `-1` is the link-wide scope, `0` is the primary code, and `>0` is a specific alias id.
+- `click_analytics_buckets` — aggregated click + unique-visitor counts per (url_id, alias_id, bucket_type, bucket_start). `alias_id = -3` tracks scans of our QR codes, `-2` clicks from the bio page, `-1` is the link-wide scope, `0` is the primary code, and `>0` is a specific alias id.
 - `click_country_analytics` — per-day country breakdown (no PII stored).
 - `bio_page_views` / `bio_page_view_dedup` — daily bio page view totals and their same-day dedup hashes (purged with the click ones).
 - `daily_unique_click_dedup` — transient HMAC hashes used for same-day unique dedup; purged after `DEDUP_RETENTION_DAYS` (1 day). IPs and User-Agents are **never written to any table**.
@@ -105,6 +106,8 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 - Short URLs are always `https://${env.NEXT_PUBLIC_DOMAIN}/${short_code}`. `NEXT_PUBLIC_DOMAIN` is read from `process.env.DOMAIN` in `src/env.ts`; setting only `NEXT_PUBLIC_DOMAIN` is ineffective.
 - Custom codes: 2–25 chars `[a-zA-Z0-9_-]`; `admin`, `api`, `auth`, `privacy`, `session`, `_next` are reserved for new codes/aliases/renames (`RESERVED_SHORT_CODES` in `validations.ts`). Generated codes: 8-char nanoid. Alias codes use the same validation and are checked against both primary codes and other aliases. Generated codes are redrawn up to 5 times on collision.
 - Access rules live on `urls` and apply to the primary code and every alias: `active_from`/`expires_at`, `max_clicks`, `password_hash`, and `fallback_url` for when the link is not available. The cached target carries only the rules: check dates per request, take limited clicks with `consumeLimitedClick()` before redirecting, and never reveal the destination of a protected or limited link to `HEAD`, crawlers or prefetches.
+- The query string of a short URL is forwarded to the destination (`forwardQuery()` in `redirect-url.ts`), except our own `?src=bio` / `?src=qr` marker, which picks the analytics source scope.
+- `/<code>+` previews the destination without counting a click; it hides protected, limited and offline ones.
 - `PUT`/`PATCH`/`DELETE` on `/urls/:shortCode` targets the **primary** code; they do not work via alias.
 - The dashboard's link editor sends only what changed to `editUrlAction`, which applies it in one transaction (`urlService.editUrl()`). Server Actions must return expected errors, not throw them: Next hides thrown messages in production.
 - Click recording is fire-and-forget (`recordClickSafely` never throws; errors only log).

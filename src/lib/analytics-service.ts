@@ -3,21 +3,30 @@ import type { Pool } from "pg"
 import { env } from "@/env"
 import { getPool } from "./db"
 import { UNKNOWN_COUNTRY } from "./geo"
+import type { ClickSource } from "./redirect-url"
 import {
   AnalyticsResult,
   type AnalyticsResult as AnalyticsResultType,
 } from "./schemas"
 
 // ── Scope sentinels (stored in the `alias_id` column) ────────────────────────
-// Each click belongs to its route and the whole link, plus the bio source
+// Each click belongs to its route and the whole link, plus the bio or QR source
 // when applicable. Each scope deduplicates unique visitors independently:
+//   -3 → scans of our QR codes (across all routes)
 //   -2 → clicks from the bio page (across all routes)
 //   -1 → the entire link (any of its routes)
 //    0 → the primary short_code route
 //   >0 → a specific alias (url_aliases.id)
+export const QR_SCOPE = -3
 export const BIO_SCOPE = -2
 export const LINK_SCOPE = -1
 export const PRIMARY_SCOPE = 0
+
+/** Sources with their own scope, marked with `?src=` on the short URL. */
+const SOURCE_SCOPES = {
+  bio: { aliasId: BIO_SCOPE, label: "From bio page" },
+  qr: { aliasId: QR_SCOPE, label: "From QR codes" },
+} as const satisfies Record<ClickSource, { aliasId: number; label: string }>
 
 // Deduplication rows only need to survive for same-day dedup. We keep today and
 // yesterday (≈24–48h) as a small buffer around the UTC day boundary, then purge.
@@ -110,9 +119,20 @@ export interface RecordClickInput {
   userAgent: string
   /** Country code or "Unknown". */
   country: string
-  fromBio?: boolean
+  source?: ClickSource | null
   /** Injectable clock for tests. */
   at?: Date
+}
+
+export interface AnalyticsExportRow {
+  day: string
+  short_code: string
+  /** "link", "primary", "source:…" or an alias code. */
+  scope: string
+  dimension: string
+  value: string
+  clicks: number
+  uniques: number | null
 }
 
 export class AnalyticsService {
@@ -179,8 +199,11 @@ export class AnalyticsService {
       { aliasId: input.aliasId, token: `${input.urlId}:${input.aliasId}` },
       { aliasId: LINK_SCOPE, token: `${input.urlId}:link` },
     ]
-    if (input.fromBio)
-      scopes.push({ aliasId: BIO_SCOPE, token: `${input.urlId}:bio` })
+    if (input.source)
+      scopes.push({
+        aliasId: SOURCE_SCOPES[input.source].aliasId,
+        token: `${input.urlId}:${input.source}`,
+      })
     const hashes = scopes.map(({ token }) =>
       computeDailyVisitorHash(secret, {
         scopeToken: token,
@@ -364,6 +387,50 @@ export class AnalyticsService {
   }
 
   /**
+   * Daily clicks and countries as flat rows, for one link (by primary code or
+   * alias) or for all of them.
+   */
+  async getExportRows(shortCode?: string): Promise<AnalyticsExportRow[]> {
+    const { rows } = await this.pool.query(
+      `WITH links AS (
+         SELECT id, short_code FROM urls
+         WHERE $1::text IS NULL OR short_code = $1
+           OR id = (SELECT url_id FROM url_aliases WHERE alias_code = $1)
+       ), facts AS (
+         SELECT url_id, alias_id, (bucket_start AT TIME ZONE 'UTC')::date AS day,
+                'total' AS dimension, '' AS value, clicks_count,
+                unique_estimated_count AS uniques
+         FROM click_analytics_buckets WHERE bucket_type = 'day'
+         UNION ALL
+         SELECT url_id, alias_id, bucket_date, 'country', country_code,
+                clicks_count, NULL
+         FROM click_country_analytics
+       )
+       SELECT f.day::text, l.short_code, f.alias_id, a.alias_code,
+              f.dimension, f.value, f.clicks_count AS clicks, f.uniques
+       FROM facts f JOIN links l ON l.id = f.url_id
+       LEFT JOIN url_aliases a ON a.id = f.alias_id AND f.alias_id > 0
+       ORDER BY f.day, l.short_code, f.alias_id, f.dimension DESC, f.value`,
+      [shortCode ?? null]
+    )
+    const source = new Map<number, string>(
+      Object.entries(SOURCE_SCOPES).map(([key, { aliasId }]) => [
+        aliasId,
+        `source:${key}`,
+      ])
+    )
+    return rows.map(({ alias_id, alias_code, ...row }) => ({
+      ...row,
+      scope:
+        alias_id === LINK_SCOPE
+          ? "link"
+          : alias_id === PRIMARY_SCOPE
+            ? "primary"
+            : (source.get(alias_id) ?? alias_code ?? "removed alias"),
+    }))
+  }
+
+  /**
    * Build the aggregated analytics payload for a short code (its primary route,
    * every alias, the link total and the bio source, when present).
    * Returns null if the code is unknown.
@@ -423,12 +490,9 @@ export class AnalyticsService {
         label: `/${r.alias_code}`,
       })),
     ]
-    if (buckets.some((b) => b.alias_id === BIO_SCOPE)) {
-      scopeDefs.push({
-        key: "source:bio",
-        aliasId: BIO_SCOPE,
-        label: "From bio page",
-      })
+    for (const [source, scope] of Object.entries(SOURCE_SCOPES)) {
+      if (buckets.some((b) => b.alias_id === scope.aliasId))
+        scopeDefs.push({ key: `source:${source}`, ...scope })
     }
 
     const todayStr = utcDateString(now)

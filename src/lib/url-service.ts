@@ -372,6 +372,16 @@ export class UrlService {
     }
   }
 
+  async getLinksForExport(): Promise<UrlRecord[]> {
+    const { rows } = await this.pool.query(
+      `SELECT u.*,
+         ARRAY(SELECT tag_name FROM url_tags WHERE url_id=u.id ORDER BY tag_name) AS tags,
+         ARRAY(SELECT alias_code FROM url_aliases WHERE url_id=u.id ORDER BY created_at,id) AS aliases
+       FROM urls u ORDER BY u.created_at, u.id`
+    )
+    return rows.map((row) => this.parseRow(row))
+  }
+
   async updateUrl(
     shortCode: string,
     originalUrl: string

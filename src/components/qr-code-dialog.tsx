@@ -2,15 +2,18 @@
 
 import { Download } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
+import { toast } from "sonner"
 import {
   getDefaultQrOptions,
+  isScannable,
   QR_OPTIONS,
   type QrOptionKey,
   type QrOptions,
+  qrColors,
 } from "@/lib/qr-config"
 import type { UrlRecord } from "@/lib/schemas"
 import { makeAliasUrl, makeShortUrl } from "@/lib/utils"
-import { QrCode } from "./qr-code"
+import { QrCode, qrSvg } from "./qr-code"
 import { Button } from "./ui/button"
 import {
   Dialog,
@@ -20,6 +23,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog"
+import { Input } from "./ui/input"
+import { Label } from "./ui/label"
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs"
 
 export interface QrCodeDialogProps {
@@ -51,6 +56,19 @@ export function QrCodeDialog({
     return null
   }, [imageData])
 
+  const downloadSvg = async (data: string, name: string) => {
+    try {
+      const href = URL.createObjectURL(await qrSvg(data, options))
+      Object.assign(document.createElement("a"), {
+        href,
+        download: name,
+      }).click()
+      setTimeout(() => URL.revokeObjectURL(href), 10_000)
+    } catch {
+      toast.error("Failed to create the SVG")
+    }
+  }
+
   const handleOptionChange = <K extends QrOptionKey>(
     key: K,
     value: QrOptions[K]
@@ -64,6 +82,9 @@ export function QrCodeDialog({
   if (!url) return null
   const targetCode = aliasCode ?? url.short_code
   const shortUrl = aliasCode ? makeAliasUrl(aliasCode) : makeShortUrl(url)
+  // Lets the analytics tell scans from clicks; the redirect drops it.
+  const qrUrl = `${shortUrl}?src=qr`
+  const { color, background } = qrColors(options)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -123,6 +144,56 @@ export function QrCodeDialog({
                 ))}
               </div>
             ))}
+
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-end gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="qr-color">Code color</Label>
+                  <Input
+                    id="qr-color"
+                    type="color"
+                    value={color}
+                    onChange={(e) =>
+                      setOptions({ ...options, color: e.target.value })
+                    }
+                    className="w-20 p-1"
+                  />
+                </div>
+                {options.background === "color" && (
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="qr-background">Background color</Label>
+                    <Input
+                      id="qr-background"
+                      type="color"
+                      value={options.backgroundColor}
+                      onChange={(e) =>
+                        setOptions({
+                          ...options,
+                          backgroundColor: e.target.value,
+                        })
+                      }
+                      className="w-20 p-1"
+                    />
+                  </div>
+                )}
+                {options.color && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setOptions({ ...options, color: null })}
+                  >
+                    Reset color
+                  </Button>
+                )}
+              </div>
+              {!isScannable(color, background) && (
+                <p className="text-xs text-destructive" aria-live="polite">
+                  Many phones may not read these colors. Use a dark code on a
+                  light background.
+                </p>
+              )}
+            </div>
           </div>
 
           {/* Preview Panel */}
@@ -132,7 +203,7 @@ export function QrCodeDialog({
                 Preview
               </h3>
               <QrCode
-                url={shortUrl}
+                url={qrUrl}
                 options={options}
                 size={1024}
                 onImageData={setImageData}
@@ -142,17 +213,24 @@ export function QrCodeDialog({
           </div>
         </div>
         <DialogFooter>
+          <Button
+            variant="outline"
+            onClick={() => downloadSvg(qrUrl, `polinet-qr-${targetCode}.svg`)}
+          >
+            <Download className="h-4 w-4" />
+            Download SVG
+          </Button>
           {downloadUrl ? (
             <Button asChild className="w-full sm:w-auto">
               <a href={downloadUrl} download={`qr-${targetCode}.png`}>
                 <Download className="h-4 w-4" />
-                Download QR Code
+                Download PNG
               </a>
             </Button>
           ) : (
             <Button className="w-full sm:w-auto" disabled>
               <Download className="h-4 w-4" />
-              Download QR Code
+              Download PNG
             </Button>
           )}
         </DialogFooter>

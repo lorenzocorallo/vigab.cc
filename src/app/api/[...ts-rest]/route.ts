@@ -1,5 +1,6 @@
 import { createNextHandler } from "@ts-rest/serverless/next"
 import type { NextRequest } from "next/server"
+import { env } from "@/env"
 import { analyticsService } from "@/lib/analytics-service"
 import { authorizeApi, UNAUTHENTICATED_RESPONSE } from "@/lib/api-auth"
 import {
@@ -12,6 +13,8 @@ import { revalidateBio } from "@/lib/bio-cache"
 import { bioHandlers } from "@/lib/bio-handlers"
 import { BioError } from "@/lib/bio-service"
 import { contract } from "@/lib/contract"
+import { toCsv } from "@/lib/csv"
+import { type ImportRow, linksToCsv, parseLinksCsv } from "@/lib/links-csv"
 import { revalidateUrlCodes } from "@/lib/url-cache"
 import { BioLinkMergeForbiddenError, urlService } from "@/lib/url-service"
 
@@ -232,6 +235,93 @@ const handler = createNextHandler(
       const analytics = await analyticsService.getAnalytics(params.shortCode)
       if (!analytics) return { status: 404, body: { error: "URL not found" } }
       return { status: 200, body: analytics }
+    },
+
+    exportLinks: async (_, { responseHeaders }) => {
+      const auth = await authorizeApi(canReadUrls)
+      if (!auth.ok) return auth.response
+      responseHeaders.set(
+        "Content-Disposition",
+        'attachment; filename="links.csv"'
+      )
+      return {
+        status: 200,
+        body: linksToCsv(await urlService.getLinksForExport(), env.DOMAIN),
+      }
+    },
+
+    exportAnalytics: async ({ query }, { responseHeaders }) => {
+      const auth = await authorizeApi(canReadUrls)
+      if (!auth.ok) return auth.response
+      const rows = await analyticsService.getExportRows(query.shortCode)
+      responseHeaders.set(
+        "Content-Disposition",
+        `attachment; filename="analytics${query.shortCode ? `-${query.shortCode}` : ""}.csv"`
+      )
+      return {
+        status: 200,
+        body: toCsv(
+          [
+            "date",
+            "short_code",
+            "scope",
+            "dimension",
+            "value",
+            "clicks",
+            "unique_estimated",
+          ],
+          rows.map((row) => [
+            row.day,
+            row.short_code,
+            row.scope,
+            row.dimension,
+            row.value,
+            row.clicks,
+            row.uniques,
+          ])
+        ),
+      }
+    },
+
+    importLinks: async ({ body }) => {
+      const auth = await authorizeApi(canWriteUrls)
+      if (!auth.ok) return auth.response
+      const message = (error: unknown) =>
+        error instanceof Error ? error.message : "Failed to import"
+      let rows: ImportRow[]
+      try {
+        rows = parseLinksCsv(body.csv)
+      } catch (error) {
+        return { status: 400, body: { error: message(error) } }
+      }
+      // Each link stands alone: one bad row must not undo the others.
+      const created: string[] = []
+      const errors: { line: number; error: string }[] = []
+      const changed: string[] = []
+      for (const row of rows) {
+        if ("error" in row) {
+          errors.push(row)
+          continue
+        }
+        const { url, shortCode, aliases, tags, ...access } = row.input
+        try {
+          const link = await urlService.createShortUrl(
+            url,
+            shortCode,
+            aliases,
+            tags,
+            canWriteBio(auth.caller.roles),
+            access
+          )
+          created.push(link.short_code)
+          changed.push(link.short_code, ...link.aliases)
+        } catch (error) {
+          errors.push({ line: row.line, error: message(error) })
+        }
+      }
+      revalidateUrlCodes(changed)
+      if (created.length) revalidateBio()
+      return { status: 200, body: { created, errors } }
     },
 
     bio: bioHandlers,

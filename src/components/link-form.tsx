@@ -19,6 +19,7 @@ import { DialogFooter } from "./ui/dialog"
 import { Input } from "./ui/input"
 import { Label } from "./ui/label"
 import { Switch } from "./ui/switch"
+import { UtmFields } from "./utm-fields"
 
 export type LinkFormValues = {
   url: string
@@ -103,6 +104,10 @@ export function LinkForm({
     "aria-describedby": errors[field] ? `${id}-${field}-error` : undefined,
   })
 
+  const typed = url.trim()
+  // "example.com/page" is a natural thing to paste; make it a real URL.
+  const destination =
+    typed && !/^[a-z][a-z\d+.-]*:/i.test(typed) ? `https://${typed}` : typed
   const code = shortCode.trim()
   // The original code was typed over, rather than swapped with an alias.
   const renamed =
@@ -170,10 +175,6 @@ export function LinkForm({
     if (submitting) return
     setFormError(null)
 
-    const typed = url.trim()
-    // "example.com/page" is a natural thing to paste; make it a real URL.
-    const destination =
-      typed && !/^[a-z][a-z\d+.-]*:/i.test(typed) ? `https://${typed}` : typed
     const urlError = destination
       ? firstError(destinationSchema.safeParse(destination))
       : "Enter the address this link should open"
@@ -239,6 +240,13 @@ export function LinkForm({
           placeholder="https://example.com/page"
         />
         <FieldError id={`${id}-url-error`} error={errors.url} />
+        <UtmFields
+          url={destination}
+          onChange={(value) => {
+            setUrl(value)
+            setError("url")
+          }}
+        />
       </div>
 
       <div className="flex flex-col gap-1.5">

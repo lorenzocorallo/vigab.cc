@@ -2,7 +2,8 @@ import { after } from "next/server"
 import { analyticsService, PRIMARY_SCOPE } from "@/lib/analytics-service"
 import { getCountryFromHeaders } from "@/lib/geo"
 import { type LinkAccess, windowState } from "@/lib/link-access"
-import { limitedClicksPage, passwordPage } from "@/lib/link-pages"
+import { limitedClicksPage, passwordPage, previewPage } from "@/lib/link-pages"
+import { clickSource, forwardQuery } from "@/lib/redirect-url"
 import { extractIp, isVisit } from "@/lib/request-ip"
 import { resolveClickTargetCached } from "@/lib/url-cache"
 import { type ClickTarget, urlService } from "@/lib/url-service"
@@ -52,7 +53,11 @@ function isOnline({ activeFrom, expiresAt }: LinkAccess) {
 
 /** Redirect to the destination and count the click after the response. */
 function openLink(request: Request, shortCode: string, target: ClickTarget) {
-  const response = redirectTo(request, new URL(target.originalUrl).href)
+  const { searchParams } = new URL(request.url)
+  const response = redirectTo(
+    request,
+    forwardQuery(target.originalUrl, searchParams)
+  )
   if (request.method === "HEAD") return response
 
   // Read request metadata transiently. The IP and User-Agent live only inside
@@ -62,7 +67,7 @@ function openLink(request: Request, shortCode: string, target: ClickTarget) {
   const ip = extractIp(h)
   const userAgent = h.get("user-agent") ?? ""
   const country = getCountryFromHeaders(h)
-  const fromBio = new URL(request.url).searchParams.get("src") === "bio"
+  const source = clickSource(searchParams)
 
   // Keep the redirect fast and resilient: writes run after the response using
   // the already-resolved IDs, and a failure here must never break the
@@ -87,15 +92,37 @@ function openLink(request: Request, shortCode: string, target: ClickTarget) {
       ip,
       userAgent,
       country,
-      fromBio: fromBio && credited !== undefined,
+      source: credited === undefined ? null : source,
     })
   })
 
   return response
 }
 
+/** Answer `/<code>+`. Hidden destinations stay hidden here too. */
+async function preview(request: Request, shortCode: string) {
+  const target = await findTarget(shortCode)
+  if (!target) return shortUrlNotFound(request)
+  const { access, originalUrl } = target
+  const { search, searchParams } = new URL(request.url)
+  return previewPage(
+    `/${shortCode}${search}`,
+    access && !isOnline(access)
+      ? { hidden: "This link is not available right now." }
+      : access?.protected
+        ? { hidden: "This link is protected by a password." }
+        : access?.limited
+          ? {
+              hidden: "This link can only be opened a limited number of times.",
+            }
+          : { destination: forwardQuery(originalUrl, searchParams) }
+  )
+}
+
 export async function GET(request: Request, { params }: Props) {
   const { shortCode } = await params
+  const previewed = shortCode.match(/^(.+)(?:\+|%2B)$/i)
+  if (previewed) return preview(request, previewed[1])
   const target = await findTarget(shortCode)
   if (!target) return shortUrlNotFound(request)
 

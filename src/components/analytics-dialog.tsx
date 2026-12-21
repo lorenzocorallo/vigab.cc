@@ -1,6 +1,6 @@
 "use client"
 
-import { ChartColumn, Globe, Pointer, Users } from "lucide-react"
+import { ChartColumn, Download, Globe, Pointer, Users } from "lucide-react"
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
@@ -242,6 +242,15 @@ export function AnalyticsDialog({ open, url, onClose }: AnalyticsDialogProps) {
         )}
 
         <DialogFooter>
+          <Button asChild variant="outline">
+            <a
+              href={`/api/export/analytics?shortCode=${url.short_code}`}
+              download
+            >
+              <Download />
+              Download CSV
+            </a>
+          </Button>
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>

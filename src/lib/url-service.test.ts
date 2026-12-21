@@ -345,7 +345,7 @@ describe("UrlService (PostgreSQL)", () => {
       userAgent: "ua",
       country: "IT",
       at,
-      fromBio: true,
+      source: "bio" as const,
     })
 
     const keep = await ctx.service.createShortUrl(
