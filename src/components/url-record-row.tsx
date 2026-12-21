@@ -1,343 +1,225 @@
 import {
-  ArrowRight,
   ChartColumn,
   Copy,
+  CornerDownRight,
   Edit,
-  GitBranch,
   Pointer,
   QrCode,
   Star,
   Trash2,
 } from "lucide-react"
+import { env } from "@/env"
 import { copyToClipboard } from "@/lib/clipboard"
 import type { UrlRecord } from "@/lib/schemas"
-import { getTagColor, makeShortUrl, relativeTime } from "@/lib/utils"
-import { Badge } from "./ui/badge"
-import { Button } from "./ui/button"
+import { displayUrl, makeShortUrl, relativeTime } from "@/lib/utils"
+import { IconButton } from "./icon-button"
+import { TagChip } from "./tag-chip"
 import { TableCell, TableRow } from "./ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip"
 
+/** Aliases named in a row; the others are summed up as "+N". */
+const VISIBLE_ALIASES = 2
+
 export type UrlRecordRowProps = {
   url: UrlRecord
-  canWrite?: boolean
-  onCopy: (url: UrlRecord) => void
+  canWrite: boolean
+  /** Current search, so a link found through an alias shows that alias. */
+  search?: string
   onDelete: (url: UrlRecord) => void
   onEdit: (url: UrlRecord) => void
   onQrCode: (url: UrlRecord) => void
   onToggleStar: (url: UrlRecord) => void
-  onAliasStats: (url: UrlRecord) => void
+  onAliases: (url: UrlRecord) => void
   onAnalytics: (url: UrlRecord) => void
-}
-
-function TagBadges({ tags }: { tags: string[] }) {
-  if (!tags || tags.length === 0) return null
-  return (
-    <>
-      {tags.map((tag) => {
-        const c = getTagColor(tag)
-        return (
-          <Tooltip key={tag}>
-            <TooltipTrigger asChild>
-              <span
-                style={{
-                  backgroundColor: c.bg,
-                  color: c.text,
-                  border: `1px solid ${c.border}`,
-                }}
-                className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium max-w-[9rem] truncate cursor-default select-none transition-opacity hover:opacity-80"
-              >
-                {tag}
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="top">{tag}</TooltipContent>
-          </Tooltip>
-        )
-      })}
-    </>
-  )
+  onTag: (tag: string) => void
 }
 
 function StarButton({
-  starred,
-  disabled,
-  onClick,
-}: {
-  starred: boolean
-  disabled?: boolean
-  onClick: () => void
-}) {
+  url,
+  canWrite,
+  onToggleStar,
+}: Pick<UrlRecordRowProps, "url" | "canWrite" | "onToggleStar">) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="focus:outline-none transition-transform hover:scale-110 active:scale-95 disabled:pointer-events-none"
-      aria-label={starred ? "Unstar URL" : "Star URL"}
-      title={
-        disabled
-          ? starred
-            ? "Starred"
-            : "Not starred"
-          : starred
-            ? "Remove from starred"
-            : "Mark as starred"
-      }
+    <IconButton
+      label={url.is_starred ? "Remove star" : "Add star"}
+      aria-pressed={url.is_starred}
+      disabled={!canWrite}
+      onClick={() => onToggleStar(url)}
     >
       <Star
-        className="h-4 w-4"
-        style={
-          starred
-            ? { fill: "#facc15", stroke: "#ca8a04" }
-            : { fill: "transparent", stroke: "currentColor", opacity: 0.4 }
+        className={
+          url.is_starred
+            ? "fill-yellow-400 stroke-yellow-500"
+            : "text-muted-foreground"
         }
       />
-    </button>
+    </IconButton>
   )
 }
 
-export function MobileRow({
-  url,
-  canWrite = true,
-  onCopy,
-  onDelete,
-  onEdit,
-  onQrCode,
-  onToggleStar,
-  onAliasStats,
-  onAnalytics,
-}: UrlRecordRowProps) {
-  const shortUrl = makeShortUrl(url)
+/** The primary link with its copy button, then its aliases and tags. */
+function ShortLink({ url, search, onAliases, onTag }: UrlRecordRowProps) {
+  const query = search?.toLowerCase()
+  const matches = (alias: string) =>
+    Number(Boolean(query) && alias.toLowerCase().includes(query as string))
+  const aliases = url.aliases.toSorted((a, b) => matches(b) - matches(a))
+  const hidden = aliases.length - VISIBLE_ALIASES
   return (
-    <div className="flex flex-col gap-1 border rounded-md py-2 px-4 min-w-0">
-      <div className="flex justify-start gap-2 items-center min-w-0">
-        <StarButton
-          starred={url.is_starred}
-          disabled={!canWrite}
-          onClick={() => onToggleStar(url)}
-        />
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 items-center gap-1">
         <a
-          href={shortUrl}
+          href={makeShortUrl(url)}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-blue-400 flex-1 min-w-0 hover:underline font-mono truncate"
+          title={makeShortUrl(url)}
+          className="truncate font-mono text-blue-400 hover:underline"
         >
-          <span className="max-sm:hidden">{shortUrl}</span>
-          <span className="sm:hidden">/{url.short_code}</span>
+          <span className="opacity-60">{env.NEXT_PUBLIC_DOMAIN}/</span>
+          {url.short_code}
         </a>
-        {url.aliases && url.aliases.length > 0 && (
-          <Badge
-            variant="outline"
-            asChild
-            className="gap-1 cursor-pointer hover:bg-accent transition-colors"
-          >
-            <button
-              type="button"
-              onClick={() => onAliasStats(url)}
-              title={`+${url.aliases.length} aliases — ${url.click_count} total clicks`}
-            >
-              <GitBranch className="h-3 w-3" />
-              {url.aliases.length}
-            </button>
-          </Badge>
-        )}
-        <Button variant="ghost" size="icon" onClick={() => onCopy(url)}>
+        <IconButton
+          label="Copy short link"
+          onClick={() => copyToClipboard(makeShortUrl(url))}
+        >
           <Copy />
-        </Button>
+        </IconButton>
       </div>
-      {url.tags && url.tags.length > 0 && (
-        <div className="flex flex-wrap gap-1 pl-6">
-          <TagBadges tags={url.tags} />
+      {aliases.length > 0 && (
+        <button
+          type="button"
+          onClick={() => onAliases(url)}
+          title="See, copy and compare every alias"
+          className="flex w-fit max-w-full items-center gap-1.5 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2"
+        >
+          <CornerDownRight className="size-3 shrink-0" />
+          <span className="shrink-0">
+            {aliases.length === 1 ? "Alias" : "Aliases"}
+          </span>
+          <span className="truncate font-mono text-foreground/80">
+            {aliases
+              .slice(0, VISIBLE_ALIASES)
+              .map((alias) => `/${alias}`)
+              .join(", ")}
+          </span>
+          {hidden > 0 && <span className="shrink-0">+{hidden} more</span>}
+        </button>
+      )}
+      {url.tags.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {url.tags.map((tag) => (
+            <TagChip key={tag} tag={tag} onClick={() => onTag(tag)} />
+          ))}
         </div>
       )}
-      <div className="flex justify-start gap-2 items-center min-w-0">
-        <ArrowRight className="text-blue-400 shrink-0" />
-        <a
-          href={url.original_url}
-          className="text-blue-400 flex-1 min-w-0 hover:underline font-mono truncate"
-          title={url.original_url}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {url.original_url}
-        </a>
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => copyToClipboard(url.original_url)}
-        >
-          <Copy />
-        </Button>
-      </div>
-      <div className="flex justify-end gap-2 items-center py-1 flex-wrap">
-        <Pointer className="h-3 w-3 text-muted-foreground" />
-        <span className="text-sm">{url.click_count}</span>
-        {url.last_clicked_at && (
-          <span className="text-xs text-muted-foreground opacity-70">
-            · {relativeTime(url.last_clicked_at)}
-          </span>
-        )}
-        <div className="flex-1" />
-        <span className="text-sm text-muted-foreground">
-          {url.created_at.toLocaleString()}
-        </span>
-        <div className="flex justify-end items-center gap-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => onAnalytics(url)}
-            title="View analytics"
-          >
-            <ChartColumn />
-          </Button>
-          <Button variant="ghost" size="icon" onClick={() => onQrCode(url)}>
-            <QrCode />
-          </Button>
-          {canWrite && (
-            <>
-              <Button variant="ghost" size="icon" onClick={() => onEdit(url)}>
-                <Edit />
-              </Button>
-              <Button variant="ghost" size="icon" onClick={() => onDelete(url)}>
-                <Trash2 className="stroke-destructive" />
-              </Button>
-            </>
-          )}
+    </div>
+  )
+}
+
+function Destination({ url }: Pick<UrlRecordRowProps, "url">) {
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      <a
+        href={url.original_url}
+        title={url.original_url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="truncate text-sm text-muted-foreground hover:text-foreground hover:underline"
+      >
+        {displayUrl(url.original_url)}
+      </a>
+      <IconButton
+        label="Copy destination"
+        onClick={() => copyToClipboard(url.original_url)}
+      >
+        <Copy />
+      </IconButton>
+    </div>
+  )
+}
+
+function Actions({
+  url,
+  canWrite,
+  onAnalytics,
+  onQrCode,
+  onEdit,
+  onDelete,
+}: UrlRecordRowProps) {
+  return (
+    <div className="flex items-center justify-end gap-1">
+      <IconButton label="Analytics" onClick={() => onAnalytics(url)}>
+        <ChartColumn />
+      </IconButton>
+      <IconButton label="QR code" onClick={() => onQrCode(url)}>
+        <QrCode />
+      </IconButton>
+      {canWrite && (
+        <>
+          <IconButton label="Edit link and aliases" onClick={() => onEdit(url)}>
+            <Edit />
+          </IconButton>
+          <IconButton label="Delete" onClick={() => onDelete(url)}>
+            <Trash2 className="stroke-destructive" />
+          </IconButton>
+        </>
+      )}
+    </div>
+  )
+}
+
+export function MobileRow(props: UrlRecordRowProps) {
+  const { url } = props
+  return (
+    <div className="flex min-w-0 flex-col gap-2 rounded-md border p-3">
+      <div className="flex min-w-0 items-start gap-1">
+        <div className="min-w-0 flex-1">
+          <ShortLink {...props} />
         </div>
+        <StarButton {...props} />
+      </div>
+      <Destination url={url} />
+      <div className="flex flex-wrap items-center justify-between gap-x-2 border-t pt-2">
+        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+          <Pointer className="size-3" />
+          {url.click_count} {url.click_count === 1 ? "click" : "clicks"} ·{" "}
+          {url.created_at.toLocaleDateString()}
+        </span>
+        <Actions {...props} />
       </div>
     </div>
   )
 }
 
-export function UrlRecordRow({
-  url,
-  canWrite = true,
-  ...props
-}: UrlRecordRowProps) {
-  const shortUrl = makeShortUrl(url)
+export function UrlRecordRow(props: UrlRecordRowProps) {
+  const { url } = props
   return (
-    <TableRow key={url.id}>
+    <TableRow>
       <TableCell>
-        <StarButton
-          starred={url.is_starred}
-          disabled={!canWrite}
-          onClick={() => props.onToggleStar(url)}
-        />
+        <StarButton {...props} />
       </TableCell>
       <TableCell>
-        <div className="flex items-center gap-2 flex-wrap">
-          <a
-            href={shortUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-400 hover:underline font-mono"
-          >
-            {shortUrl}
-          </a>
-          {url.aliases && url.aliases.length > 0 && (
-            <Badge
-              variant="outline"
-              asChild
-              className="gap-1 cursor-pointer hover:bg-accent transition-colors"
-            >
-              <button
-                type="button"
-                onClick={() => props.onAliasStats(url)}
-                title={`+${url.aliases.length} aliases — ${url.click_count} total clicks`}
-              >
-                <GitBranch className="h-3 w-3" />
-                {url.aliases.length}
-              </button>
-            </Badge>
-          )}
-          <TagBadges tags={url.tags ?? []} />
-          <Button variant="ghost" size="icon" onClick={() => props.onCopy(url)}>
-            <Copy />
-          </Button>
-        </div>
+        <ShortLink {...props} />
       </TableCell>
       <TableCell>
-        <div className="flex items-center gap-2">
-          <a
-            href={url.original_url}
-            className="text-blue-400 hover:underline font-mono truncate max-w-[20vw] xl:max-w-[500px]"
-            title={url.original_url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {url.original_url}
-          </a>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => copyToClipboard(url.original_url)}
-          >
-            <Copy />
-          </Button>
-        </div>
+        <Destination url={url} />
       </TableCell>
-      <TableCell>
+      <TableCell className="text-muted-foreground">
+        <span title={url.created_at.toLocaleString()}>
+          {url.created_at.toLocaleDateString()}
+        </span>
+      </TableCell>
+      <TableCell className="text-right">
         <Tooltip>
           <TooltipTrigger asChild>
-            <button
-              type="button"
-              className="text-sm text-muted-foreground whitespace-nowrap cursor-default"
-            >
-              {url.created_at.toLocaleDateString()}
-            </button>
+            <span className="font-medium tabular-nums">{url.click_count}</span>
           </TooltipTrigger>
-          <TooltipContent side="top">
-            {url.created_at.toLocaleString()}
-          </TooltipContent>
-        </Tooltip>
-      </TableCell>
-      <TableCell className="text-center">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="font-medium cursor-default">
-              {url.click_count}
-            </span>
-          </TooltipTrigger>
-          <TooltipContent side="top">
+          <TooltipContent>
             Last click: {relativeTime(url.last_clicked_at)}
           </TooltipContent>
         </Tooltip>
       </TableCell>
       <TableCell>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => props.onAnalytics(url)}
-            title="View analytics"
-          >
-            <ChartColumn />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => props.onQrCode(url)}
-          >
-            <QrCode />
-          </Button>
-          {canWrite && (
-            <>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => props.onEdit(url)}
-              >
-                <Edit />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => props.onDelete(url)}
-              >
-                <Trash2 className="stroke-destructive" />
-              </Button>
-            </>
-          )}
-        </div>
+        <Actions {...props} />
       </TableCell>
     </TableRow>
   )

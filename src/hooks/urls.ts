@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { useEffect } from "react"
 import { toast } from "sonner"
 import { z } from "zod"
 import {
@@ -33,31 +34,28 @@ async function fetchTags(): Promise<string[]> {
   return z.array(z.string()).parse(await response.json())
 }
 
-export function useUrls(params: UrlsQueryParams = {}) {
-  const keys = Object.values(params).map((value) => value ?? "")
+export function useUrls(
+  params: UrlsQueryParams = {},
+  { keepPrevious = false } = {}
+) {
   const query = useQuery({
-    queryKey: ["urls", ...keys],
-    queryFn: () =>
-      fetchUrls(params)
-        .then((d) => {
-          console.log(d)
-          return d
-        })
-        .catch((error) => {
-          console.error("Error fetching URLs:", error)
-          throw error
-        }),
+    queryKey: ["urls", params],
+    queryFn: () => fetchUrls(params),
     staleTime: 1000 * 60, // 1 minute
+    // Keep the current rows on screen while the next page or filter loads.
+    placeholderData: keepPrevious ? keepPreviousData : undefined,
   })
 
-  if (query.error) {
-    toast.error("Failed to fetch URLs")
-  }
+  const { error } = query
+  useEffect(() => {
+    if (error) toast.error("Failed to load your links")
+  }, [error])
 
   return {
     urls: query.data?.urls ?? [],
     pagination: query.data?.pagination,
     loading: query.isLoading,
+    updating: query.isPlaceholderData,
     error: query.error,
     refetch: query.refetch,
   }

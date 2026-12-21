@@ -33,6 +33,11 @@ export function makeAliasUrl(aliasCode: string): string {
   return `https://${env.NEXT_PUBLIC_DOMAIN}/${aliasCode}`
 }
 
+/** A URL without its scheme or trailing slash, for display only. */
+export function displayUrl(url: string): string {
+  return url.replace(/^https?:\/\//, "").replace(/\/$/, "")
+}
+
 export function relativeTime(date: Date | null | undefined): string {
   if (!date) return "never"
   const seconds = Math.floor((Date.now() - date.getTime()) / 1000)

@@ -1,7 +1,5 @@
 "use server"
 
-import type { SubmissionResult } from "@conform-to/react"
-import { parseWithZod } from "@conform-to/zod"
 import { z } from "zod"
 import {
   type AuthContext,
@@ -13,13 +11,11 @@ import {
 import { revalidateBio } from "./bio-cache"
 import { BioError } from "./bio-service"
 import { revalidateUrlCodes } from "./url-cache"
-import { urlService } from "./url-service"
+import { LinkEditError, urlService } from "./url-service"
 import {
-  aliasSchema,
-  createUrlSchema,
-  newShortCodeValidator,
+  type EditUrlInput,
+  editUrlSchema,
   shortCodeValidator,
-  tagSchema,
 } from "./validations"
 
 const UNAUTHENTICATED_ERROR = "Authentication required"
@@ -32,88 +28,10 @@ function getWriteAuthError(ctx: AuthContext): string | null {
   return null
 }
 
-async function assertCanWriteUrls(): Promise<AuthContext> {
-  const ctx = await getAuthContext()
-  const err = getWriteAuthError(ctx)
-  if (err) throw new Error(err)
-  return ctx
-}
-
 async function assertCanReadUrls(): Promise<void> {
   const ctx = await getAuthContext()
   if (!ctx.authenticated) throw new Error(UNAUTHENTICATED_ERROR)
   if (!canReadUrls(ctx.roles)) throw new Error(FORBIDDEN_READ_ERROR)
-}
-
-type FormActionState = {
-  error: string | null
-  lastResult: SubmissionResult<string[]> | null
-}
-
-function withFormError(
-  state: FormActionState,
-  submission: {
-    reply: (options: { formErrors: string[] }) => SubmissionResult<string[]>
-  },
-  error: string
-): FormActionState {
-  return {
-    ...state,
-    error,
-    lastResult: submission.reply({ formErrors: [error] }),
-  }
-}
-
-export async function createUrl(
-  prevState: FormActionState,
-  formData: FormData
-): Promise<FormActionState> {
-  const submission = parseWithZod(formData, { schema: createUrlSchema })
-  const result: FormActionState = {
-    ...prevState,
-    error: null,
-    lastResult: submission.reply(),
-  }
-
-  const auth = await getAuthContext()
-  const authError = getWriteAuthError(auth)
-  if (authError) {
-    return withFormError(result, submission, authError)
-  }
-
-  // Extract array fields submitted as field[0], field[1], …
-  const extractArray = (prefix: string) => {
-    const values: string[] = []
-    for (const [key, value] of formData.entries()) {
-      if (key.startsWith(`${prefix}[`) && typeof value === "string" && value) {
-        values.push(value)
-      }
-    }
-    return values
-  }
-
-  if (submission.status === "success") {
-    try {
-      const aliases = extractArray("aliases")
-      const created = await urlService.createShortUrl(
-        submission.value.url,
-        submission.value.shortCode,
-        aliases,
-        extractArray("tags"),
-        auth.authenticated && canWriteBio(auth.roles)
-      )
-      revalidateUrlCodes([created.short_code, ...created.aliases])
-      if (aliases.length) revalidateBio()
-      result.error = null
-    } catch (error) {
-      return withFormError(
-        result,
-        submission,
-        error instanceof Error ? error.message : "Failed to create URL"
-      )
-    }
-  }
-  return result
 }
 
 export async function deleteUrlAction(
@@ -135,107 +53,45 @@ export async function deleteUrlAction(
   }
 }
 
-export async function addTag(urlId: number, tagName: string) {
-  await assertCanWriteUrls()
-  const id = z.number().int().positive().parse(urlId)
-  const { tagName: parsedTag } = tagSchema.parse({ tagName })
-  await urlService.addTag(id, parsedTag)
-}
-
-export async function removeTag(urlId: number, tagName: string) {
-  await assertCanWriteUrls()
-  const id = z.number().int().positive().parse(urlId)
-  const { tagName: parsedTag } = tagSchema.parse({ tagName })
-  await urlService.removeTag(id, parsedTag)
-}
-
-export async function addAlias(
-  prevState: FormActionState,
-  formData: FormData
-): Promise<FormActionState> {
-  const submission = parseWithZod(formData, { schema: aliasSchema })
-  const result: FormActionState = {
-    ...prevState,
-    error: null,
-    lastResult: submission.reply(),
-  }
-
+/**
+ * Save the link editor. Expected failures are returned, not thrown: Next.js
+ * hides the message of errors thrown by server actions in production.
+ */
+export async function editUrlAction(
+  urlId: number,
+  input: EditUrlInput
+): Promise<{ error: string | null }> {
   const auth = await getAuthContext()
   const authError = getWriteAuthError(auth)
-  if (authError) {
-    return withFormError(result, submission, authError)
-  }
-
-  const urlId = Number(formData.get("urlId"))
-
-  if (submission.status === "success" && urlId) {
-    try {
-      const affectedCodes = await urlService.addAlias(
-        urlId,
-        submission.value.aliasCode,
-        auth.authenticated && canWriteBio(auth.roles)
-      )
-      revalidateUrlCodes(affectedCodes)
-      revalidateBio()
-      result.error = null
-    } catch (error) {
-      return withFormError(
-        result,
-        submission,
-        error instanceof Error ? error.message : "Failed to add alias"
-      )
+  if (authError) return { error: authError }
+  const parsed = editUrlSchema.safeParse(input)
+  if (!parsed.success) return { error: parsed.error.issues[0].message }
+  try {
+    const edited = await urlService.editUrl(
+      z.number().int().positive().parse(urlId),
+      parsed.data,
+      auth.authenticated && canWriteBio(auth.roles)
+    )
+    if (!edited) return { error: "This link no longer exists" }
+    revalidateUrlCodes(edited.affectedCodes)
+    revalidateBio()
+    return { error: null }
+  } catch (error) {
+    // unique_violation: another request took the code in the meantime.
+    if ((error as { code?: string }).code === "23505")
+      return { error: "That code has just been taken. Choose another one." }
+    if (error instanceof z.ZodError) return { error: error.issues[0].message }
+    return {
+      error:
+        error instanceof LinkEditError
+          ? error.message
+          : "Failed to save the link",
     }
   }
-  return result
-}
-
-export async function removeAlias(urlId: number, aliasCode: string) {
-  await assertCanWriteUrls()
-  const id = z.number().int().positive().parse(urlId)
-  shortCodeValidator.parse(aliasCode)
-  const removed = await urlService.removeAlias(id, aliasCode)
-  if (removed) revalidateUrlCodes([aliasCode])
-}
-
-export async function addAliasDirect(urlId: number, aliasCode: string) {
-  const auth = await assertCanWriteUrls()
-  const id = z.number().int().positive().parse(urlId)
-  newShortCodeValidator.parse(aliasCode)
-  const affectedCodes = await urlService.addAlias(
-    id,
-    aliasCode,
-    auth.authenticated && canWriteBio(auth.roles)
-  )
-  revalidateUrlCodes(affectedCodes)
-  revalidateBio()
 }
 
 export async function getAliasStatsDirect(urlId: number) {
   await assertCanReadUrls()
   const id = z.number().int().positive().parse(urlId)
   return urlService.getAliasStats(id)
-}
-
-export async function renameShortCodeAction(oldCode: string, newCode: string) {
-  await assertCanWriteUrls()
-  shortCodeValidator.parse(oldCode)
-  newShortCodeValidator.parse(newCode)
-  const updated = await urlService.renameShortCode(oldCode, newCode)
-  if (updated) {
-    revalidateUrlCodes([oldCode, newCode])
-    revalidateBio()
-  }
-  return updated
-}
-
-export async function promoteAliasAction(urlId: number, aliasCode: string) {
-  await assertCanWriteUrls()
-  const id = z.number().int().positive().parse(urlId)
-  shortCodeValidator.parse(aliasCode)
-  const updated = await urlService.promoteAlias(id, aliasCode)
-  if (updated) {
-    revalidateUrlCodes([updated.short_code, ...updated.aliases])
-    revalidateBio()
-  }
-  return updated
 }
