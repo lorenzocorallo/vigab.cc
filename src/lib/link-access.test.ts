@@ -135,10 +135,15 @@ describe("access settings (PostgreSQL)", () => {
 
   it("checks the password and limits the attempts per visitor", async () => {
     const { id } = await create("locked", { password: "secret" })
-    for (let i = 0; i < PASSWORD_ATTEMPTS.perVisitor + 2; i++)
-      expect(await service.checkPassword(id, "secret", "good")).toBe("ok")
-    for (let i = 0; i < PASSWORD_ATTEMPTS.perVisitor; i++)
-      expect(await service.checkPassword(id, "nope", "bad")).toBe("wrong")
+    // Almost out of attempts: a success must not use up the last one.
+    await pool.query(
+      `INSERT INTO url_password_attempts
+       SELECT $1, visitor, date_bin('15 minutes', now(), 'epoch'), $2
+       FROM unnest(ARRAY['good', 'bad']) visitor`,
+      [id, PASSWORD_ATTEMPTS.perVisitor - 1]
+    )
+    expect(await service.checkPassword(id, "secret", "good")).toBe("ok")
+    expect(await service.checkPassword(id, "nope", "bad")).toBe("wrong")
     expect(await service.checkPassword(id, "secret", "bad")).toBe("limited")
     expect(await service.checkPassword(id, "secret", "good")).toBe("ok")
   })
