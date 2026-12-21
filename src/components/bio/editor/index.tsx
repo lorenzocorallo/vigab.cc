@@ -1,6 +1,6 @@
 "use client"
 
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 import { z } from "zod"
@@ -26,6 +26,7 @@ import {
 } from "./model"
 import { Order } from "./order"
 import { Preview } from "./preview"
+import { BioEditorSkeleton } from "./skeleton"
 
 async function request(path: string, method = "GET", body?: unknown) {
   const response = await fetch(`/api/${path}`, {
@@ -107,15 +108,28 @@ function Counts({ blocks, ...props }: React.ComponentProps<typeof Order>) {
   )
 }
 const initial = bioPageSchema.parse({ display_name: "Your name" })
-export function BioEditor(props: DashboardProps) {
-  const query = useQuery({
-    queryKey: ["bio", props.readUrls],
+/** Shared with the dashboard, which prefetches it before the Bio tab opens. */
+export const bioQuery = (readUrls: boolean) =>
+  queryOptions({
+    queryKey: ["bio", readUrls],
     queryFn: async () =>
       BioPageWithBlocksResponse.nullable().parse(await request("bio/page")),
+    // Keep the data for the whole session and revalidate in the background on
+    // open, so switching tabs never falls back to the loading state.
+    gcTime: Number.POSITIVE_INFINITY,
+    staleTime: 0,
   })
+
+export function BioEditor(props: DashboardProps) {
+  const query = useQuery(bioQuery(props.readUrls))
   if (query.data === undefined) {
-    if (query.error) return <p role="alert">{query.error.message}</p>
-    return <p>Loading bio…</p>
+    if (query.error)
+      return (
+        <p role="alert" className="container mx-auto p-6 text-destructive">
+          {query.error.message}
+        </p>
+      )
+    return <BioEditorSkeleton />
   }
   return (
     <Editor
