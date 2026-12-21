@@ -1,15 +1,18 @@
 import {
   ArrowRight,
   ChartColumn,
+  Clock,
   Copy,
   Edit,
   GitBranch,
+  Lock,
   Pointer,
   QrCode,
   Star,
   Trash2,
 } from "lucide-react"
 import { copyToClipboard } from "@/lib/clipboard"
+import { linkState } from "@/lib/link-access"
 import type { UrlRecord } from "@/lib/schemas"
 import { getTagColor, makeShortUrl, relativeTime } from "@/lib/utils"
 import { Badge } from "./ui/badge"
@@ -53,6 +56,43 @@ function TagBadges({ tags }: { tags: string[] }) {
           </Tooltip>
         )
       })}
+    </>
+  )
+}
+
+/** What restricts a link, e.g. "Expired" or "2/10 clicks". */
+function AccessBadges({ url }: { url: UrlRecord }) {
+  const state = linkState(url)
+  const offline = state !== "online"
+  const label =
+    state === "used-up"
+      ? "No clicks left"
+      : state === "expired"
+        ? "Expired"
+        : state === "scheduled"
+          ? `From ${url.active_from?.toLocaleString()}`
+          : url.expires_at
+            ? `Until ${url.expires_at.toLocaleString()}`
+            : null
+  return (
+    <>
+      {label && (
+        <Badge variant={offline ? "destructive" : "secondary"}>
+          <Clock className="h-3 w-3" />
+          {label}
+        </Badge>
+      )}
+      {url.max_clicks !== null && state !== "used-up" && (
+        <Badge variant="secondary">
+          {url.limited_clicks}/{url.max_clicks} clicks
+        </Badge>
+      )}
+      {url.has_password && (
+        <Badge variant="secondary">
+          <Lock className="h-3 w-3" />
+          Password
+        </Badge>
+      )}
     </>
   )
 }
@@ -144,11 +184,10 @@ export function MobileRow({
           <Copy />
         </Button>
       </div>
-      {url.tags && url.tags.length > 0 && (
-        <div className="flex flex-wrap gap-1 pl-6">
-          <TagBadges tags={url.tags} />
-        </div>
-      )}
+      <div className="flex flex-wrap gap-1 pl-6 empty:hidden">
+        <AccessBadges url={url} />
+        <TagBadges tags={url.tags} />
+      </div>
       <div className="flex justify-start gap-2 items-center min-w-0">
         <ArrowRight className="text-blue-400 shrink-0" />
         <a
@@ -249,6 +288,7 @@ export function UrlRecordRow({
               </button>
             </Badge>
           )}
+          <AccessBadges url={url} />
           <TagBadges tags={url.tags ?? []} />
           <Button variant="ghost" size="icon" onClick={() => props.onCopy(url)}>
             <Copy />

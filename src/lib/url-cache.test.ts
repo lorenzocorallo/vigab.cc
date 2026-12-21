@@ -53,6 +53,15 @@ import {
 } from "./url-cache"
 import { urlService } from "./url-service"
 
+const NO_ACCESS_RULES = {
+  active_from: null,
+  expires_at: null,
+  fallback_url: null,
+  max_clicks: null,
+  limited_clicks: 0,
+  has_password: false,
+}
+
 describe("redirect safety & lookup guards", () => {
   it("rejects unreachable API inputs", () => {
     expect(
@@ -112,7 +121,7 @@ describe("url-cache helpers", () => {
     })
     expect(unstableCacheMock).toHaveBeenCalledWith(
       expect.any(Function),
-      ["url-target-v2", "mycode"],
+      ["url-target-v3", "mycode"],
       {
         tags: [URL_CACHE_TAG_ALL, urlCodeCacheTag("mycode")],
         revalidate: URL_CACHE_REVALIDATE_SECONDS,
@@ -190,6 +199,7 @@ describe("url-cache helpers", () => {
         click_count: 0,
         last_clicked_at: null,
         aliases: [],
+        ...NO_ACCESS_RULES,
       })
     await renameShortCodeAction("oldcode", "newcode")
     expect(revalidateTagMock).toHaveBeenCalledWith("url-code:oldcode")
@@ -210,6 +220,7 @@ describe("url-cache helpers", () => {
       click_count: 0,
       last_clicked_at: null,
       aliases: ["demoted"],
+      ...NO_ACCESS_RULES,
     })
     await promoteAliasAction(1, "promoted")
     expect(revalidateTagMock).toHaveBeenCalledWith("url-code:promoted")

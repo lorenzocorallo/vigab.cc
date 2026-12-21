@@ -23,8 +23,10 @@ import {
   removeTag,
   renameShortCodeAction,
 } from "@/lib/actions"
+import { accessChanges, accessDraft } from "@/lib/link-access-draft"
 import type { UrlRecord } from "@/lib/schemas"
 import { getTagColor, makeShortUrl } from "@/lib/utils"
+import { LinkAccessFields } from "./link-access-fields"
 import { Badge } from "./ui/badge"
 
 export type EditDialogState = { open: false } | { open: true; url: UrlRecord }
@@ -57,6 +59,9 @@ export function EditUrlDialog({
   const [localAliases, setLocalAliases] = useState<string[]>([])
   const [localUrl, setLocalUrl] = useState("")
   const [localShortCode, setLocalShortCode] = useState("")
+
+  const [snapAccess, setSnapAccess] = useState(accessDraft)
+  const [localAccess, setLocalAccess] = useState(accessDraft)
 
   // ── Tag / alias inputs ──────────────────────────────────────────────────────
   const [tagInput, setTagInput] = useState("")
@@ -91,6 +96,9 @@ export function EditUrlDialog({
     setLocalAliases([...aliases])
     setLocalUrl(url)
     setLocalShortCode(shortCode)
+
+    setSnapAccess(accessDraft(state.url))
+    setLocalAccess(accessDraft(state.url))
 
     setTagInput("")
     setTagError(null)
@@ -163,7 +171,10 @@ export function EditUrlDialog({
 
   // ── Dirty-check ─────────────────────────────────────────────────────────────
   const sortStr = (arr: string[]) => [...arr].sort().join("\0")
+  const access = accessChanges(localAccess, snapAccess)
+  const accessChanged = Object.keys(access).length > 0
   const hasChanges =
+    accessChanged ||
     localUrl.trim() !== snapUrl ||
     localShortCode.trim() !== snapShortCode ||
     sortStr(localTags) !== sortStr(snapTags) ||
@@ -207,17 +218,24 @@ export function EditUrlDialog({
       }
     }
 
-    // Star
-    if (localStarred !== snapStarred) {
+    // Star, expiry, click limit and password
+    if (localStarred !== snapStarred || accessChanged) {
       try {
         const res = await fetch(`/api/urls/${state.url.short_code}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ is_starred: localStarred }),
+          body: JSON.stringify({ is_starred: localStarred, ...access }),
         })
-        if (!res.ok) errors.push("Failed to update star")
+        if (!res.ok) {
+          const body = await res.json().catch(() => null)
+          errors.push(
+            body?.error ??
+              body?.bodyErrors?.issues?.[0]?.message ??
+              "Failed to update the link settings"
+          )
+        }
       } catch {
-        errors.push("Failed to update star")
+        errors.push("Failed to update the link settings")
       }
     }
 
@@ -291,7 +309,7 @@ export function EditUrlDialog({
   return (
     <Dialog open={state.open} onOpenChange={(open) => !open && onClose()}>
       {state.open && (
-        <DialogContent>
+        <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
           {/* ── Header ──────────────────────────────────────────────────── */}
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 min-w-0">
@@ -499,6 +517,12 @@ export function EditUrlDialog({
                 <p className="text-xs text-muted-foreground">No aliases yet.</p>
               )}
             </div>
+
+            <LinkAccessFields
+              draft={localAccess}
+              link={state.url}
+              onChange={setLocalAccess}
+            />
           </div>
 
           {/* ── Footer ──────────────────────────────────────────────────── */}

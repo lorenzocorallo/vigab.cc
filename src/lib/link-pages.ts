@@ -1,0 +1,75 @@
+const escapeHtml = (value: string) =>
+  value.replace(
+    /[&<>"']/g,
+    (char) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        char
+      ] as string
+  )
+
+const STYLE = `
+:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--line:#d9dde4;--text:#14171c;--muted:#59616e;--accent:#1d4ed8;--on:#fff;--bad:#b42318}
+@media(prefers-color-scheme:dark){:root{--bg:#101113;--card:#1b1c20;--line:#33353a;--text:#f0f3f1;--muted:#b0b6bd;--accent:#8ab4ff;--on:#101113;--bad:#ff9d92}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+main{width:100%;max-width:26rem;padding:28px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+h1{margin:0 0 8px;font-size:1.35rem;line-height:1.25}
+p{margin:0 0 18px;color:var(--muted);overflow-wrap:anywhere}
+.bad{color:var(--bad)}
+label{display:block;margin-bottom:6px;font-weight:600}
+input,button,.button{display:block;width:100%;padding:11px 14px;border-radius:9px;font:inherit;text-align:center}
+input{margin-bottom:12px;text-align:start;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+button,.button{border:0;background:var(--accent);color:var(--on);font-weight:600;text-decoration:none;cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}`
+
+/**
+ * A small self-contained page. The redirect route answers with these directly,
+ * because a route handler and a page cannot share the same path.
+ */
+function page(title: string, body: string, init: ResponseInit = {}): Response {
+  return new Response(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main><h1>${escapeHtml(title)}</h1>${body}</main></body></html>`,
+    {
+      ...init,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "private, no-store",
+        // No form-action: browsers also apply it to the redirect that follows.
+        "Content-Security-Policy":
+          "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+        "Referrer-Policy": "no-referrer",
+        "X-Robots-Tag": "noindex",
+        ...init.headers,
+      },
+    }
+  )
+}
+
+/** Asks for the password of a link. The form posts back to the same address. */
+export function passwordPage(error?: "wrong" | "limited"): Response {
+  const message =
+    error === "wrong"
+      ? "Wrong password. Try again."
+      : error === "limited"
+        ? "Too many attempts. Wait 15 minutes, then try again."
+        : ""
+  return page(
+    "This link is protected",
+    `<p>Enter the password to open it.</p><form method="post"><label for="password">Password</label><input id="password" name="password" type="password" maxlength="128" autocomplete="off" required autofocus${message ? ' aria-invalid="true" aria-describedby="error"' : ""}>${message ? `<p id="error" class="bad" role="alert">${message}</p>` : ""}<button type="submit">Open link</button></form>`,
+    {
+      status: error === "limited" ? 429 : error === "wrong" ? 403 : 200,
+      headers: error === "limited" ? { "Retry-After": "900" } : {},
+    }
+  )
+}
+
+/**
+ * Shown to link preview crawlers and prefetches instead of using up a click.
+ * In-app browsers can look like crawlers, so people get a button.
+ */
+export function limitedClicksPage(): Response {
+  return page(
+    "Open this link",
+    `<p>This link can only be opened a limited number of times.</p><form method="post"><button type="submit">Open link</button></form>`
+  )
+}

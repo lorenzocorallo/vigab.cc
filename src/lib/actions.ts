@@ -95,12 +95,20 @@ export async function createUrl(
   if (submission.status === "success") {
     try {
       const aliases = extractArray("aliases")
+      const {
+        url,
+        shortCode,
+        aliases: _,
+        tags: __,
+        ...access
+      } = submission.value
       const created = await urlService.createShortUrl(
-        submission.value.url,
-        submission.value.shortCode,
+        url,
+        shortCode,
         aliases,
         extractArray("tags"),
-        auth.authenticated && canWriteBio(auth.roles)
+        auth.authenticated && canWriteBio(auth.roles),
+        access
       )
       revalidateUrlCodes([created.short_code, ...created.aliases])
       if (aliases.length) revalidateBio()

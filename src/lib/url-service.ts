@@ -2,6 +2,8 @@ import { nanoid } from "nanoid"
 import type { Pool, PoolClient } from "pg"
 import { toBioError } from "./bio-service"
 import { getPool } from "./db"
+import { type LinkAccess, resolveLinkWindow } from "./link-access"
+import { hashPassword, verifyPassword } from "./password"
 import {
   AliasStatsResult,
   type AliasStatsResult as AliasStatsResultType,
@@ -11,13 +13,27 @@ import {
   URLRecords,
   type UrlRecord,
 } from "./schemas"
-import { destinationSchema, newShortCodeValidator } from "./validations"
+import {
+  destinationSchema,
+  type LinkAccessInput,
+  newShortCodeValidator,
+  type PatchUrlInput,
+} from "./validations"
 
 export interface ClickTarget {
   urlId: number
   aliasId: number | null
   originalUrl: string
+  /** Absent on links without any restriction. */
+  access?: LinkAccess
 }
+
+const TARGET_COLUMNS = `u.original_url, u.active_from, u.expires_at,
+  u.fallback_url, u.max_clicks IS NOT NULL AS limited,
+  u.password_hash IS NOT NULL AS protected`
+
+/** Password attempts allowed in each 15-minute window. */
+export const PASSWORD_ATTEMPTS = { perVisitor: 5, perLink: 100 }
 
 /** Attempts at drawing an unused generated code before giving up. */
 const GENERATED_CODE_ATTEMPTS = 5
@@ -42,7 +58,8 @@ export class UrlService {
     customShortCode?: string,
     aliases?: string[],
     tags?: string[],
-    allowBioLinkMerge = false
+    allowBioLinkMerge = false,
+    access: LinkAccessInput = {}
   ): Promise<UrlRecord> {
     destinationSchema.parse(originalUrl)
     let shortCode: string
@@ -56,9 +73,17 @@ export class UrlService {
     } else {
       shortCode = await this.drawUnusedCode()
     }
-    const sql = `INSERT INTO urls (original_url, short_code, is_custom)
-       VALUES ($1, $2, $3) RETURNING *`
-    const params = [originalUrl, shortCode, Boolean(customShortCode)]
+    const row = {
+      original_url: originalUrl,
+      short_code: shortCode,
+      is_custom: Boolean(customShortCode),
+      ...(await this.accessColumns(access)),
+    }
+    // Column names come from this file only, never from the request.
+    const names = Object.keys(row)
+    const sql = `INSERT INTO urls (${names.join(", ")})
+       VALUES (${names.map((_, i) => `$${i + 1}`).join(", ")}) RETURNING *`
+    const params = Object.values(row)
     if (!aliases?.length && !tags?.length) {
       const result = await this.pool.query(sql, params)
       return this.parseRow({ ...result.rows[0], tags: [], aliases: [] })
@@ -151,11 +176,11 @@ export class UrlService {
    */
   async resolveClickTarget(code: string): Promise<ClickTarget | null> {
     const result = await this.pool.query(
-      `SELECT u.id AS url_id, NULL::integer AS alias_id, u.original_url
+      `SELECT u.id AS url_id, NULL::integer AS alias_id, ${TARGET_COLUMNS}
        FROM urls u
        WHERE u.short_code = $1
        UNION ALL
-       SELECT u.id AS url_id, a.id AS alias_id, u.original_url
+       SELECT u.id AS url_id, a.id AS alias_id, ${TARGET_COLUMNS}
        FROM url_aliases a
        INNER JOIN urls u ON u.id = a.url_id
        WHERE a.alias_code = $1
@@ -168,7 +193,80 @@ export class UrlService {
       urlId: Number(row.url_id),
       aliasId: row.alias_id == null ? null : Number(row.alias_id),
       originalUrl: row.original_url,
+      ...((row.active_from ||
+        row.expires_at ||
+        row.limited ||
+        row.protected) && {
+        access: {
+          activeFrom: row.active_from?.toISOString() ?? null,
+          expiresAt: row.expires_at?.toISOString() ?? null,
+          fallbackUrl: row.fallback_url,
+          limited: row.limited,
+          protected: row.protected,
+        },
+      }),
     }
+  }
+
+  /**
+   * Take one click from a limited link. The check and the increment are one
+   * statement, so concurrent visitors can never get more clicks than allowed.
+   */
+  async consumeLimitedClick(urlId: number): Promise<boolean> {
+    const result = await this.pool.query(
+      `UPDATE urls SET limited_clicks = limited_clicks + 1
+       WHERE id = $1 AND (max_clicks IS NULL OR limited_clicks < max_clicks)
+       RETURNING id`,
+      [urlId]
+    )
+    return result.rows.length > 0
+  }
+
+  /**
+   * Check a link password. Each attempt is counted before the comparison, so
+   * parallel guesses cannot get past the limit. `visitor` is a hash of the IP.
+   */
+  async checkPassword(
+    urlId: number,
+    password: string,
+    visitor: string
+  ): Promise<"ok" | "wrong" | "limited"> {
+    const attempt = async (key: string) => {
+      const { rows } = await this.pool.query(
+        `INSERT INTO url_password_attempts (url_id, visitor, window_start)
+         VALUES ($1, $2, date_bin('15 minutes', now(), 'epoch'))
+         ON CONFLICT (url_id, visitor, window_start)
+         DO UPDATE SET attempts = url_password_attempts.attempts + 1
+         RETURNING attempts`,
+        [urlId, key]
+      )
+      return rows[0].attempts as number
+    }
+    // A blocked visitor must not use up the attempts of everybody else.
+    if ((await attempt(visitor)) > PASSWORD_ATTEMPTS.perVisitor)
+      return "limited"
+    if ((await attempt("all")) > PASSWORD_ATTEMPTS.perLink) return "limited"
+
+    const { rows } = await this.pool.query(
+      "SELECT password_hash FROM urls WHERE id = $1",
+      [urlId]
+    )
+    if (!rows[0]) return "wrong"
+    const hash: string | null = rows[0].password_hash
+    if (hash !== null && !(await verifyPassword(password, hash))) {
+      await this.pool.query(
+        "DELETE FROM url_password_attempts WHERE window_start < now() - interval '1 day'"
+      )
+      return "wrong"
+    }
+    // Only failures count towards the limits.
+    await this.pool.query(
+      `UPDATE url_password_attempts SET attempts = attempts - 1
+       WHERE url_id = $1 AND visitor IN ($2, 'all')
+         AND window_start = date_bin('15 minutes', now(), 'epoch')`,
+      [urlId, visitor]
+    )
+    return "ok"
   }
 
   async getAllUrls(
@@ -283,22 +381,45 @@ export class UrlService {
     )
   }
 
-  /** Partially update a URL — currently only is_starred */
+  /** Update the star and the access settings that are present in `patch`. */
   async patchUrl(
     shortCode: string,
-    patch: { is_starred?: boolean }
+    patch: PatchUrlInput
   ): Promise<UrlRecord | null> {
-    if (patch.is_starred === undefined) return this.getUrlByShortCode(shortCode)
-
-    const result = await this.pool.query(
-      `UPDATE urls
-       SET is_starred = $1, updated_at = CURRENT_TIMESTAMP
-       WHERE short_code = $2
-       RETURNING *`,
-      [patch.is_starred, shortCode]
-    )
-    if (!result.rows[0]) return null
-    return this.attachMetadata(result.rows[0])
+    const { is_starred, ...access } = patch
+    const client = await this.pool.connect()
+    try {
+      await client.query("BEGIN")
+      const {
+        rows: [current],
+      } = await client.query(
+        "SELECT * FROM urls WHERE short_code = $1 FOR UPDATE",
+        [shortCode]
+      )
+      if (!current) {
+        await client.query("ROLLBACK")
+        return null
+      }
+      const changes = {
+        ...(is_starred !== undefined && { is_starred }),
+        ...(await this.accessColumns(access, current)),
+      }
+      const names = Object.keys(changes)
+      if (names.length)
+        await client.query(
+          `UPDATE urls SET ${names.map((name, i) => `${name} = $${i + 2}`).join(", ")},
+             updated_at = CURRENT_TIMESTAMP WHERE id = $1`,
+          [current.id, ...Object.values(changes)]
+        )
+      const record = await this.loadRecordById(client, current.id)
+      await client.query("COMMIT")
+      return record
+    } catch (e) {
+      await client.query("ROLLBACK")
+      throw e
+    } finally {
+      client.release()
+    }
   }
 
   /**
@@ -476,7 +597,9 @@ export class UrlService {
         [urlId]
       ),
       client.query(
-        "SELECT id, original_url, click_count, last_clicked_at FROM urls WHERE short_code = $1 FOR UPDATE",
+        `SELECT id, original_url, click_count, last_clicked_at,
+           num_nonnulls(active_from, expires_at, max_clicks, password_hash) > 0 AS restricted
+         FROM urls WHERE short_code = $1 FOR UPDATE`,
         [aliasCode]
       ),
     ])
@@ -490,6 +613,12 @@ export class UrlService {
           `"${aliasCode}" is already used as a short code pointing to a different URL.`
         )
       }
+
+      // Merging would silently open a link that is protected or offline.
+      if (oldUrlRes.rows[0].restricted)
+        throw new Error(
+          `"${aliasCode}" has its own expiry, click limit or password. Remove them before merging it.`
+        )
 
       const oldUrlId: number = oldUrlRes.rows[0].id
       if (!allowBioLinkMerge) {
@@ -828,9 +957,45 @@ export class UrlService {
 
   // ── Private helpers ────────────────────────────────────────────────────────
 
+  /** Columns to write for the settings present in `input`. */
+  private async accessColumns(
+    input: LinkAccessInput,
+    current?: {
+      active_from: Date | null
+      expires_at: Date | null
+      max_clicks: number | null
+    }
+  ): Promise<Record<string, unknown>> {
+    const { active_from, expires_at, expires_in_minutes } = input
+    const touchesWindow = [active_from, expires_at, expires_in_minutes].some(
+      (value) => value !== undefined
+    )
+    return {
+      ...(touchesWindow &&
+        resolveLinkWindow(
+          input,
+          current ?? { active_from: null, expires_at: null },
+          new Date()
+        )),
+      ...(input.fallback_url !== undefined && {
+        fallback_url:
+          input.fallback_url && destinationSchema.parse(input.fallback_url),
+      }),
+      ...(input.max_clicks !== undefined && {
+        max_clicks: input.max_clicks,
+        // Raising a limit keeps the count; setting a new one starts from zero.
+        ...(!current?.max_clicks && { limited_clicks: 0 }),
+      }),
+      ...(input.password !== undefined && {
+        password_hash: input.password && (await hashPassword(input.password)),
+      }),
+    }
+  }
+
   private normaliseRow(row: Record<string, unknown>) {
     return {
       ...row,
+      has_password: row.password_hash != null,
       tags: row.tags ?? [],
       aliases: row.aliases ?? [],
       last_clicked_at: row.last_clicked_at ?? null,
@@ -887,17 +1052,6 @@ export class UrlService {
       [id]
     )
     return this.parseRow(result.rows[0])
-  }
-
-  private async attachMetadata(
-    row: Record<string, unknown>
-  ): Promise<UrlRecord> {
-    const id = row.id as number
-    const [tags, aliases] = await Promise.all([
-      this.getTagsForUrl(id),
-      this.getAliasesForUrl(id),
-    ])
-    return URLRecord.parse({ ...row, tags, aliases })
   }
 }
 

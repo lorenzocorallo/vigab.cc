@@ -65,7 +65,35 @@ export const destinationSchema = z
   .url("Invalid URL format")
   .refine(isSafeHttpUrl, "Use an HTTP or HTTPS URL")
 
-export const createUrlSchema = z.object({
+const timestamp = z.union([z.date(), z.string().datetime({ offset: true })])
+
+/**
+ * When and how a link can be opened. On updates, omitted fields stay as they
+ * are and `null` removes the setting.
+ */
+export const linkAccessSchema = z.object({
+  active_from: timestamp.nullable().optional(),
+  expires_at: timestamp.nullable().optional(),
+  /** Online for N minutes from now. 0 turns the link off immediately. */
+  expires_in_minutes: z
+    .number()
+    .int()
+    .min(0)
+    .max(5_256_000, "Use at most 10 years")
+    .optional(),
+  fallback_url: destinationSchema.nullable().optional(),
+  /** 1 makes a one-time link. */
+  max_clicks: z.number().int().min(1).max(1_000_000_000).nullable().optional(),
+  password: z
+    .string()
+    .min(4, "Use at least 4 characters")
+    .max(128)
+    .nullable()
+    .optional(),
+})
+export type LinkAccessInput = z.infer<typeof linkAccessSchema>
+
+export const createUrlSchema = linkAccessSchema.extend({
   url: destinationSchema,
   shortCode: newShortCodeValidator.optional(),
   aliases: z.array(newShortCodeValidator).optional(),
@@ -86,8 +114,8 @@ export const tagSchema = z.object({
   tagName: tagValidator,
 })
 
-/** Only patches is_starred now — tags are managed via dedicated endpoints */
-export const patchUrlSchema = z.object({
+/** Tags, aliases and the destination have their own endpoints. */
+export const patchUrlSchema = linkAccessSchema.extend({
   is_starred: z.boolean().optional(),
 })
 
@@ -231,7 +259,6 @@ export const bioPagePatchSchema = bioPageSchema
 export type BioPagePatch = z.infer<typeof bioPagePatchSchema>
 
 export const bioIdSchema = z.number().int().positive().max(2147483647)
-const timestamp = z.union([z.date(), z.string().datetime({ offset: true })])
 const storedBioBlockFields = z
   .object({
     block_type: z.enum(["link", "social", "section", "text", "copy", "image"]),

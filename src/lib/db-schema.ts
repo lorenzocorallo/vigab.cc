@@ -31,6 +31,26 @@ export const DATABASE_BOOTSTRAP_SQL = `
   ALTER TABLE urls ADD COLUMN IF NOT EXISTS tag VARCHAR(50) DEFAULT NULL;
   ALTER TABLE urls ADD COLUMN IF NOT EXISTS last_clicked_at TIMESTAMP WITH TIME ZONE DEFAULT NULL;
 
+  -- Online window, click limit and password. NULL means "no restriction".
+  -- limited_clicks counts only the clicks taken since the limit was set.
+  ALTER TABLE urls ADD COLUMN IF NOT EXISTS active_from TIMESTAMPTZ;
+  ALTER TABLE urls ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+  ALTER TABLE urls ADD COLUMN IF NOT EXISTS fallback_url TEXT;
+  ALTER TABLE urls ADD COLUMN IF NOT EXISTS max_clicks INTEGER
+    CONSTRAINT urls_max_clicks_chk CHECK (max_clicks > 0);
+  ALTER TABLE urls ADD COLUMN IF NOT EXISTS limited_clicks INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE urls ADD COLUMN IF NOT EXISTS password_hash TEXT;
+
+  -- Password rate limit, in 15-minute windows. visitor is a rotating daily
+  -- HMAC of the IP, or 'all' for the total of the link. Purged after a day.
+  CREATE TABLE IF NOT EXISTS url_password_attempts (
+    url_id INTEGER NOT NULL REFERENCES urls(id) ON DELETE CASCADE,
+    visitor VARCHAR(64) NOT NULL,
+    window_start TIMESTAMPTZ NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (url_id, visitor, window_start)
+  );
+
   CREATE INDEX IF NOT EXISTS idx_created_at ON urls(created_at);
   CREATE INDEX IF NOT EXISTS idx_updated_at ON urls(updated_at);
   CREATE INDEX IF NOT EXISTS idx_click_count ON urls(click_count);

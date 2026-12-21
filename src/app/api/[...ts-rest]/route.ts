@@ -31,12 +31,14 @@ const handler = createNextHandler(
       const auth = await authorizeApi(canWriteUrls)
       if (!auth.ok) return auth.response
       try {
+        const { url, shortCode, aliases, tags, ...access } = body
         const urlRecord = await urlService.createShortUrl(
-          body.url,
-          body.shortCode,
-          body.aliases,
-          body.tags,
-          canWriteBio(auth.caller.roles)
+          url,
+          shortCode,
+          aliases,
+          tags,
+          canWriteBio(auth.caller.roles),
+          access
         )
         revalidateUrlCodes([urlRecord.short_code, ...urlRecord.aliases])
         if (body.aliases?.length) revalidateBio()
@@ -74,9 +76,20 @@ const handler = createNextHandler(
     patchUrl: async ({ params, body }) => {
       const auth = await authorizeApi(canWriteUrls)
       if (!auth.ok) return auth.response
-      const urlRecord = await urlService.patchUrl(params.shortCode, body)
-      if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
-      return { status: 200, body: urlRecord }
+      try {
+        const urlRecord = await urlService.patchUrl(params.shortCode, body)
+        if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
+        revalidateUrlCodes([urlRecord.short_code, ...urlRecord.aliases])
+        return { status: 200, body: urlRecord }
+      } catch (error) {
+        return {
+          status: 400,
+          body: {
+            error:
+              error instanceof Error ? error.message : "Failed to update URL",
+          },
+        }
+      }
     },
 
     deleteUrl: async ({ params }) => {

@@ -134,6 +134,21 @@ export default function PrivacyPage() {
 
       <Card>
         <CardHeader>
+          <CardTitle>Password-protected links</CardTitle>
+        </CardHeader>
+        <CardContent className="text-sm text-muted-foreground">
+          <p>
+            When you submit a password for a protected link, we count the
+            attempts to stop people from guessing it. The counter is tied to a
+            one-way daily hash of your IP address, scoped to that link, and is
+            deleted within roughly 24–48 hours. The password you type is never
+            stored.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <CardTitle>Bio page</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-sm text-muted-foreground">

@@ -19,8 +19,10 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { env } from "@/env"
 import { createUrl } from "@/lib/actions"
+import { accessChanges, accessDraft } from "@/lib/link-access-draft"
 import { getTagColor } from "@/lib/utils"
 import { createUrlSchema } from "@/lib/validations"
+import { LinkAccessFields } from "./link-access-fields"
 import { RandomText } from "./random-text"
 import { Badge } from "./ui/badge"
 
@@ -140,6 +142,7 @@ export function CreateUrlDialog({
 
   const [tags, setTags] = useState<string[]>([])
   const [aliases, setAliases] = useState<string[]>([])
+  const [access, setAccess] = useState(accessDraft)
   const [aliasInput, setAliasInput] = useState("")
   const [aliasError, setAliasError] = useState<string | null>(null)
 
@@ -148,6 +151,7 @@ export function CreateUrlDialog({
       toast.success("Short URL created successfully!")
       setTags([])
       setAliases([])
+      setAccess(accessDraft())
       setAliasInput("")
       onSuccessRef.current()
     } else if (lastResult && error) {
@@ -176,7 +180,7 @@ export function CreateUrlDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[440px]">
+      <DialogContent className="sm:max-w-[520px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Create Short URL</DialogTitle>
           <DialogDescription>
@@ -290,6 +294,21 @@ export function CreateUrlDialog({
             <div className="col-span-4 text-sm text-muted-foreground">
               Leave <i>Short Code</i> empty to auto-generate one.
             </div>
+
+            <details className="col-span-4 mt-2">
+              <summary className="cursor-pointer text-sm font-medium mb-2">
+                Expiry, click limit and password
+              </summary>
+              <LinkAccessFields draft={access} onChange={setAccess} />
+            </details>
+            {Object.entries(accessChanges(access)).map(([name, value]) => (
+              <input
+                key={name}
+                type="hidden"
+                name={name}
+                value={String(value)}
+              />
+            ))}
           </div>
 
           {/* Preview */}
