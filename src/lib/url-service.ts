@@ -333,6 +333,10 @@ export class UrlService {
     if (customOnly) {
       conditions.push("u.is_starred = TRUE")
     }
+    if (options.bio) {
+      const used = "EXISTS (SELECT 1 FROM bio_blocks b WHERE b.url_id = u.id)"
+      conditions.push(options.bio === "included" ? used : `NOT ${used}`)
+    }
     if (brokenOnly) {
       conditions.push(`u.check_failures >= ${BROKEN_AFTER}`)
     }
