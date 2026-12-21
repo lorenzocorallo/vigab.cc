@@ -291,8 +291,10 @@ export function BioPageView({ page, blocks }: BioPageViewProps) {
     look.attributes["data-background"] === "photo" && !photo
       ? "mesh"
       : look.attributes["data-background"]
+  // Lines can also break after a hyphen.
   const longestWord = Math.max(
-    ...page.display_name.split(/\s+/).map((word) => word.length)
+    1,
+    ...(page.display_name.match(/[^\s-]+-?/g) ?? []).map((word) => word.length)
   )
   const ordered = [...blocks].sort((a, b) => a.position - b.position)
   const socials = ordered.filter((block) => block.block_type === "social")

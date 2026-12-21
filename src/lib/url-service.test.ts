@@ -442,9 +442,9 @@ describe("UrlService (PostgreSQL)", () => {
       } as unknown as typeof ctx.pool,
     })
 
-    await expect(failing.renameShortCode("orig", "renamed")).rejects.toThrow(
-      "read failed"
-    )
+    await expect(
+      failing.editUrl(created.id, { shortCode: "renamed" })
+    ).rejects.toThrow("read failed")
     await expect(failing.promoteAlias(created.id, "alt")).rejects.toThrow(
       "read failed"
     )
@@ -465,12 +465,15 @@ describe("UrlService (PostgreSQL)", () => {
       ["promo"]
     )
 
-    await expect(
-      ctx.service.renameShortCode("oldcode", "promo")
-    ).rejects.toThrow(/already one of this URL's aliases/i)
-
-    const renamed = await ctx.service.renameShortCode("oldcode", "newcode")
-    expect(renamed?.short_code).toBe("newcode")
+    const renamed = await ctx.service.editUrl(created.id, {
+      shortCode: "newcode",
+      removeCodes: ["oldcode"],
+    })
+    expect(renamed?.record.short_code).toBe("newcode")
+    expect(renamed?.record.aliases).toEqual(["promo"])
+    expect(renamed?.affectedCodes).toEqual(
+      expect.arrayContaining(["oldcode", "newcode", "promo"])
+    )
     expect(await ctx.service.resolveClickTarget("oldcode")).toBeNull()
     expect((await ctx.service.resolveClickTarget("newcode"))?.urlId).toBe(
       created.id
@@ -485,4 +488,118 @@ describe("UrlService (PostgreSQL)", () => {
     expect(newPrimaryTarget?.aliasId).toBeNull()
     expect(demotedTarget?.aliasId).toBeGreaterThan(0)
   })
+
+  it("edits a link in one step, keeping clicks on the code that earned them", async () => {
+    const created = await ctx.service.createShortUrl(
+      "https://example.com",
+      "main",
+      ["second", "third"],
+      ["old-tag"]
+    )
+    await ctx.service.incrementClickCount("main")
+    const edited = await ctx.service.editUrl(created.id, {
+      url: "https://example.org",
+      is_starred: true,
+      shortCode: "fresh",
+      addAliases: ["extra"],
+      removeCodes: ["third"],
+      addTags: ["new-tag"],
+      removeTags: ["old-tag"],
+    })
+    expect(edited?.record).toMatchObject({
+      original_url: "https://example.org",
+      is_starred: true,
+      short_code: "fresh",
+      tags: ["new-tag"],
+    })
+    expect(edited?.record.aliases.toSorted()).toEqual([
+      "extra",
+      "main",
+      "second",
+    ])
+    const stats = await ctx.service.getAliasStats(created.id)
+    expect(
+      stats.aliases.find((alias) => alias.alias_code === "main")?.click_count
+    ).toBe(1)
+
+    // Promote an alias and drop the old primary in the same save.
+    const swapped = await ctx.service.editUrl(created.id, {
+      shortCode: "second",
+      removeCodes: ["fresh"],
+    })
+    expect(swapped?.record.short_code).toBe("second")
+    expect(await ctx.service.resolveClickTarget("fresh")).toBeNull()
+    expect(await ctx.service.editUrl(9999, {})).toBeNull()
+  })
+
+  it("saves nothing when one part of an edit is rejected", async () => {
+    await ctx.service.createShortUrl("https://example.net", "taken", ["alias"])
+    const created = await ctx.service.createShortUrl(
+      "https://example.com",
+      "mine"
+    )
+    for (const input of [
+      { addAliases: ["taken"] },
+      { addAliases: ["alias"] },
+      { shortCode: "taken" },
+      { shortCode: "alias", removeCodes: ["mine"] },
+      { shortCode: "admin" },
+      { removeCodes: ["mine"] },
+    ]) {
+      await expect(
+        ctx.service.editUrl(created.id, {
+          url: "https://example.org",
+          addTags: ["tag"],
+          ...input,
+        })
+      ).rejects.toThrow()
+    }
+    expect(await ctx.service.getUrlByShortCode("mine")).toMatchObject({
+      original_url: "https://example.com",
+      tags: [],
+      aliases: [],
+    })
+  })
+
+  it("searches aliases, treats wildcards literally and pages ties stably", async () => {
+    await ctx.service.createShortUrl("https://example.com/1", "one", [
+      "my_wiki",
+    ])
+    await ctx.service.createShortUrl("https://example.com/2", "myxwiki")
+    await ctx.service.createShortUrl("https://example.com/3", "three")
+    const found = await ctx.service.getAllUrls({ search: "my_wiki" })
+    expect(found.urls.map((url) => url.short_code)).toEqual(["one"])
+    expect(found.pagination.total).toBe(1)
+
+    const seen: string[] = []
+    for (const page of [1, 2, 3]) {
+      const { urls } = await ctx.service.getAllUrls({
+        page,
+        limit: 1,
+        sortBy: "click_count",
+      })
+      seen.push(...urls.map((url) => url.short_code))
+    }
+    expect(seen).toEqual(["three", "myxwiki", "one"])
+  })
+})
+
+it("saves access settings with the other edits, or none of them", async () => {
+  const service = new UrlService({ pool: await resetDatabase() })
+  const { id } = await service.createShortUrl("https://a.it", "one")
+  const edited = await service.editUrl(id, {
+    shortCode: "two",
+    settings: { max_clicks: 3 },
+  })
+  expect(edited?.record).toMatchObject({ short_code: "two", max_clicks: 3 })
+  await expect(
+    service.editUrl(id, {
+      shortCode: "three",
+      settings: {
+        active_from: "2030-01-02T00:00:00Z",
+        expires_at: "2030-01-01T00:00:00Z",
+      },
+    })
+  ).rejects.toThrow("must expire after")
+  expect((await service.getUrlByShortCode("two"))?.max_clicks).toBe(3)
 })

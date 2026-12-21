@@ -15,7 +15,7 @@ import {
 } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { useDebounce } from "use-debounce"
 import logo from "@/assets/logo.png"
@@ -46,17 +46,18 @@ import {
 import { env } from "@/env"
 import { useAllTags, useUrls } from "@/hooks/urls"
 import type { Role } from "@/lib/auth"
-import { copyToClipboard } from "@/lib/clipboard"
 import type { UrlRecord, UrlsQueryParams } from "@/lib/schemas"
-import { getTagColor, makeShortUrl } from "@/lib/utils"
+import { cn, getTagColor } from "@/lib/utils"
 import { AliasStatsDialog } from "./alias-stats-dialog"
 import { AnalyticsDialog } from "./analytics-dialog"
 import { BioEditor, bioQuery } from "./bio/editor"
 import { CreateUrlDialog } from "./create-url-dialog"
-import { type EditDialogState, EditUrlDialog } from "./edit-url-dialog"
+import { DeleteUrlDialog } from "./delete-url-dialog"
+import { EditUrlDialog } from "./edit-url-dialog"
 import { ImportLinksDialog } from "./import-links-dialog"
 import { PaginationControls } from "./pagination"
 import { QrCodeDialog } from "./qr-code-dialog"
+import { TagChip } from "./tag-chip"
 import { Badge } from "./ui/badge"
 import { Toggle } from "./ui/toggle"
 import { MobileRow, UrlRecordRow } from "./url-record-row"
@@ -136,18 +137,38 @@ function ShortLinks({
     sortOrder: "desc",
   })
 
-  // Merge debounced search with query params
-  const queryParams: UrlsQueryParams = {
-    ...qp,
-    search: debouncedSearch || undefined,
+  // A pasted "https://vigab.cc/code" should find the link with that code.
+  const typed = debouncedSearch.trim()
+  const ownLink = typed.replace(/^https?:\/\//i, "")
+  const prefix = `${env.NEXT_PUBLIC_DOMAIN}/`
+  const search = ownLink.toLowerCase().startsWith(prefix.toLowerCase())
+    ? ownLink.slice(prefix.length)
+    : typed
+
+  const { urls, pagination, loading, updating, error, refetch } = useUrls(
+    { ...qp, search: search || undefined },
+    { keepPrevious: true }
+  )
+  const { tags: allTags } = useAllTags()
+  const client = useQueryClient()
+  const refresh = () => {
+    for (const key of ["urls", "tags", "analytics"])
+      void client.invalidateQueries({ queryKey: [key] })
   }
 
-  const { urls, pagination, loading, refetch } = useUrls(queryParams)
-  const { tags: allTags, refetch: refetchTags } = useAllTags()
+  // Deleting the last row of the last page leaves it empty: step back.
+  const lastPage = Math.max(1, pagination?.totalPages ?? 1)
+  useEffect(() => {
+    if (!pagination || updating) return
+    setQueryParams((prev) =>
+      (prev.page ?? 1) > lastPage ? { ...prev, page: lastPage } : prev
+    )
+  }, [pagination, updating, lastPage])
 
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
-  const [editDialog, setEditDialog] = useState<EditDialogState>({ open: false })
+  const [editing, setEditing] = useState<UrlRecord>()
+  const [deleting, setDeleting] = useState<UrlRecord>()
   const [aliasStatsDialog, setAliasStatsDialog] = useState<{
     open: boolean
     url?: UrlRecord
@@ -187,6 +208,7 @@ function ShortLinks({
       ...prev,
       sortBy,
       sortOrder,
+      page: 1,
     }))
   }
 
@@ -197,60 +219,44 @@ function ShortLinks({
     setQueryParams((prev) => ({ ...prev, limit, page: 1 }))
   }
 
-  const handleDelete = async (shortCode: string) => {
-    if (!confirm("Are you sure you want to delete this URL?")) return
-
+  const handleToggleStar = async (url: UrlRecord) => {
     try {
-      const response = await fetch(`/api/urls/${shortCode}`, {
-        method: "DELETE",
+      const response = await fetch(`/api/urls/${url.short_code}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_starred: !url.is_starred }),
       })
-
-      if (response.ok) {
-        toast.success("URL deleted successfully")
-        refetch()
-      } else {
-        // 409: the link is used by a bio block; show the server's reason.
-        const body = (await response.json().catch(() => null)) as {
-          error?: string
-        } | null
-        toast.error(body?.error ?? "Failed to delete URL")
-      }
-    } catch (error) {
-      console.error("Error deleting URL:", error)
-      toast.error("Failed to delete URL")
+      if (!response.ok) throw new Error("Request failed")
+      refresh()
+    } catch {
+      toast.error("Failed to update star")
     }
   }
 
-  const handleAliasStats = useCallback((url: UrlRecord) => {
-    setAliasStatsDialog({ open: true, url })
-  }, [])
-
-  const handleAnalytics = useCallback((url: UrlRecord) => {
-    setAnalyticsDialog({ open: true, url })
-  }, [])
-
-  const handleToggleStar = useCallback(
-    async (url: UrlRecord) => {
-      try {
-        const response = await fetch(`/api/urls/${url.short_code}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ is_starred: !url.is_starred }),
-        })
-        if (response.ok) {
-          refetch()
-        } else {
-          toast.error("Failed to update star")
-        }
-      } catch {
-        toast.error("Failed to update star")
-      }
-    },
-    [refetch]
-  )
+  const clearFilters = () => {
+    setSearchInput("")
+    setQueryParams((prev) => ({
+      ...prev,
+      tag: undefined,
+      customOnly: false,
+      page: 1,
+    }))
+  }
 
   const currentSort = `${qp.sortBy}-${qp.sortOrder}`
   const activeTag = qp.tag
+  const filtered = Boolean(search || activeTag || qp.customOnly)
+  const rowProps = {
+    canWrite,
+    search,
+    onDelete: setDeleting,
+    onEdit: setEditing,
+    onQrCode: (url: UrlRecord) => setQrDialog({ open: true, url }),
+    onToggleStar: handleToggleStar,
+    onAliases: (url: UrlRecord) => setAliasStatsDialog({ open: true, url }),
+    onAnalytics: (url: UrlRecord) => setAnalyticsDialog({ open: true, url }),
+    onTag: handleTagFilter,
+  }
 
   return (
     <div className="container mx-auto p-6 space-y-6">
@@ -325,7 +331,7 @@ function ShortLinks({
           {canWrite && (
             <Button size="lg" onClick={() => setCreateDialogOpen(true)}>
               <Plus />
-              <span>Create Short URL</span>
+              <span>New short link</span>
             </Button>
           )}
         </div>
@@ -333,9 +339,10 @@ function ShortLinks({
 
       <Card>
         <CardHeader>
-          <CardTitle>Your URLs</CardTitle>
+          <CardTitle>Your links</CardTitle>
           <CardDescription>
-            All your shortened URLs and their statistics
+            Each link has one primary address and any number of aliases that
+            open the same destination
           </CardDescription>
           <CardAction className="flex flex-wrap justify-end gap-2">
             {canWrite && (
@@ -368,15 +375,23 @@ function ShortLinks({
             <div className="relative flex-1 max-md:w-full max-md:order-2">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search URLs or short codes..."
+                type="search"
+                aria-label="Search links"
+                placeholder="Search links, aliases or destinations…"
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
+                onChange={(e) => {
+                  setSearchInput(e.target.value)
+                  setQueryParams((prev) => ({ ...prev, page: 1 }))
+                }}
                 className="pl-9"
               />
             </div>
             <div className="flex gap-4 items-center justify-between max-md:w-full max-md:order-3 flex-wrap">
               <Select value={currentSort} onValueChange={handleSortChange}>
-                <SelectTrigger className="w-[170px] flex-100">
+                <SelectTrigger
+                  aria-label="Sort links"
+                  className="w-[170px] flex-100"
+                >
                   <SelectValue placeholder="Sort by" />
                 </SelectTrigger>
                 <SelectContent>
@@ -401,24 +416,13 @@ function ShortLinks({
                     value={activeTag ?? "__all__"}
                     onValueChange={handleTagFilter}
                   >
-                    <SelectTrigger className="w-[160px] flex items-center gap-2">
+                    <SelectTrigger
+                      aria-label="Filter by tag"
+                      className="w-[160px] flex items-center gap-2"
+                    >
                       <Tag className="h-4 w-4 text-muted-foreground shrink-0" />
                       {activeTag ? (
-                        (() => {
-                          const c = getTagColor(activeTag)
-                          return (
-                            <span
-                              style={{
-                                backgroundColor: c.bg,
-                                color: c.text,
-                                border: `1px solid ${c.border}`,
-                              }}
-                              className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium truncate"
-                            >
-                              {activeTag}
-                            </span>
-                          )
-                        })()
+                        <TagChip tag={activeTag} />
                       ) : (
                         <SelectValue placeholder="All tags" />
                       )}
@@ -432,7 +436,7 @@ function ShortLinks({
                             <span className="flex items-center gap-2">
                               <span
                                 className="inline-block w-2 h-2 rounded-full"
-                                style={{ backgroundColor: color.text }}
+                                style={{ backgroundColor: color.border }}
                               />
                               {tag}
                             </span>
@@ -447,6 +451,7 @@ function ShortLinks({
                       size="icon"
                       className="h-8 w-8"
                       onClick={() => handleTagFilter("__all__")}
+                      aria-label="Clear tag filter"
                       title="Clear tag filter"
                     >
                       <X className="h-3 w-3" />
@@ -456,13 +461,13 @@ function ShortLinks({
               )}
 
               <Toggle
-                pressed={queryParams.customOnly}
+                pressed={qp.customOnly ?? false}
                 onPressedChange={handleStarredToggle}
                 variant="outline"
                 className="data-[state=on]:*:[svg]:fill-yellow-300 data-[state=on]:*:[svg]:stroke-yellow-300 flex-[1_0_auto]"
               >
                 <Star className="h-4 w-4" />
-                Starred Only
+                Starred only
               </Toggle>
             </div>
           </div>
@@ -470,62 +475,60 @@ function ShortLinks({
           {/* Table */}
           {loading ? (
             <div className="text-center py-6">Loading...</div>
+          ) : error && urls.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 py-6 text-muted-foreground">
+              Your links could not be loaded.
+              <Button variant="outline" onClick={() => refetch()}>
+                Try again
+              </Button>
+            </div>
           ) : urls.length === 0 ? (
-            <div className="text-center py-6 text-muted-foreground">
-              {searchInput
-                ? "No URLs found matching your search."
-                : "No URLs found. Create your first short URL to get started."}
+            <div className="flex flex-col items-center gap-3 py-6 text-muted-foreground">
+              {filtered ? (
+                <>
+                  No links match these filters.
+                  <Button variant="outline" onClick={clearFilters}>
+                    Clear filters
+                  </Button>
+                </>
+              ) : (
+                "No links yet. Create your first one to get started."
+              )}
             </div>
           ) : (
             <>
-              <div className="lg:hidden flex flex-col gap-4">
-                {urls.map((url: UrlRecord) => (
-                  <MobileRow
-                    key={url.id}
-                    url={url}
-                    canWrite={canWrite}
-                    onCopy={(url) => copyToClipboard(makeShortUrl(url))}
-                    onDelete={(url) => handleDelete(url.short_code)}
-                    onEdit={(url) => setEditDialog({ open: true, url })}
-                    onQrCode={(url) =>
-                      setQrDialog({ open: true, url, aliasCode: undefined })
-                    }
-                    onToggleStar={handleToggleStar}
-                    onAliasStats={handleAliasStats}
-                    onAnalytics={handleAnalytics}
-                  />
+              <div
+                className={cn(
+                  "lg:hidden flex flex-col gap-3 transition-opacity",
+                  updating && "opacity-60"
+                )}
+              >
+                {urls.map((url) => (
+                  <MobileRow key={url.id} url={url} {...rowProps} />
                 ))}
               </div>
-              <div className="max-lg:hidden overflow-x-auto">
-                <Table>
+              <div
+                className={cn(
+                  "max-lg:hidden transition-opacity",
+                  updating && "opacity-60"
+                )}
+              >
+                <Table className="table-fixed">
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-4">
-                        <Star className="h-4 w-4" />
+                      <TableHead className="w-12">
+                        <span className="sr-only">Starred</span>
                       </TableHead>
-                      <TableHead>Short URL</TableHead>
-                      <TableHead>Original URL</TableHead>
-                      <TableHead>Created</TableHead>
-                      <TableHead className="w-0 text-center">Clicks</TableHead>
-                      <TableHead className="w-0 text-center">Actions</TableHead>
+                      <TableHead className="w-[36%]">Short link</TableHead>
+                      <TableHead>Destination</TableHead>
+                      <TableHead className="w-28">Created</TableHead>
+                      <TableHead className="w-20 text-right">Clicks</TableHead>
+                      <TableHead className="w-40 text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {urls.map((url: UrlRecord) => (
-                      <UrlRecordRow
-                        key={url.id}
-                        url={url}
-                        canWrite={canWrite}
-                        onCopy={(url) => copyToClipboard(makeShortUrl(url))}
-                        onDelete={(url) => handleDelete(url.short_code)}
-                        onEdit={(url) => setEditDialog({ open: true, url })}
-                        onQrCode={(url) =>
-                          setQrDialog({ open: true, url, aliasCode: undefined })
-                        }
-                        onToggleStar={handleToggleStar}
-                        onAliasStats={handleAliasStats}
-                        onAnalytics={handleAnalytics}
-                      />
+                    {urls.map((url) => (
+                      <UrlRecordRow key={url.id} url={url} {...rowProps} />
                     ))}
                   </TableBody>
                 </Table>
@@ -547,29 +550,33 @@ function ShortLinks({
       <ImportLinksDialog
         open={importOpen}
         onOpenChange={setImportOpen}
-        onImported={() => {
-          refetch()
-          refetchTags()
-        }}
+        onImported={refresh}
       />
 
       <CreateUrlDialog
         open={createDialogOpen}
         onOpenChange={setCreateDialogOpen}
         onSuccess={() => {
-          refetch()
-          refetchTags()
+          refresh()
           setCreateDialogOpen(false)
         }}
       />
 
       <EditUrlDialog
-        {...editDialog}
-        onClose={() => setEditDialog({ open: false })}
+        url={editing}
+        onClose={() => setEditing(undefined)}
         onSuccess={() => {
-          refetch()
-          refetchTags()
-          setEditDialog({ open: false })
+          refresh()
+          setEditing(undefined)
+        }}
+      />
+
+      <DeleteUrlDialog
+        url={deleting}
+        onClose={() => setDeleting(undefined)}
+        onDeleted={() => {
+          refresh()
+          setDeleting(undefined)
         }}
       />
 
@@ -580,7 +587,7 @@ function ShortLinks({
         onClose={() => setAliasStatsDialog({ open: false })}
         onManageAliases={(url) => {
           setAliasStatsDialog({ open: false })
-          setEditDialog({ open: true, url })
+          setEditing(url)
         }}
         onQrCode={(url, aliasCode) => {
           setAliasStatsDialog({ open: false })

@@ -34,13 +34,7 @@ vi.mock("./auth", async (importOriginal) => ({
   getAuthContext: getAuthContextMock,
 }))
 
-import {
-  addAliasDirect,
-  deleteUrlAction,
-  promoteAliasAction,
-  removeAlias,
-  renameShortCodeAction,
-} from "./actions"
+import { deleteUrlAction, editUrlAction } from "./actions"
 import { BIO_CACHE_TAG } from "./bio-cache"
 import { BioError } from "./bio-service"
 import {
@@ -51,16 +45,7 @@ import {
   URL_CACHE_TAG_ALL,
   urlCodeCacheTag,
 } from "./url-cache"
-import { urlService } from "./url-service"
-
-const NO_ACCESS_RULES = {
-  active_from: null,
-  expires_at: null,
-  fallback_url: null,
-  max_clicks: null,
-  limited_clicks: 0,
-  has_password: false,
-}
+import { LinkEditError, urlService } from "./url-service"
 
 describe("redirect safety & lookup guards", () => {
   it("rejects unreachable API inputs", () => {
@@ -166,67 +151,32 @@ describe("url-cache helpers", () => {
   })
 
   it("invalidates affected cache tags from server action mutations", async () => {
-    const addSpy = vi
-      .spyOn(urlService, "addAlias")
-      .mockResolvedValue(["merged", "reparented"])
-    await addAliasDirect(1, "merged")
-    expect(revalidateTagMock).toHaveBeenCalledWith("url-code:merged")
-    expect(revalidateTagMock).toHaveBeenCalledWith("url-code:reparented")
-    expect(revalidateTagMock).toHaveBeenCalledWith(BIO_CACHE_TAG)
-    addSpy.mockRestore()
-
-    revalidateTagMock.mockClear()
-    const removeSpy = vi
-      .spyOn(urlService, "removeAlias")
-      .mockResolvedValue(true)
-    await removeAlias(1, "old-alias")
-    expect(revalidateTagMock).toHaveBeenCalledWith("url-code:old-alias")
-    expect(revalidateTagMock).not.toHaveBeenCalledWith(BIO_CACHE_TAG)
-    removeSpy.mockRestore()
-
-    revalidateTagMock.mockClear()
-    const renameSpy = vi
-      .spyOn(urlService, "renameShortCode")
-      .mockResolvedValue({
-        id: 1,
-        is_custom: true,
-        is_starred: false,
-        tags: [],
-        original_url: "https://example.com",
-        short_code: "newcode",
-        created_at: new Date(),
-        updated_at: new Date(),
-        click_count: 0,
-        last_clicked_at: null,
-        aliases: [],
-        ...NO_ACCESS_RULES,
-      })
-    await renameShortCodeAction("oldcode", "newcode")
-    expect(revalidateTagMock).toHaveBeenCalledWith("url-code:oldcode")
-    expect(revalidateTagMock).toHaveBeenCalledWith("url-code:newcode")
-    expect(revalidateTagMock).toHaveBeenCalledWith(BIO_CACHE_TAG)
-    renameSpy.mockRestore()
-
-    revalidateTagMock.mockClear()
-    const promoteSpy = vi.spyOn(urlService, "promoteAlias").mockResolvedValue({
-      id: 1,
-      is_custom: true,
-      is_starred: false,
-      tags: [],
-      original_url: "https://example.com",
-      short_code: "promoted",
-      created_at: new Date(),
-      updated_at: new Date(),
-      click_count: 0,
-      last_clicked_at: null,
-      aliases: ["demoted"],
-      ...NO_ACCESS_RULES,
+    const editSpy = vi.spyOn(urlService, "editUrl").mockResolvedValue({
+      record: {} as never,
+      affectedCodes: ["old", "new"],
     })
-    await promoteAliasAction(1, "promoted")
-    expect(revalidateTagMock).toHaveBeenCalledWith("url-code:promoted")
-    expect(revalidateTagMock).toHaveBeenCalledWith("url-code:demoted")
+    expect(await editUrlAction(1, { shortCode: "new" })).toEqual({
+      error: null,
+    })
+    expect(revalidateTagMock).toHaveBeenCalledWith("url-code:old")
+    expect(revalidateTagMock).toHaveBeenCalledWith("url-code:new")
     expect(revalidateTagMock).toHaveBeenCalledWith(BIO_CACHE_TAG)
-    promoteSpy.mockRestore()
+
+    // Failures are returned: thrown messages are hidden in production.
+    revalidateTagMock.mockClear()
+    editSpy.mockRejectedValueOnce(new LinkEditError("taken"))
+    expect(await editUrlAction(1, { shortCode: "new" })).toEqual({
+      error: "taken",
+    })
+    editSpy.mockRejectedValueOnce(new Error("internal database details"))
+    expect(await editUrlAction(1, { shortCode: "new" })).toEqual({
+      error: "Failed to save the link",
+    })
+    expect(await editUrlAction(1, { addAliases: ["admin"] })).toEqual({
+      error: "This short code is reserved",
+    })
+    expect(revalidateTagMock).not.toHaveBeenCalled()
+    editSpy.mockRestore()
   })
 
   it("reports blocked and missing deletions through REST and the server action", async () => {
@@ -261,12 +211,12 @@ describe("url-cache helpers", () => {
       authenticated: false,
       reason: "unauthenticated",
     } as never)
-    const addSpy = vi.spyOn(urlService, "addAlias")
-    await expect(addAliasDirect(1, "blocked")).rejects.toThrow(
-      /Authentication required/
-    )
-    expect(addSpy).not.toHaveBeenCalled()
+    const editSpy = vi.spyOn(urlService, "editUrl")
+    expect(await editUrlAction(1, { shortCode: "blocked" })).toEqual({
+      error: "Authentication required",
+    })
+    expect(editSpy).not.toHaveBeenCalled()
     expect(revalidateTagMock).not.toHaveBeenCalled()
-    addSpy.mockRestore()
+    editSpy.mockRestore()
   })
 })
