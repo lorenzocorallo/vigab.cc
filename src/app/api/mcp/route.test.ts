@@ -154,7 +154,7 @@ describe("MCP endpoint", () => {
 
   it("lists the tools", async () => {
     const { result } = await (await rpc("tools/list", {})).json()
-    expect(result.tools).toHaveLength(21)
+    expect(result.tools).toHaveLength(22)
   })
 
   it("manages links", async () => {

@@ -7,6 +7,7 @@ import {
   bioPagePatchSchema,
   createUrlSchema,
   destinationSchema,
+  linkAccessSchema,
   newShortCodeValidator,
   shortCodeValidator,
   tagSchema,
@@ -107,6 +108,13 @@ export function createMcpServer(api: ApiCall, domain: string) {
     WRITE,
     { shortCode: primaryCode, is_starred: z.boolean() },
     ({ shortCode, is_starred }) => api("PATCH", link(shortCode), { is_starred })
+  )
+  tool(
+    "set_link_access",
+    "Change when and how a link can be opened: online window, click limit, password and fallback destination. Only the given fields change; null removes one. expires_in_minutes counts from now, 0 turns the link off.",
+    WRITE,
+    { shortCode: primaryCode, ...linkAccessSchema.shape },
+    ({ shortCode, ...access }) => api("PATCH", link(shortCode), access)
   )
   tool(
     "delete_link",
