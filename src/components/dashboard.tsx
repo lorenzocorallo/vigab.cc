@@ -10,6 +10,7 @@ import {
   Search,
   Star,
   Tag,
+  Unlink,
   Upload,
   X,
 } from "lucide-react"
@@ -239,13 +240,16 @@ function ShortLinks({
       ...prev,
       tag: undefined,
       customOnly: false,
+      brokenOnly: false,
       page: 1,
     }))
   }
 
   const currentSort = `${qp.sortBy}-${qp.sortOrder}`
   const activeTag = qp.tag
-  const filtered = Boolean(search || activeTag || qp.customOnly)
+  const filtered = Boolean(
+    search || activeTag || qp.customOnly || qp.brokenOnly
+  )
   const rowProps = {
     canWrite,
     search,
@@ -468,6 +472,17 @@ function ShortLinks({
               >
                 <Star className="h-4 w-4" />
                 Starred only
+              </Toggle>
+              <Toggle
+                pressed={qp.brokenOnly ?? false}
+                onPressedChange={(brokenOnly) =>
+                  setQueryParams((prev) => ({ ...prev, brokenOnly, page: 1 }))
+                }
+                variant="outline"
+                className="flex-[1_0_auto]"
+              >
+                <Unlink className="h-4 w-4" />
+                Broken only
               </Toggle>
             </div>
           </div>

@@ -26,6 +26,7 @@ describe("bio extras", () => {
     expect(await analytics.getBioStats(30, at)).toEqual({
       views: 3,
       unique_views: 2,
+      direct_clicks: 0,
       clicks: 0,
     })
   })

@@ -4,8 +4,8 @@
  * schemas.
  *
  * All tables are AGGREGATE-ONLY: they hold no IP addresses, no User-Agent
- * strings, no referrers, and no per-user rows beyond a short-lived,
- * daily-rotating dedup hash. `alias_id` is a scope tag:
+ * strings, no full referrer addresses, and no per-user rows beyond a
+ * short-lived, daily-rotating dedup hash. `alias_id` is a scope tag:
  *   -3 = QR source, -2 = bio source, -1 = the whole link, 0 = the primary short_code,
  *   >0 = a url_aliases.id.
  * The integer column accepts scope sentinels. Rows are still cleaned up
@@ -38,6 +38,19 @@ export const ANALYTICS_SCHEMA_SQL = `
     UNIQUE (url_id, alias_id, bucket_date, country_code)
   );
   CREATE INDEX IF NOT EXISTS idx_click_country_url ON click_country_analytics(url_id);
+
+  -- Daily clicks per referring host name and per kind of device. The two are
+  -- counted apart, so they cannot be combined into a description of a visitor.
+  CREATE TABLE IF NOT EXISTS click_dimension_analytics (
+    url_id INTEGER NOT NULL REFERENCES urls(id) ON DELETE CASCADE,
+    alias_id INTEGER NOT NULL DEFAULT 0,
+    bucket_date DATE NOT NULL,
+    dimension VARCHAR(8) NOT NULL
+      CONSTRAINT click_dimension_chk CHECK (dimension IN ('referrer', 'device')),
+    value VARCHAR(100) NOT NULL,
+    clicks_count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (url_id, alias_id, bucket_date, dimension, value)
+  );
 
   -- Short-lived dedup table: the ONLY place a (hashed) visitor identifier lives.
   -- daily_visitor_hash = HMAC-SHA256(secret, scope + UTC-date + IP + UA); it

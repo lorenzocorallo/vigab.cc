@@ -53,6 +53,8 @@ That makes the codebase easy to inspect, change, and operate.
 - **Query strings and UTM** — `/code?utm_source=cv` reaches the destination, and
   the dashboard edits UTM parameters for you.
 - **Link preview** — Add `+` to a short URL to see where it goes.
+- **Broken links** — A daily job finds destinations that stopped answering and
+  marks them in the dashboard.
 - **CSV** — Export links and daily statistics, and import up to 500 links at a
   time.
 - **API-first design** — Browse and try the REST API at `/api`; consume its
@@ -105,6 +107,9 @@ OIDC_CLIENT_SECRET=...
 SESSION_SECRET=replace-with-at-least-32-random-characters
 SESSION_TTL_DAYS=1
 ANALYTICS_HASH_SECRET=replace-with-a-different-long-random-secret
+
+# Daily check of broken links, sent by Vercel Cron as a bearer token
+CRON_SECRET=replace-with-at-least-16-random-characters
 ```
 
 Then start the development server:
@@ -208,6 +213,9 @@ deployment URL aligned.
 
 ## Security and privacy notes
 
+- `vercel.json` runs `/api/cron/check-links` once a day. It refuses to run until
+  `CRON_SECRET` is set. Elsewhere, call it with
+  `Authorization: Bearer <CRON_SECRET>`. Checks never reach private addresses.
 - Analytics derives a daily visitor hash server-side and does not require
   cookies; configure `ANALYTICS_HASH_SECRET` for a dedicated stable secret.
 - Never commit `.env.local`, OAuth secrets, or database credentials.

@@ -66,6 +66,7 @@ function openLink(request: Request, shortCode: string, target: ClickTarget) {
   const h = request.headers
   const ip = extractIp(h)
   const userAgent = h.get("user-agent") ?? ""
+  const referrer = h.get("referer")
   const country = getCountryFromHeaders(h)
   const source = clickSource(searchParams)
 
@@ -91,6 +92,7 @@ function openLink(request: Request, shortCode: string, target: ClickTarget) {
       aliasId: analyticsTarget.aliasId ?? PRIMARY_SCOPE,
       ip,
       userAgent,
+      referrer,
       country,
       source: credited === undefined ? null : source,
     })

@@ -17,6 +17,7 @@ async function fetchUrls(params: UrlsQueryParams) {
   if (params.sortBy) queryParams.set("sortBy", params.sortBy)
   if (params.sortOrder) queryParams.set("sortOrder", params.sortOrder)
   if (params.customOnly) queryParams.set("customOnly", "true")
+  if (params.brokenOnly) queryParams.set("brokenOnly", "true")
   if (params.tag) queryParams.set("tag", params.tag)
 
   const response = await fetch(`/api/urls?${queryParams.toString()}`)

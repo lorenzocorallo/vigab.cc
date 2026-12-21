@@ -37,6 +37,8 @@ src/app/session/route.ts              session inspection endpoint
 src/app/(bio)/page.tsx          public bio page, also served at /links
 src/app/bio-assets/[name]/route.ts    uploaded bio images, read from PostgreSQL
 src/app/api/mcp/route.ts              MCP endpoint; tools in src/lib/mcp-server.ts
+src/app/api/cron/check-links/route.ts daily job, needs CRON_SECRET (schedule in vercel.json)
+src/app/bio-clicks/[id]/route.ts      click beacon of the public bio page
 src/app/api/route.tsx                 Scalar API docs at /api
 src/app/openapi.json/route.ts         OpenAPI doc generated from contract
 src/app/(bio)/contact.vcf/route.ts   public contact card, only when enabled in the editor
@@ -50,6 +52,9 @@ src/lib/contract.ts          ts-rest routes — the API source of truth
 src/lib/url-service.ts       all DB operations on urls/url_aliases/url_tags
 src/lib/analytics-service.ts click recording + aggregated analytics queries
 src/lib/analytics-schema.ts  Zod schemas for analytics tables
+src/lib/click-dimensions.ts  referring host and kind of device of a click
+src/lib/safe-fetch.ts        the only way to fetch URLs written by users (SSRF rules)
+src/lib/link-checker.ts      daily check of the destinations
 src/lib/geo.ts               country detection from request IP
 src/lib/db.ts                pg.Pool singleton (serverless-tuned); ensureDatabaseInitialized()
 src/lib/db-schema.ts         DATABASE_BOOTSTRAP_SQL: the whole idempotent schema
@@ -85,6 +90,8 @@ Tables and their cascade behaviour:
 - `bio_assets` — uploaded bio images (max 1 MiB); unused ones are purged a day later, on the next upload.
 - `click_analytics_buckets` — aggregated click + unique-visitor counts per (url_id, alias_id, bucket_type, bucket_start). `alias_id = -3` tracks scans of our QR codes, `-2` clicks from the bio page, `-1` is the link-wide scope, `0` is the primary code, and `>0` is a specific alias id.
 - `click_country_analytics` — per-day country breakdown (no PII stored).
+- `click_dimension_analytics` — per-day clicks by referring host name (at most 50 per scope, then `Other`) and by kind of device.
+- `bio_block_clicks` — daily clicks per bio block, sent by `ClickTracker`. The total of the page adds only `is_direct` rows, because short links count their own clicks (`alias_id = -2`).
 - `bio_page_views` / `bio_page_view_dedup` — daily bio page view totals and their same-day dedup hashes (purged with the click ones).
 - `daily_unique_click_dedup` — transient HMAC hashes used for same-day unique dedup; purged after `DEDUP_RETENTION_DAYS` (1 day). IPs and User-Agents are **never written to any table**.
 
@@ -109,6 +116,7 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 - The query string of a short URL is forwarded to the destination (`forwardQuery()` in `redirect-url.ts`), except our own `?src=bio` / `?src=qr` marker, which picks the analytics source scope.
 - `/<code>+` previews the destination without counting a click; it hides protected, limited and offline ones.
 - `PUT`/`PATCH`/`DELETE` on `/urls/:shortCode` targets the **primary** code; they do not work via alias.
+- `urls.check_*` hold the last daily check. A link is broken after 2 failures in a row (`isBroken()`); changing the destination resets them.
 - The dashboard's link editor sends only what changed to `editUrlAction`, which applies it in one transaction (`urlService.editUrl()`). Server Actions must return expected errors, not throw them: Next hides thrown messages in production.
 - Click recording is fire-and-forget (`recordClickSafely` never throws; errors only log).
 
@@ -133,7 +141,7 @@ Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `r
 - Access policy (at least one required to sign in): `ALLOWED_EMAILS` (comma-separated), `ROLE_*`.
 - Domain/port: `DOMAIN` (default `vigab.cc`), `PORT` (default `6111`).
 - Database: `DB_URL` or `DATABASE_URL`; or component vars (default `DB_PORT=5432`).
-- Optional: `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `GEO_COUNTRY_HEADER`.
+- Optional: `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `CRON_SECRET` (min 16 chars; `/api/cron/*` answers 401 without it), `GEO_COUNTRY_HEADER`.
 
 ## Conventions
 

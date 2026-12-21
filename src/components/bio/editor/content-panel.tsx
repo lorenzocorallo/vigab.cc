@@ -1,39 +1,34 @@
 import { useQuery } from "@tanstack/react-query"
 import { ChevronRight, Plus, UserRound } from "lucide-react"
 import Image from "next/image"
-import { z } from "zod"
 import { Button } from "@/components/ui/button"
-import type { BioPagePutInput } from "@/lib/bio-contract"
+import { type BioPagePutInput, bioContract } from "@/lib/bio-contract"
 import { cn } from "@/lib/utils"
 import { isAllowedImageUrl } from "@/lib/validations"
 import type { Placement } from "./add-dialog"
 import { request } from "./api"
 import { BlockGlyph } from "./fields"
-import { blockProblem, linkedIds } from "./model"
+import { blockProblem } from "./model"
 import { Order } from "./order"
 
 /** Mirrors the page from top to bottom: you, your icons, then the cards. */
 export function ContentPanel({
   page,
   blocks,
-  readUrls,
   add,
   editProfile,
   ...order
 }: Omit<React.ComponentProps<typeof Order>, "counts"> & {
   page: BioPagePutInput
-  readUrls: boolean
   add: (placement: Placement) => void
   editProfile: () => void
 }) {
-  const ids = linkedIds(blocks)
   const clicks = useQuery({
-    queryKey: ["bio-clicks", ids],
-    enabled: readUrls && ids.length > 0,
+    queryKey: ["bio-block-clicks"],
     queryFn: async () =>
-      z
-        .record(z.string(), z.number())
-        .parse(await request("bio/clicks", "POST", { ids })),
+      bioContract.blockClicks.responses[200].parse(
+        await request("bio/block-clicks")
+      ),
   })
   const icons = blocks.filter((b) => b.block_type === "social")
   const cards = blocks.filter((b) => b.block_type !== "social")
@@ -75,7 +70,14 @@ export function ContentPanel({
               key={b.key}
               type="button"
               aria-label={`Edit ${b.title || "icon"}`}
-              title={b.title}
+              title={[
+                b.title,
+                b.id &&
+                  clicks.data &&
+                  `${clicks.data[b.id] ?? 0} clicks in 30 days`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
               className={cn(
                 "grid size-9 place-items-center rounded-full bg-muted outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
                 !b.is_active && "opacity-40",

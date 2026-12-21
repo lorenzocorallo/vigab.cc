@@ -138,12 +138,6 @@ export function documentBody(
   }
 }
 
-export function linkedIds(blocks: Pick<Block, "url_id">[]) {
-  return [...new Set(blocks.flatMap((b) => (b.url_id ? [b.url_id] : [])))].sort(
-    (a, b) => a - b
-  )
-}
-
 export function reorder<T>(blocks: T[], from: number, to: number) {
   if (from < 0 || to < 0 || from >= blocks.length || to >= blocks.length)
     return blocks

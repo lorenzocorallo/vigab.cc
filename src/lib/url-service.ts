@@ -2,7 +2,7 @@ import { nanoid } from "nanoid"
 import type { Pool, PoolClient } from "pg"
 import { toBioError } from "./bio-service"
 import { getPool } from "./db"
-import { type LinkAccess, resolveLinkWindow } from "./link-access"
+import { BROKEN_AFTER, type LinkAccess, resolveLinkWindow } from "./link-access"
 import { hashPassword, verifyPassword } from "./password"
 import {
   AliasStatsResult,
@@ -283,6 +283,7 @@ export class UrlService {
       customOnly = false,
       sortOrder = "desc",
       tag,
+      brokenOnly = false,
     } = options
 
     const sb = [
@@ -314,6 +315,9 @@ export class UrlService {
     }
     if (customOnly) {
       conditions.push("u.is_starred = TRUE")
+    }
+    if (brokenOnly) {
+      conditions.push(`u.check_failures >= ${BROKEN_AFTER}`)
     }
     if (tag !== undefined) {
       filterParams.push(tag)
@@ -389,7 +393,12 @@ export class UrlService {
     destinationSchema.parse(originalUrl)
     return this.updateAndLoad(
       `UPDATE urls
-       SET original_url = $1, updated_at = CURRENT_TIMESTAMP
+       SET original_url = $1, updated_at = CURRENT_TIMESTAMP,
+         -- A new destination has not been checked yet.
+         checked_at = CASE WHEN original_url = $1 THEN checked_at END,
+         check_status = CASE WHEN original_url = $1 THEN check_status END,
+         check_error = CASE WHEN original_url = $1 THEN check_error END,
+         check_failures = CASE WHEN original_url = $1 THEN check_failures ELSE 0 END
        WHERE short_code = $2
        RETURNING id`,
       [originalUrl, shortCode]
@@ -783,6 +792,16 @@ export class UrlService {
          updated_at = CURRENT_TIMESTAMP`,
       [fromUrlId, toUrlId, primaryAliasId]
     )
+    await client.query(
+      `INSERT INTO click_dimension_analytics
+         (url_id, alias_id, bucket_date, dimension, value, clicks_count)
+       SELECT $2, CASE WHEN alias_id = 0 THEN $3 ELSE alias_id END,
+              bucket_date, dimension, value, clicks_count
+       FROM click_dimension_analytics WHERE url_id = $1
+       ON CONFLICT (url_id, alias_id, bucket_date, dimension, value) DO UPDATE SET
+         clicks_count = click_dimension_analytics.clicks_count + EXCLUDED.clicks_count`,
+      [fromUrlId, toUrlId, primaryAliasId]
+    )
   }
 
   /**
@@ -857,12 +876,14 @@ export class UrlService {
     )
     const newAliasId: number = newAliasRes.rows[0].id
 
-    // Reroute analytics: old primary scope (0) → new alias id
-    for (const table of [
+    const tables = [
       "click_analytics_buckets",
       "click_country_analytics",
+      "click_dimension_analytics",
       "daily_unique_click_dedup",
-    ]) {
+    ]
+    // Reroute analytics: old primary scope (0) → new alias id
+    for (const table of tables) {
       await client.query(
         `UPDATE ${table} SET alias_id = $1 WHERE url_id = $2 AND alias_id = 0`,
         [newAliasId, urlId]
@@ -870,11 +891,7 @@ export class UrlService {
     }
 
     // Reroute analytics: old alias id → primary scope (0)
-    for (const table of [
-      "click_analytics_buckets",
-      "click_country_analytics",
-      "daily_unique_click_dedup",
-    ]) {
+    for (const table of tables) {
       await client.query(
         `UPDATE ${table} SET alias_id = 0 WHERE url_id = $1 AND alias_id = $2`,
         [urlId, oldAliasId]
@@ -952,6 +969,11 @@ export class UrlService {
       await client.query(
         `UPDATE urls
          SET original_url = COALESCE($2, original_url),
+             -- A new destination has not been checked yet.
+             checked_at = CASE WHEN original_url = COALESCE($2, original_url) THEN checked_at END,
+             check_status = CASE WHEN original_url = COALESCE($2, original_url) THEN check_status END,
+             check_error = CASE WHEN original_url = COALESCE($2, original_url) THEN check_error END,
+             check_failures = CASE WHEN original_url = COALESCE($2, original_url) THEN check_failures ELSE 0 END,
              is_starred = COALESCE($3, is_starred),
              updated_at = CURRENT_TIMESTAMP
          WHERE id = $1`,

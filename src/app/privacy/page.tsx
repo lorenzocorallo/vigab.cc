@@ -61,6 +61,16 @@ export default function PrivacyPage() {
               <strong>&quot;Unknown&quot;</strong>.
             </Item>
             <Item>
+              Daily click counts per <strong>referring site</strong>. Only its
+              host name is stored (for example <em>instagram.com</em>), never
+              the address of the page. Without one we record &quot;Direct&quot;.
+            </Item>
+            <Item>
+              Daily click counts per <strong>kind of device</strong>: mobile,
+              tablet, desktop, bot or unknown. We do not store the model,
+              browser or operating system.
+            </Item>
+            <Item>
               An <strong>estimated</strong> number of unique clicks per day (see
               below).
             </Item>
@@ -110,9 +120,9 @@ export default function PrivacyPage() {
           <p>
             When you open a short link, your IP address and User-Agent are used
             only for a brief moment, in memory, to (1) look up an approximate
-            country and (2) compute a one-way hash. Both values are then
-            immediately discarded — they are never written to our database, logs
-            or error reports.
+            country, (2) tell phones, tablets and computers apart and (3)
+            compute a one-way hash. Both values are then immediately discarded —
+            they are never written to our database, logs or error reports.
           </p>
           <p>
             The hash is produced with HMAC-SHA256 using a secret key, and it
@@ -154,8 +164,10 @@ export default function PrivacyPage() {
         <CardContent className="space-y-3 text-sm text-muted-foreground">
           <p>
             Short links opened from the bio page use the same aggregated,
-            cookie-free click counting as other redirects. Direct links are
-            outside this counting.
+            cookie-free click counting as other redirects. For every block of
+            the page, direct links included, we also keep a daily total of
+            clicks. When you click a block your browser sends us only which
+            block it was, and nothing about you is stored with it.
           </p>
           <p>
             Visits to the bio page are counted in daily totals. To estimate
@@ -269,10 +281,10 @@ export default function PrivacyPage() {
             no profiling, no cross-day or cross-site tracking.
           </p>
           <p>
-            <strong>Retention:</strong> aggregate counts (by time bucket and
-            country) are kept for as long as the link exists; the daily
-            deduplication hashes are deleted automatically within roughly 24–48
-            hours.
+            <strong>Retention:</strong> aggregate counts (by time bucket,
+            country, referring site and kind of device) are kept for as long as
+            the link exists; the daily deduplication hashes are deleted
+            automatically within roughly 24–48 hours.
           </p>
         </CardContent>
       </Card>

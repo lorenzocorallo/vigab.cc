@@ -100,6 +100,18 @@ CREATE TABLE IF NOT EXISTS bio_page_view_dedup (
   PRIMARY KEY (page_id, bucket_date, daily_visitor_hash)
 );
 
+-- Daily clicks per block, sent by the public page. block_id has no foreign key
+-- so the page total survives a deleted block. is_direct marks clicks that did
+-- not go through a short link, which counts its own clicks.
+CREATE TABLE IF NOT EXISTS bio_block_clicks (
+  page_id      INTEGER NOT NULL REFERENCES bio_pages(id) ON DELETE CASCADE,
+  block_id     INTEGER NOT NULL,
+  bucket_date  DATE NOT NULL,
+  is_direct    BOOLEAN NOT NULL,
+  clicks_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (block_id, bucket_date, is_direct)
+);
+
 -- Compatibility changes for databases created before these options existed
 ALTER TABLE bio_pages ADD COLUMN IF NOT EXISTS style JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE bio_pages ADD COLUMN IF NOT EXISTS vcard JSONB;

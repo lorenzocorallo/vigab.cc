@@ -11,18 +11,20 @@ export function Stats() {
   })
   if (!data) return null
 
+  // Short link clicks are hidden from people who cannot read short links.
+  const clicks = data.clicks === null ? null : data.clicks + data.direct_clicks
   const ctr =
-    data.clicks !== null && data.views > 0
-      ? `${Math.round((data.clicks / data.views) * 100)}%`
+    clicks !== null && data.views > 0
+      ? `${Math.round((clicks / data.views) * 100)}%`
       : null
 
   return (
     <span
       className="text-xs text-muted-foreground tabular-nums max-md:hidden"
-      title="Last 30 days. Clicks count short links only; CTR is clicks per view."
+      title="Last 30 days. CTR is clicks per view."
     >
       30 days: {data.views} views · {data.unique_views} unique
-      {data.clicks !== null && ` · ${data.clicks} clicks`}
+      {clicks !== null && ` · ${clicks} clicks`}
       {ctr && ` · ${ctr} CTR`}
     </span>
   )

@@ -73,7 +73,8 @@ it("exports links that can be imported again, and flat analytics", async () => {
   })
   await service.createShortUrl("https://example.org/other", "other")
   const rows = await analytics.getExportRows("alt")
-  expect(rows).toHaveLength(6)
+  // Total, country, referrer and device in each of the three scopes.
+  expect(rows).toHaveLength(12)
   expect(new Set(rows.map((row) => row.scope))).toEqual(
     new Set(["link", "alt", "source:qr"])
   )

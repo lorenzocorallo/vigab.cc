@@ -112,11 +112,20 @@ export const bioContract = c.router({
       200: z.object({
         views: z.number(),
         unique_views: z.number(),
-        /** Null for callers without `urls:read`. */
+        /** Through short links. Null for callers without `urls:read`. */
         clicks: z.number().nullable(),
+        /** On all other blocks. */
+        direct_clicks: z.number(),
       }),
     },
-    summary: "Get bio page views and short link clicks over the last 30 days",
+    summary: "Get bio page views and clicks over the last 30 days",
+  },
+  blockClicks: {
+    method: "GET",
+    path: "/bio/block-clicks",
+    responses: { 200: z.record(z.string(), z.number()) },
+    summary:
+      "Get clicks per bio block over the last 30 UTC days; short link blocks need urls:read",
   },
   clickCounts: {
     method: "POST",
