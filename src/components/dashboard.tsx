@@ -280,27 +280,38 @@ function ShortLinks({
               </a>
             </Button>
           )}
-          <a
-            href="https://github.com/viganogabriele/vigab.cc"
-            className="underline flex items-center gap-1"
-            title="https://github.com/viganogabriele/vigab.cc"
-            aria-label="vigab.cc github repository by Gabriele Viganò"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Button size="icon-lg" variant="outline">
+          <Button asChild size="icon-lg" variant="outline">
+            <a
+              href="https://github.com/viganogabriele/vigab.cc"
+              title="https://github.com/viganogabriele/vigab.cc"
+              aria-label="vigab.cc github repository by Gabriele Viganò"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               <Github />
-            </Button>
-          </a>
-          <Link href="/api" target="_blank" rel="noopener noreferral">
-            <Button variant="outline" size="icon-lg" className="md:hidden">
+            </a>
+          </Button>
+          <Button
+            asChild
+            variant="outline"
+            size="icon-lg"
+            className="md:hidden"
+          >
+            <Link
+              href="/api"
+              aria-label="API Docs"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               <FileCodeCorner />
-            </Button>
-            <Button size="lg" variant="outline" className="max-md:hidden">
+            </Link>
+          </Button>
+          <Button asChild size="lg" variant="outline" className="max-md:hidden">
+            <Link href="/api" target="_blank" rel="noopener noreferrer">
               <FileCodeCorner />
               <span>API Docs</span>
-            </Button>
-          </Link>
+            </Link>
+          </Button>
           {canWrite && (
             <Button size="lg" onClick={() => setCreateDialogOpen(true)}>
               <Plus />
