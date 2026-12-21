@@ -250,7 +250,11 @@ export const services: Service[] = (
 export function serviceHref({ base }: Service, typed: string): string | null {
   const value = typed.trim()
   let href: string | null
-  if (value.includes("/") || /^(mailto|tel):/i.test(value))
+  // A slash alone is not an address: "name/30min" is a Cal.com event.
+  if (
+    (value.includes("/") && looksLikeLink(value)) ||
+    /^(mailto|tel):/i.test(value)
+  )
     href = normalizeDestination(value)
   else if (/^\+?[\d ().-]+$/.test(value) && /^(tel:|https:\/\/wa)/.test(base))
     href = base + value.replace(base === "tel:" ? /[ ().-]/g : /\D/g, "")

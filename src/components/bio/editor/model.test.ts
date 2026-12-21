@@ -76,6 +76,7 @@ it.each([
   ["Bluesky", "name.bsky.social", "https://bsky.app/profile/name.bsky.social"],
   ["WhatsApp", "+39 333 123 4567", "https://wa.me/393331234567"],
   ["Phone", "+39 (333) 123-4567", "tel:+393331234567"],
+  ["Cal.com", "name/30min", "https://cal.com/name/30min"],
   ["Email", "me@example.com", "mailto:me@example.com"],
   ["Email", "me", null],
   ["GitHub", "  ", null],
