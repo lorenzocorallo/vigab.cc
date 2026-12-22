@@ -245,3 +245,41 @@ it("says where the bio uses a link when reading only that link", async () => {
   for (const code of ["one", "alt"])
     expect((await api("GET", `/urls/${code}`)).body).toMatchObject({ bio })
 })
+
+it("marks a link as updated when its tags or aliases change", async () => {
+  await urlService.createShortUrl("https://a.test/", "one", ["alt"])
+  await urlService.createShortUrl("https://b.test/", "other", ["other-alt"])
+  const old = new Date("2020-01-01T00:00:00Z")
+  /** Codes of the links that a request marked as updated. */
+  const touched = async (...request: Parameters<typeof api>) => {
+    await database.pool.query("UPDATE urls SET updated_at = $1", [old])
+    const { status } = await api(...request)
+    const { rows } = await database.pool.query(
+      "SELECT short_code FROM urls WHERE updated_at > $1",
+      [old]
+    )
+    return [status, ...rows.map((row) => row.short_code)]
+  }
+  const tag = { tagName: "news" }
+  // Through the alias too: the change belongs to the link.
+  expect(await touched("POST", "/urls/alt/tags", tag)).toEqual([201, "one"])
+  expect(await touched("POST", "/urls/one/tags", tag)).toEqual([201])
+  expect(await touched("DELETE", "/urls/one/tags/news")).toEqual([204, "one"])
+  expect(await touched("DELETE", "/urls/one/tags/news")).toEqual([404])
+
+  const alias = { aliasCode: "extra" }
+  expect(await touched("POST", "/urls/one/aliases", alias)).toEqual([
+    201,
+    "one",
+  ])
+  expect(await touched("POST", "/urls/one/aliases", alias)).toEqual([400])
+  expect(await touched("DELETE", "/urls/one/aliases/extra")).toEqual([
+    204,
+    "one",
+  ])
+  // An alias of another link is not this link's to remove.
+  expect(await touched("DELETE", "/urls/one/aliases/other-alt")).toEqual([404])
+  expect(await urlService.getUrlByShortCode("other-alt")).toMatchObject({
+    short_code: "other",
+  })
+})

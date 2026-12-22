@@ -616,18 +616,17 @@ export class UrlService {
   // ── Tag methods ────────────────────────────────────────────────────────────
 
   async addTag(urlId: number, tagName: string): Promise<void> {
-    await this.pool.query(
-      "INSERT INTO url_tags (url_id, tag_name) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    await this.changeAndTouch(
+      "INSERT INTO url_tags (url_id, tag_name) SELECT id, $2 FROM link ON CONFLICT DO NOTHING",
       [urlId, tagName.trim()]
     )
   }
 
   async removeTag(urlId: number, tagName: string): Promise<boolean> {
-    const result = await this.pool.query(
-      "DELETE FROM url_tags WHERE url_id = $1 AND tag_name = $2",
+    return this.changeAndTouch(
+      "DELETE FROM url_tags WHERE url_id = (SELECT id FROM link) AND tag_name = $2",
       [urlId, tagName]
     )
-    return (result.rowCount ?? 0) > 0
   }
 
   async getTagsForUrl(urlId: number): Promise<string[]> {
@@ -658,6 +657,10 @@ export class UrlService {
         urlId,
         aliasCode,
         allowBioLinkMerge
+      )
+      await client.query(
+        "UPDATE urls SET updated_at = CURRENT_TIMESTAMP WHERE id = $1",
+        [urlId]
       )
       await client.query("COMMIT")
       return affectedCodes
@@ -974,11 +977,10 @@ export class UrlService {
   }
 
   async removeAlias(urlId: number, aliasCode: string): Promise<boolean> {
-    const result = await this.pool.query(
-      "DELETE FROM url_aliases WHERE url_id = $1 AND alias_code = $2",
+    return this.changeAndTouch(
+      "DELETE FROM url_aliases WHERE url_id = (SELECT id FROM link) AND alias_code = $2",
       [urlId, aliasCode]
     )
-    return (result.rowCount ?? 0) > 0
   }
 
   async getAliasesForUrl(urlId: number): Promise<string[]> {
@@ -1232,6 +1234,25 @@ export class UrlService {
     } finally {
       client.release()
     }
+  }
+
+  /**
+   * Run one `change` to a tag or alias of the link `$1`, and mark the link as
+   * updated if a row changed. `change` must take the id from `link`, so that
+   * the link is locked first, like in every other write.
+   */
+  private async changeAndTouch(
+    change: string,
+    params: [urlId: number, value: string]
+  ): Promise<boolean> {
+    const result = await this.pool.query(
+      `WITH link AS (SELECT id FROM urls WHERE id = $1 FOR UPDATE),
+       changed AS (${change} RETURNING url_id)
+       UPDATE urls SET updated_at = CURRENT_TIMESTAMP
+       WHERE id IN (SELECT url_id FROM changed)`,
+      params
+    )
+    return (result.rowCount ?? 0) > 0
   }
 
   /**
