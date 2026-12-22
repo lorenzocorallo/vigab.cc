@@ -1515,7 +1515,8 @@
   border: 1.5px dashed color-mix(in srgb, currentColor 35%, transparent);
   border-radius: min(8px, var(--bio-radius));
   padding: 3px 9px;
-  font-family: var(--bio-font-mono), ui-monospace, monospace;
+  /* Not the web font: 41 kB for a few letters. */
+  font-family: ui-monospace, Menlo, Consolas, monospace;
   font-size: 0.875rem;
   font-weight: 600;
 }

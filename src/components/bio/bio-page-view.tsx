@@ -16,6 +16,8 @@ import {
   splitBioSections,
 } from "./bio-presentation"
 import { EmbedArt, RepositoryArt } from "./card-art"
+// The client components get their class names from here: importing the
+// stylesheet would send the whole list of names to the browser as a script.
 import { CopyCard } from "./copy-card"
 import { Countdown } from "./countdown"
 import { EmbedCard } from "./embed-card"
@@ -324,6 +326,7 @@ function BioCard({
           until={block.event_at}
           done={block.content || (italian ? "Ci siamo!" : "It’s time!")}
           italian={italian}
+          classes={{ timer: styles.countdown, done: styles.countdownDone }}
         />
       )}
       {href && <span aria-hidden="true" className={styles.arrow} />}
@@ -350,6 +353,7 @@ function BioCard({
         href={block.direct_url}
         title={title ?? embed.provider}
         italian={italian}
+        classes={{ open: styles.embed, frame: styles.embedFrame }}
       >
         {body}
       </EmbedCard>
@@ -506,7 +510,16 @@ export function BioPageView({
                 </a>
               )}
               {page.style.share && (
-                <ShareButton title={page.display_name} italian={italian} />
+                <ShareButton
+                  title={page.display_name}
+                  italian={italian}
+                  classes={{
+                    button: styles.socialLink,
+                    dialog: styles.shareDialog,
+                    qr: styles.qr,
+                    actions: styles.actions,
+                  }}
+                />
               )}
               {page.other_lang && (
                 <a
