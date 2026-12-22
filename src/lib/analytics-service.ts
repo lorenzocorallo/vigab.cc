@@ -37,9 +37,6 @@ const SOURCE_SCOPES = {
 // yesterday (≈24–48h) as a small buffer around the UTC day boundary, then purge.
 export const DEDUP_RETENTION_DAYS = 1
 
-// Fraction of recorded clicks that also trigger an (idempotent) dedup purge.
-const PURGE_PROBABILITY = 0.02
-
 // Different referring sites kept per link, scope and day. Anyone can send any
 // Referer header, so the rest is added up as "Other".
 export const MAX_REFERRERS = 50
@@ -162,6 +159,8 @@ export interface AnalyticsExportRow {
 export class AnalyticsService {
   private pool: Pool
   private readonly explicitSecret?: string
+  /** UTC day of the last purge started by this instance. */
+  private purgedOn?: string
 
   constructor(opts?: { pool?: Pool; secret?: string }) {
     this.pool = opts?.pool ?? getPool()
@@ -308,15 +307,7 @@ export class AnalyticsService {
   async recordClickSafely(input: RecordClickInput): Promise<boolean> {
     try {
       await this.recordClick(input)
-      // Opportunistic, traffic-driven cleanup. Runs on a small fraction of
-      // clicks so retention holds on serverless runtimes (where a long-lived
-      // timer would never fire) without adding a write to every request. It is
-      // idempotent, so a dedicated cron may also call purgeExpiredDedup().
-      if (Math.random() < PURGE_PROBABILITY) {
-        await this.purgeExpiredDedup().catch(() => {
-          console.error("Analytics dedup purge failed")
-        })
-      }
+      await this.purgeOncePerDay(input.at)
       return true
     } catch {
       console.error("Failed to record click analytics")
@@ -382,9 +373,7 @@ export class AnalyticsService {
           input.source ?? NO_REFERRER,
         ]
       )
-      if (Math.random() < PURGE_PROBABILITY) {
-        await this.purgeExpiredDedup({ at: input.at })
-      }
+      await this.purgeOncePerDay(input.at)
     } catch {
       console.error("Failed to record bio page view")
     }
@@ -503,6 +492,25 @@ export class AnalyticsService {
       sources: of("source"),
       devices: of("device"),
       countries: of("country"),
+    }
+  }
+
+  /**
+   * Purge with the first event of a UTC day, so retention also holds where no
+   * timer or cron runs. Every instance does it once a day, because serverless
+   * ones do not know about each other. Never throws; the next event retries a
+   * failed purge.
+   */
+  private async purgeOncePerDay(at = new Date()): Promise<void> {
+    const today = utcDateString(at)
+    if (this.purgedOn === today) return
+    // Set before the query, so events that arrive together purge once.
+    this.purgedOn = today
+    try {
+      await this.purgeExpiredDedup({ at })
+    } catch {
+      this.purgedOn = undefined
+      console.error("Analytics dedup purge failed")
     }
   }
 
@@ -749,3 +757,27 @@ export class AnalyticsService {
 }
 
 export const analyticsService = new AnalyticsService()
+
+/**
+ * Purge now and just after every UTC midnight, for long-running servers without
+ * a cron job: a quiet site records no event that would purge. The timers do not
+ * keep the process alive.
+ */
+export function startDailyPurge(
+  service: Pick<AnalyticsService, "purgeExpiredDedup"> = analyticsService
+) {
+  const day = 86_400_000
+  const purge = () =>
+    service.purgeExpiredDedup().catch(() => {
+      console.error("Analytics dedup purge failed")
+    })
+  const schedule = () => {
+    const untilMidnight = day - (Date.now() % day)
+    setTimeout(() => {
+      void purge()
+      schedule()
+    }, untilMidnight + 60_000).unref()
+  }
+  void purge()
+  schedule()
+}

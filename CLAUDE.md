@@ -103,7 +103,7 @@ Tables and their cascade behaviour:
 - `bio_block_clicks` — daily clicks per bio block, sent by `ClickTracker`. The total of the page adds only `is_direct` rows, because short links count their own clicks (`alias_id = -2`).
 - `bio_view_dimensions` — the same daily views by `source` (`?src=`/`utm_source` of the address, else the referring host; at most 50 a day, then `Other`), `device` and `country`.
 - `bio_page_views` / `bio_page_view_dedup` — daily bio page view totals and their same-day dedup hashes (purged with the click ones).
-- `daily_unique_click_dedup` — transient HMAC hashes used for same-day unique dedup; purged after `DEDUP_RETENTION_DAYS` (1 day). IPs and User-Agents are **never written to any table**.
+- `daily_unique_click_dedup` — transient HMAC hashes used for same-day unique dedup; purged after `DEDUP_RETENTION_DAYS` (1 day) by the first event of a UTC day on each instance (`purgeOncePerDay()`), by the cron job, and outside Vercel by `startDailyPurge()` after every UTC midnight. IPs and User-Agents are **never written to any table**.
 
 Analytics tables must not store a time finer than their bucket. `updated_at` on `click_analytics_buckets` and `click_country_analytics` is unused and waits to be dropped one release after the code stopped writing it: `pnpm db:migrate` runs while the previous deployment still serves clicks, so a column it writes can only be dropped in the next release.
 
@@ -166,7 +166,7 @@ Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `r
 - Access policy (at least one required to sign in): `ALLOWED_EMAILS` (comma-separated), `ROLE_*`.
 - Domain/port: `DOMAIN` (default `vigab.cc`), `PORT` (default `6111`).
 - Database: `DB_URL` or `DATABASE_URL`; or component vars (default `DB_PORT=5432`).
-- Optional: `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `CRON_SECRET` (min 16 chars; `/api/cron/*` answers 401 without it), `GITHUB_TOKEN` (raises the rate limit for stars on repository cards), `GEO_COUNTRY_HEADER`.
+- Optional: `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `CRON_SECRET` (min 16 chars; `/api/cron/*` answers 401 without it, and on Vercel the promised deletion of visitor hashes depends on it when a site has no visits), `GITHUB_TOKEN` (raises the rate limit for stars on repository cards), `GEO_COUNTRY_HEADER`.
 
 ## Conventions
 

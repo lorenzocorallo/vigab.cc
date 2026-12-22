@@ -1,5 +1,5 @@
 import type { Pool } from "pg"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   AnalyticsService,
   BIO_SCOPE,
@@ -7,6 +7,7 @@ import {
   LINK_SCOPE,
   MAX_DAILY_VISITORS,
   PRIMARY_SCOPE,
+  startDailyPurge,
 } from "./analytics-service"
 import type { AnalyticsResult } from "./schemas"
 import { resetDatabase } from "./test-postgres"
@@ -483,6 +484,101 @@ describe("AnalyticsService.purgeExpiredDedup", () => {
       "SELECT COUNT(*)::int AS n FROM daily_unique_click_dedup"
     )
     expect(after.rows[0].n).toBe(0)
+  })
+})
+
+describe("daily purge", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  const DAY_0 = new Date("2026-07-01T10:00:00Z")
+  const at = (day: number) => new Date(DAY_0.getTime() + day * 86_400_000)
+
+  it("removes the hashes of day D with the first click of day D+2, once", async () => {
+    const ctx = await setup()
+    const purge = vi.spyOn(ctx.service, "purgeExpiredDedup")
+    const click = (day: number) =>
+      ctx.service.recordClickSafely({
+        urlId: ctx.urlId,
+        aliasId: PRIMARY_SCOPE,
+        ip: RAW_IP,
+        userAgent: RAW_UA,
+        country: "US",
+        at: at(day),
+      })
+    const days = async () => {
+      const { rows } = await ctx.pool.query(
+        "SELECT DISTINCT bucket_date::text AS day FROM daily_unique_click_dedup ORDER BY day"
+      )
+      return rows.map(({ day }) => day)
+    }
+    await click(0)
+    await click(1)
+    expect(await days()).toEqual(["2026-07-01", "2026-07-02"])
+    expect(purge).toHaveBeenCalledTimes(2)
+    await Promise.all([click(2), click(2)])
+    await click(2)
+    expect(await days()).toEqual(["2026-07-02", "2026-07-03"])
+    expect(purge).toHaveBeenCalledTimes(3)
+  })
+
+  it("also purges with the first bio view of a day", async () => {
+    const ctx = await setup()
+    await ctx.pool.query(
+      "INSERT INTO bio_pages (is_root, display_name) VALUES (TRUE, 'A')"
+    )
+    for (const day of [0, 2])
+      await ctx.service.recordBioViewSafely({
+        pageId: 1,
+        ip: RAW_IP,
+        userAgent: RAW_UA,
+        at: at(day),
+      })
+    const { rows } = await ctx.pool.query(
+      "SELECT bucket_date::text AS day FROM bio_page_view_dedup"
+    )
+    expect(rows).toEqual([{ day: "2026-07-03" }])
+  })
+
+  it("keeps the click when the purge fails, and tries again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const ctx = await setup()
+    const purge = vi
+      .spyOn(ctx.service, "purgeExpiredDedup")
+      .mockRejectedValueOnce(new Error("db down"))
+    const click = () =>
+      ctx.service.recordClickSafely({
+        urlId: ctx.urlId,
+        aliasId: PRIMARY_SCOPE,
+        ip: RAW_IP,
+        userAgent: RAW_UA,
+        country: "US",
+        at: D1,
+      })
+    expect(await click()).toBe(true)
+    expect(await click()).toBe(true)
+    expect(await click()).toBe(true)
+    expect(purge).toHaveBeenCalledTimes(2)
+  })
+
+  it("runs at startup and after every UTC midnight on long-running servers", async () => {
+    vi.useFakeTimers({ now: new Date("2026-07-01T22:00:00Z") })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const runs: string[] = []
+    const purgeExpiredDedup = async () => {
+      runs.push(new Date().toISOString())
+      if (runs.length === 1) throw new Error("db down")
+      return 0
+    }
+    startDailyPurge({ purgeExpiredDedup })
+    await vi.advanceTimersByTimeAsync(2 * 86_400_000)
+    expect(runs).toEqual([
+      "2026-07-01T22:00:00.000Z",
+      "2026-07-02T00:01:00.000Z",
+      "2026-07-03T00:01:00.000Z",
+    ])
   })
 })
 

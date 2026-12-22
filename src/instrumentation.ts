@@ -1,3 +1,4 @@
+// Next.js does not call this during `next build`.
 export async function register() {
   if (
     process.env.NEXT_RUNTIME === "nodejs" &&
@@ -12,5 +13,7 @@ export async function register() {
       // schema, and the error is surfaced instead of silently ignored.
       console.error("Database initialization failed after retries:", error)
     }
+    const { startDailyPurge } = await import("@/lib/analytics-service")
+    startDailyPurge()
   }
 }
