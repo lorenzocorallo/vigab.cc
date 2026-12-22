@@ -14,7 +14,7 @@ export type BioLiveData = Record<
 
 const HOUR = 3600
 /** How long a page waits for data that is not cached yet. */
-const PATIENCE_MS = 2500
+const PATIENCE_MS = 1200
 const RETRY_MS = 5 * 60_000
 
 async function fetchRepository(path: string): Promise<RepositoryFacts> {

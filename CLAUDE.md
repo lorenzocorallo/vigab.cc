@@ -146,7 +146,7 @@ Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `r
 ## Bio
 
 - `BioPageView` renders both `/links` and the editor preview, so it must stay free of server-only code.
-- `BioPageView` gets `live` data only on the public page; without it (editor) feeds show a sample. `loadBioLiveData()` never throws, waits at most 2.5 s, and caches only good answers.
+- `BioPageView` gets `live` data only on the public page; without it (editor) feeds show a sample. `loadBioLiveData()` never throws, waits at most 1.2 s, and caches only good answers.
 - `embed` blocks must not contact the provider before a click.
 - `/bio/*` endpoints act on the main page unless `?page=<slug>` is given.
 - Themes live in `BIO_THEME_DETAILS` (`bio-presentation.ts`); look options in `bioStyleSchema` (`validations.ts`), where `auto` means "what the theme chooses". The database constraint on theme names is built from `BIO_THEMES`. `style.scheme: "auto"` makes a page follow the light or dark setting of the visitor: `BIO_OTHER_PALETTES` holds the other side of every theme, and `resolveBioLook()` takes the `side` the editor previews.
