@@ -21,6 +21,7 @@ import { LinkPreviewFields, LinkTargetFields } from "./link-sharing-fields"
 import { TagChip } from "./tag-chip"
 import { Button } from "./ui/button"
 import { DialogFooter } from "./ui/dialog"
+import { Disclosure } from "./ui/disclosure"
 import { Input } from "./ui/input"
 import { Label } from "./ui/label"
 import { Switch } from "./ui/switch"
@@ -59,7 +60,7 @@ function CodeInput(props: React.ComponentProps<typeof Input>) {
         autoComplete="off"
         spellCheck={false}
         {...props}
-        className="border-0 bg-transparent pl-0.5 font-mono shadow-none focus-visible:ring-0 dark:bg-transparent"
+        className="h-8.5 border-0 bg-transparent pl-0.5 font-mono shadow-none focus-visible:ring-0 dark:bg-transparent"
       />
     </div>
   )
@@ -394,34 +395,24 @@ export function LinkForm({
         <FieldError id={`${id}-tag-error`} error={errors.tag} />
       </div>
 
-      <details>
-        <summary className="cursor-pointer text-sm font-medium">
-          Expiry, click limit and password
-        </summary>
-        <div className="mt-2">
+      <div className="space-y-1 border-y py-2">
+        <Disclosure title="Expiry, click limit and password">
           <LinkAccessFields
             draft={access}
             link={initial}
             onChange={changeAccess}
           />
-        </div>
-      </details>
-      <details open={savedAccess.targets.length > 0}>
-        <summary className="cursor-pointer text-sm font-medium">
-          Destinations by country and device
-        </summary>
-        <div className="mt-2">
+        </Disclosure>
+        <Disclosure
+          title="Destinations by country and device"
+          open={savedAccess.targets.length > 0}
+        >
           <LinkTargetFields draft={access} onChange={changeAccess} />
-        </div>
-      </details>
-      <details>
-        <summary className="cursor-pointer text-sm font-medium">
-          Social preview
-        </summary>
-        <div className="mt-2">
+        </Disclosure>
+        <Disclosure title="Social preview">
           <LinkPreviewFields draft={access} onChange={changeAccess} />
-        </div>
-      </details>
+        </Disclosure>
+      </div>
 
       {removed.length > 0 && (
         <p className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">

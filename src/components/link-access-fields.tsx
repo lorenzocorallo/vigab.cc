@@ -8,8 +8,17 @@ import {
 } from "@/lib/link-access-draft"
 import type { UrlRecord } from "@/lib/schemas"
 import { Button } from "./ui/button"
+import { Checkbox } from "./ui/checkbox"
+import { DateTimePicker } from "./ui/date-time-picker"
 import { Input } from "./ui/input"
 import { Label } from "./ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "./ui/select"
 
 const DURATIONS = [
   ["1h", 60],
@@ -39,6 +48,8 @@ export function LinkAccessFields({
   const stayOnline = (minutes: number) =>
     set({ onlineFor: minutes, activeFrom: "", expiresAt: "" })
   const custom = Math.round(Number(amount) * UNITS[unit])
+  const always =
+    draft.onlineFor === null && !draft.expiresAt && !draft.activeFrom
   const running =
     draft.onlineFor === null &&
     !!draft.expiresAt &&
@@ -48,64 +59,88 @@ export function LinkAccessFields({
     <div className="flex flex-col gap-4 rounded-md border p-3">
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium" id={`${id}-online`}>
-          Online from now for
+          Online for
         </span>
+        {/* Every button is always here, so choosing one moves nothing. */}
         <fieldset
-          className="flex flex-wrap items-center gap-2"
+          className="grid grid-cols-5 gap-2"
           aria-labelledby={`${id}-online`}
         >
+          <Button
+            type="button"
+            variant={always ? "default" : "outline"}
+            className="px-0 max-sm:text-xs"
+            aria-pressed={always}
+            onClick={() =>
+              set({ onlineFor: null, activeFrom: "", expiresAt: "" })
+            }
+          >
+            Always
+          </Button>
           {DURATIONS.map(([label, minutes]) => (
             <Button
               key={label}
               type="button"
-              size="sm"
               variant={draft.onlineFor === minutes ? "default" : "outline"}
+              className="px-0 max-sm:text-xs"
               aria-pressed={draft.onlineFor === minutes}
               onClick={() => stayOnline(minutes)}
             >
               {label}
             </Button>
           ))}
-          <div className="flex items-center gap-1">
-            <Input
-              type="number"
-              min={1}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="12"
-              aria-label="Custom duration"
-              className="h-8 w-16"
-            />
-            <select
-              value={unit}
-              onChange={(e) => setUnit(e.target.value as keyof typeof UNITS)}
-              aria-label="Duration unit"
-              className="h-8 rounded-md border bg-background px-2 text-sm"
-            >
-              {Object.keys(UNITS).map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={!(custom >= 1)}
-              onClick={() => stayOnline(custom)}
-            >
-              Set
-            </Button>
-          </div>
         </fieldset>
-        {running && (
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-5 gap-2">
+          <Input
+            type="number"
+            min={1}
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="12"
+            aria-label="Custom duration"
+            className="col-span-2"
+          />
+          <Select
+            value={unit}
+            onValueChange={(next) => setUnit(next as keyof typeof UNITS)}
+          >
+            <SelectTrigger
+              aria-label="Duration unit"
+              className="col-span-2 w-full"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.keys(UNITS).map((name) => (
+                <SelectItem key={name} value={name}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button
+            type="button"
+            variant="outline"
+            className="px-0 max-sm:text-xs"
+            disabled={!(custom >= 1)}
+            onClick={() => stayOnline(custom)}
+          >
+            Set
+          </Button>
+        </div>
+        {link?.expires_at && (
+          <fieldset
+            className="grid grid-cols-5 items-center gap-2"
+            aria-label="Extend by"
+          >
             <span className="text-xs text-muted-foreground">Extend by</span>
             {DURATIONS.map(([label, minutes]) => (
               <Button
                 key={label}
                 type="button"
-                size="sm"
-                variant="ghost"
+                variant="outline"
+                className="px-0 max-sm:text-xs"
+                disabled={!running}
                 onClick={() =>
                   set({
                     expiresAt: toLocalInput(
@@ -117,41 +152,24 @@ export function LinkAccessFields({
                 +{label}
               </Button>
             ))}
-          </div>
+          </fieldset>
         )}
-        <div className="flex flex-wrap items-center gap-2">
-          {(draft.onlineFor !== null ||
-            draft.expiresAt ||
-            draft.activeFrom) && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                set({ onlineFor: null, activeFrom: "", expiresAt: "" })
-              }
-            >
-              Always online
-            </Button>
-          )}
-          {link && (
-            <Button
-              type="button"
-              size="sm"
-              variant={draft.onlineFor === 0 ? "destructive" : "ghost"}
-              aria-pressed={draft.onlineFor === 0}
-              onClick={() => set({ onlineFor: 0, expiresAt: "" })}
-            >
-              Turn off now
-            </Button>
-          )}
-        </div>
+        {link && (
+          <Button
+            type="button"
+            variant={draft.onlineFor === 0 ? "destructive" : "outline"}
+            aria-pressed={draft.onlineFor === 0}
+            onClick={() => set({ onlineFor: 0, expiresAt: "" })}
+          >
+            Turn off now
+          </Button>
+        )}
         <p className="text-xs text-muted-foreground" aria-live="polite">
           {draft.onlineFor === 0
             ? "The link goes offline when you save."
             : draft.onlineFor !== null
               ? `Online for ${formatMinutes(draft.onlineFor)}, starting when you save.`
-              : !draft.expiresAt && !draft.activeFrom
+              : always
                 ? "Always online, unless you choose a duration or dates."
                 : "Online between the dates below."}
         </p>
@@ -160,22 +178,21 @@ export function LinkAccessFields({
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-from`}>Active from</Label>
-          <Input
+          <DateTimePicker
             id={`${id}-from`}
-            type="datetime-local"
+            placeholder="Right away"
             value={draft.activeFrom}
-            onChange={(e) => set({ activeFrom: e.target.value })}
+            onChange={(activeFrom) => set({ activeFrom })}
           />
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-until`}>Expires</Label>
-          <Input
+          <DateTimePicker
             id={`${id}-until`}
-            type="datetime-local"
+            placeholder="Never"
+            defaultTime="23:59"
             value={draft.expiresAt}
-            onChange={(e) =>
-              set({ expiresAt: e.target.value, onlineFor: null })
-            }
+            onChange={(expiresAt) => set({ expiresAt, onlineFor: null })}
           />
         </div>
         <div className="flex flex-col gap-1.5">
@@ -214,12 +231,15 @@ export function LinkAccessFields({
             }
           />
           {link?.has_password && (
-            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <input
-                type="checkbox"
+            <label
+              htmlFor={`${id}-no-password`}
+              className="flex items-center gap-1.5 text-xs text-muted-foreground"
+            >
+              <Checkbox
+                id={`${id}-no-password`}
                 checked={draft.removePassword}
-                onChange={(e) =>
-                  set({ removePassword: e.target.checked, password: "" })
+                onCheckedChange={(checked) =>
+                  set({ removePassword: checked === true, password: "" })
                 }
               />
               Remove the password

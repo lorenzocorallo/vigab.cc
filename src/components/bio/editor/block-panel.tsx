@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query"
-import { ArrowLeft, CopyPlus, Trash2, TriangleAlert } from "lucide-react"
+import { CopyPlus, Trash2, TriangleAlert } from "lucide-react"
 import { useDebounce } from "use-debounce"
 import { Button } from "@/components/ui/button"
+import { DateTimePicker } from "@/components/ui/date-time-picker"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { type BioPagePutInput, bioContract } from "@/lib/bio-contract"
+import { toLocalInput } from "@/lib/link-access-draft"
 import {
   BIO_BENTO_SIZES,
   type BioBlockTranslation,
@@ -22,6 +24,7 @@ import {
   IconField,
   ImageField,
   More,
+  PanelHeader,
   SwitchField,
 } from "./fields"
 import { type Block, blockProblem, normalizeDestination } from "./model"
@@ -140,14 +143,10 @@ function TranslationFields({
   )
 }
 
-/** `datetime-local` works in local time without a zone; we store UTC. */
-function toLocal(value: Block["starts_at"]) {
-  if (!value) return ""
-  const date = new Date(value)
-  return new Date(+date - date.getTimezoneOffset() * 60_000)
-    .toISOString()
-    .slice(0, 16)
-}
+/** The picker works in local time without a zone; we store UTC. */
+const toLocal = (value: Block["starts_at"]) =>
+  toLocalInput(value ? new Date(value) : null)
+const toUtc = (value: string) => (value ? new Date(value).toISOString() : null)
 
 export function BlockPanel({
   block,
@@ -178,13 +177,7 @@ export function BlockPanel({
   const isCard = type !== "section" && type !== "social"
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-1">
-        <Button type="button" variant="ghost" size="sm" onClick={close}>
-          <ArrowLeft /> Back
-        </Button>
-        <h2 className="flex-1 truncate text-center text-sm font-semibold">
-          {blockNames[type]}
-        </h2>
+      <PanelHeader title={blockNames[type]} close={close}>
         <Button
           type="button"
           variant="ghost"
@@ -206,7 +199,7 @@ export function BlockPanel({
         >
           <Trash2 />
         </Button>
-      </div>
+      </PanelHeader>
 
       {problem && (
         <p className="flex items-center gap-2 rounded-md bg-amber-500/15 px-3 py-2 text-sm text-amber-200">
@@ -288,20 +281,11 @@ export function BlockPanel({
           <>
             <Field label="Date and time">
               {(id) => (
-                <Input
+                <DateTimePicker
                   id={id}
-                  type="datetime-local"
-                  className="[color-scheme:dark]"
                   value={toLocal(block.event_at)}
-                  onChange={(e) =>
-                    update(
-                      {
-                        event_at: e.target.value
-                          ? new Date(e.target.value).toISOString()
-                          : null,
-                      },
-                      "event_at"
-                    )
+                  onChange={(value) =>
+                    update({ event_at: toUtc(value) }, "event_at")
                   }
                 />
               )}
@@ -464,35 +448,24 @@ export function BlockPanel({
           checked={block.is_active}
           onChange={(is_active) => update({ is_active })}
         />
-        <div className="grid grid-cols-2 gap-2">
-          {(
-            [
-              ["starts_at", "Show from"],
-              ["ends_at", "Hide after"],
-            ] as const
-          ).map(([key, label]) => (
-            <Field key={key} label={label}>
-              {(id) => (
-                <Input
-                  id={id}
-                  type="datetime-local"
-                  className="px-2 [color-scheme:dark]"
-                  value={toLocal(block[key])}
-                  onChange={(e) =>
-                    update(
-                      {
-                        [key]: e.target.value
-                          ? new Date(e.target.value).toISOString()
-                          : null,
-                      },
-                      key
-                    )
-                  }
-                />
-              )}
-            </Field>
-          ))}
-        </div>
+        {(
+          [
+            ["starts_at", "Show from", "Right away", "00:00"],
+            ["ends_at", "Hide after", "Never", "23:59"],
+          ] as const
+        ).map(([key, label, placeholder, defaultTime]) => (
+          <Field key={key} label={label}>
+            {(id) => (
+              <DateTimePicker
+                id={id}
+                placeholder={placeholder}
+                defaultTime={defaultTime}
+                value={toLocal(block[key])}
+                onChange={(value) => update({ [key]: toUtc(value) }, key)}
+              />
+            )}
+          </Field>
+        ))}
       </More>
     </div>
   )

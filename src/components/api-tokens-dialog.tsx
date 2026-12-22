@@ -11,6 +11,7 @@ import { API_SCOPES, type ApiScope } from "@/lib/validations"
 import { request } from "./bio/editor/api"
 import { Badge } from "./ui/badge"
 import { Button } from "./ui/button"
+import { Checkbox } from "./ui/checkbox"
 import {
   Dialog,
   DialogContent,
@@ -20,6 +21,14 @@ import {
 } from "./ui/dialog"
 import { Input } from "./ui/input"
 import { Label } from "./ui/label"
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "./ui/select"
 
 const SCOPE_LABELS: Record<ApiScope, string> = {
   "urls:read": "Read links and statistics",
@@ -72,32 +81,38 @@ function CreateToken({ onCreated }: { onCreated: (token: string) => void }) {
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-expiry`}>Expires after</Label>
-          <select
-            id={`${id}-expiry`}
-            className="h-9 rounded-md border bg-background px-2 text-sm"
-            value={days}
-            onChange={(e) => setDays(Number(e.target.value))}
+          <Select
+            value={String(days)}
+            onValueChange={(value) => setDays(Number(value))}
           >
-            {Object.entries(EXPIRY).map(([label, value]) => (
-              <option key={label} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id={`${id}-expiry`} className="w-32">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(EXPIRY).map(([label, value]) => (
+                <SelectItem key={label} value={String(value)}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
       <fieldset className="grid gap-2 sm:grid-cols-2">
         <legend className="mb-2 text-sm font-medium">Permissions</legend>
         {API_SCOPES.map((scope) => (
-          <label key={scope} className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="size-4 accent-primary"
+          <label
+            key={scope}
+            htmlFor={`${id}-${scope}`}
+            className="flex items-center gap-2 text-sm"
+          >
+            <Checkbox
+              id={`${id}-${scope}`}
               checked={scopes.includes(scope)}
-              onChange={(e) =>
+              onCheckedChange={(checked) =>
                 setScopes(
                   API_SCOPES.filter((name) =>
-                    name === scope ? e.target.checked : scopes.includes(name)
+                    name === scope ? checked === true : scopes.includes(name)
                   )
                 )
               }
@@ -226,23 +241,41 @@ export function ApiTokensDialog({
                       : "Does not expire"}
                   </p>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Revoke ${token.name}`}
-                  title="Revoke"
-                  disabled={revoke.isPending}
-                  onClick={() => {
-                    if (
-                      confirm(
-                        `Revoke "${token.name}"? Whatever uses it stops working.`
-                      )
-                    )
-                      revoke.mutate(token.id)
-                  }}
-                >
-                  <Trash2 className="stroke-destructive" />
-                </Button>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Revoke ${token.name}`}
+                      disabled={revoke.isPending}
+                    >
+                      <Trash2 className="stroke-destructive" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="end"
+                    className="w-64 space-y-3"
+                    aria-label={`Revoke ${token.name}`}
+                  >
+                    <p className="text-sm">
+                      <span className="font-medium break-words">
+                        Revoke “{token.name}”?
+                      </span>
+                      <span className="mt-1 block text-xs text-muted-foreground">
+                        Whatever uses it stops working.
+                      </span>
+                    </p>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      className="w-full"
+                      disabled={revoke.isPending}
+                      onClick={() => revoke.mutate(token.id)}
+                    >
+                      Revoke token
+                    </Button>
+                  </PopoverContent>
+                </Popover>
               </li>
             )
           })}

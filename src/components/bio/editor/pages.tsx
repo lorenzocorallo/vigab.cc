@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
+import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -48,65 +49,63 @@ export function Pages({
       bioContract.listPages.responses[200].parse(await request("bio/pages")),
   })
   const others = pages?.filter((page) => page.slug !== null) ?? []
-  const wait = dirty ? "Save or undo your changes first" : undefined
-  if (!writeBio && !others.length) return null
 
   return (
-    <div className="flex items-center gap-1" title={wait}>
-      {(others.length > 0 || slug) && (
-        <Select
-          disabled={dirty}
-          value={slug ?? MAIN}
-          onValueChange={(value) => go(value === MAIN ? null : value)}
-        >
-          <SelectTrigger size="sm" aria-label="Page to edit">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={MAIN}>Main page</SelectItem>
-            {others.map((page) => (
-              <SelectItem key={page.id} value={page.slug ?? ""}>
-                /{page.slug}
-                <span className="text-xs text-muted-foreground">
-                  {page.is_published ? `${page.views} views` : "Draft"}
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
-      {writeBio && slug && (
+    <div
+      className="flex min-w-0 items-center gap-2 max-sm:w-full"
+      title={dirty ? "Save or undo your changes first" : undefined}
+    >
+      <Select
+        disabled={dirty}
+        value={slug ?? MAIN}
+        onValueChange={(value) => go(value === MAIN ? null : value)}
+      >
+        <SelectTrigger aria-label="Page to edit" className="w-44 max-sm:flex-1">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={MAIN}>Main page</SelectItem>
+          {others.map((page) => (
+            <SelectItem key={page.id} value={page.slug ?? ""}>
+              /{page.slug}
+              <span className="ml-2 text-xs text-muted-foreground">
+                {page.is_published ? `${page.views} views` : "Draft"}
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {writeBio && (
         <>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Change the address of this page"
-            title="Change address"
-            disabled={dirty}
+          <IconButton
+            variant="outline"
+            size="icon"
+            label="New page"
+            disabled={dirty || !pages?.length}
+            onClick={() => setStep("create")}
+          >
+            <Plus />
+          </IconButton>
+          {/* The main page has neither; they stay so that nothing moves. */}
+          <IconButton
+            variant="outline"
+            size="icon"
+            label="Change the address of this page"
+            disabled={dirty || !slug}
             onClick={() => setStep("rename")}
           >
             <Pencil />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Delete this page"
-            title="Delete page"
+          </IconButton>
+          <IconButton
+            variant="outline"
+            size="icon"
+            label="Delete this page"
+            disabled={!slug}
             onClick={() => setStep("delete")}
           >
             <Trash2 />
-          </Button>
+          </IconButton>
         </>
-      )}
-      {writeBio && (
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={dirty || !pages?.length}
-          onClick={() => setStep("create")}
-        >
-          <Plus /> <span className="max-sm:sr-only">New page</span>
-        </Button>
       )}
       <Dialog open={step !== null} onOpenChange={() => setStep(null)}>
         <DialogContent className="sm:max-w-md">

@@ -2,6 +2,7 @@
 
 import { useId } from "react"
 import { readUtm, UTM_FIELDS, writeUtm } from "@/lib/redirect-url"
+import { Disclosure } from "./ui/disclosure"
 import { Input } from "./ui/input"
 import { Label } from "./ui/label"
 
@@ -24,12 +25,9 @@ export function UtmFields({
   const id = useId()
   const values = readUtm(url)
   return (
-    <details>
-      <summary className="cursor-pointer text-sm font-medium">
-        UTM parameters
-      </summary>
+    <Disclosure title="UTM parameters">
       {values ? (
-        <div className="mt-2 grid gap-3 rounded-md border p-3 sm:grid-cols-2">
+        <div className="grid gap-3 rounded-md border p-3 sm:grid-cols-2">
           {UTM_FIELDS.map((field) => (
             <div key={field} className="flex flex-col gap-1.5">
               <Label htmlFor={`${id}-${field}`} className="capitalize">
@@ -45,10 +43,10 @@ export function UtmFields({
           ))}
         </div>
       ) : (
-        <p className="mt-2 text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           Enter the destination URL first.
         </p>
       )}
-    </details>
+    </Disclosure>
   )
 }

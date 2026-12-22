@@ -15,6 +15,7 @@ import type { UrlRecord } from "@/lib/schemas"
 import { makeAliasUrl, makeShortUrl } from "@/lib/utils"
 import { QrCode, qrSvg } from "./qr-code"
 import { Button } from "./ui/button"
+import { ColorPicker } from "./ui/color-picker"
 import {
   Dialog,
   DialogContent,
@@ -23,7 +24,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog"
-import { Input } from "./ui/input"
 import { Label } from "./ui/label"
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs"
 
@@ -149,43 +149,38 @@ export function QrCodeDialog({
               <div className="flex flex-wrap items-end gap-4">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="qr-color">Code color</Label>
-                  <Input
+                  <ColorPicker
                     id="qr-color"
-                    type="color"
+                    label="Code color"
                     value={color}
-                    onChange={(e) =>
-                      setOptions({ ...options, color: e.target.value })
+                    onChange={(color) =>
+                      setOptions((prev) => ({ ...prev, color }))
                     }
-                    className="w-20 p-1"
+                    className="w-20"
                   />
                 </div>
                 {options.background === "color" && (
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor="qr-background">Background color</Label>
-                    <Input
+                    <ColorPicker
                       id="qr-background"
-                      type="color"
+                      label="Background color"
                       value={options.backgroundColor}
-                      onChange={(e) =>
-                        setOptions({
-                          ...options,
-                          backgroundColor: e.target.value,
-                        })
+                      onChange={(backgroundColor) =>
+                        setOptions((prev) => ({ ...prev, backgroundColor }))
                       }
-                      className="w-20 p-1"
+                      className="w-20"
                     />
                   </div>
                 )}
-                {options.color && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setOptions({ ...options, color: null })}
-                  >
-                    Reset color
-                  </Button>
-                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={!options.color}
+                  onClick={() => setOptions({ ...options, color: null })}
+                >
+                  Reset color
+                </Button>
               </div>
               {!isScannable(color, background) && (
                 <p className="text-xs text-destructive" aria-live="polite">

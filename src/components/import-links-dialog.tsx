@@ -1,7 +1,9 @@
 "use client"
 
+import { FileSpreadsheet } from "lucide-react"
 import { useState } from "react"
 import { ImportResult } from "@/lib/schemas"
+import { cn } from "@/lib/utils"
 import { Button } from "./ui/button"
 import {
   Dialog,
@@ -11,8 +13,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog"
-import { Input } from "./ui/input"
-import { Label } from "./ui/label"
 
 export function ImportLinksDialog({
   open,
@@ -24,6 +24,7 @@ export function ImportLinksDialog({
   onImported: () => void
 }) {
   const [file, setFile] = useState<File | null>(null)
+  const [over, setOver] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<ImportResult | null>(null)
@@ -81,13 +82,46 @@ export function ImportLinksDialog({
         </DialogHeader>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="import-file">CSV file</Label>
-          <Input
-            id="import-file"
-            type="file"
-            accept=".csv,text/csv"
-            onChange={(e) => reset(e.target.files?.[0] ?? null)}
-          />
+          <span className="text-sm font-medium">CSV file</span>
+          <label
+            htmlFor="import-file"
+            className={cn(
+              "flex h-16 cursor-pointer items-center gap-3 rounded-lg border border-dashed px-3 transition-colors hover:bg-accent has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50",
+              over && "border-primary bg-primary/15"
+            )}
+            onDragOver={(e) => {
+              e.preventDefault()
+              setOver(true)
+            }}
+            onDragLeave={() => setOver(false)}
+            onDrop={(e) => {
+              e.preventDefault()
+              setOver(false)
+              if (e.dataTransfer.files[0]) reset(e.dataTransfer.files[0])
+            }}
+          >
+            <span className="grid size-10 shrink-0 place-items-center rounded-md bg-muted">
+              <FileSpreadsheet className="size-5 text-muted-foreground" />
+            </span>
+            <span className="min-w-0 text-sm">
+              <span className="block truncate">
+                {file?.name ?? "Choose a file"}
+              </span>
+              <span className="block text-xs text-muted-foreground">
+                {file ? "Choose or drop another one" : "or drop it here"}
+              </span>
+            </span>
+            <input
+              id="import-file"
+              type="file"
+              accept=".csv,text/csv"
+              className="sr-only"
+              onChange={(e) => {
+                if (e.target.files?.[0]) reset(e.target.files[0])
+                e.target.value = ""
+              }}
+            />
+          </label>
         </div>
         <div aria-live="polite" className="flex flex-col gap-2 text-sm">
           {error && <p className="text-destructive">{error}</p>}

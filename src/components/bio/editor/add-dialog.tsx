@@ -51,8 +51,8 @@ const otherBlocks = [
 ] as const
 
 const tile =
-  "flex min-w-0 items-center gap-3 rounded-xl border p-2.5 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
-const glyph = "grid size-9 shrink-0 place-items-center rounded-lg bg-muted"
+  "flex min-w-0 items-center gap-3 rounded-lg border bg-input/10 p-2 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+const glyph = "grid size-9 shrink-0 place-items-center rounded-md bg-muted"
 
 type Props = {
   placement: Placement
@@ -147,13 +147,13 @@ function AddContent({ placement, readUrls, add }: Props) {
           aria-label="Paste a link, or search"
           placeholder="Paste a link, or search"
           autoComplete="off"
-          className="h-12 rounded-full pl-10"
+          className="h-10 pl-10"
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
       </form>
 
-      <div className="-mx-2 min-h-0 flex-1 space-y-5 overflow-y-auto px-2 pb-1 [scrollbar-width:thin]">
+      <div className="relative -mr-4 -ml-2 min-h-0 flex-1 space-y-5 overflow-y-auto pt-1 pr-1.5 pb-1 pl-2 [scrollbar-gutter:stable]">
         {href ? (
           <FoundLink
             href={href}
@@ -287,7 +287,7 @@ function FoundLink({
     ["social", "Add as an icon"],
   ]
   return (
-    <div className="space-y-3 rounded-xl border p-3">
+    <div className="space-y-3 rounded-lg border p-3">
       <div className="flex items-center gap-3">
         <span className={glyph}>
           <BlockGlyph name={icon_key} />
@@ -377,7 +377,7 @@ function ServiceForm({
       </DialogHeader>
       <Field label={prefix ? `Your ${service.label}` : service.label}>
         {(id) => (
-          <div className="flex h-12 items-center rounded-lg border bg-transparent pl-3 focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 dark:bg-input/30">
+          <div className="flex h-9 items-center rounded-md border bg-transparent pl-3 focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 dark:bg-input/30">
             {prefix && (
               <span className="shrink-0 text-sm text-muted-foreground">
                 {prefix}
