@@ -301,12 +301,12 @@
       inset 0 0 8px rgb(255 255 255 / 0.16);
   }
 
-  .card[data-kind="video"] .meta .icon {
+  .layout[data-layout="bento"] .card[data-kind="video"] .meta .icon {
     background: rgb(255 255 255 / 0.2);
     color: #ffffff;
   }
 
-  .card:not([data-filled="true"], [data-kind="video"]) .meta .icon {
+  .card:not([data-filled="true"]) .meta .icon {
     background: color-mix(in srgb, var(--bio-accent) 24%, transparent);
     color: color-mix(in srgb, var(--bio-accent) 80%, var(--bio-text));
   }
@@ -357,7 +357,8 @@
     --side: oklch(from var(--fill) calc(l * 0.62) c h);
   }
 
-  .card[data-kind="video"]:not([data-filled="true"]) {
+  .layout[data-layout="bento"]
+    .card[data-kind="video"]:not([data-filled="true"]) {
     --side: #000000;
   }
 
@@ -504,7 +505,8 @@
     --code: 34%;
   }
 
-  .card[data-kind="video"]:not([data-filled="true"]) {
+  .layout[data-layout="bento"]
+    .card[data-kind="video"]:not([data-filled="true"]) {
     --paper: #17130b;
     --dots: rgb(255 255 255 / 0.4);
   }
@@ -513,8 +515,20 @@
     box-shadow: inset 0 0 0 6px var(--bio-surface);
   }
 
-  /* Nothing to tear off a page of text. */
-  .layout[data-layout] .card[data-kind="text"] {
+  /* Below the dots. */
+  .card[data-size="1x2"] .play {
+    margin-block-start: 94px;
+  }
+
+  /* Nothing to tear off a page of text, and no room for it in a list. */
+  .layout[data-layout] .card[data-kind="text"],
+  .layout[data-layout="list"]
+    .card:is(
+      [data-kind="video"],
+      [data-kind="audio"],
+      [data-kind="booking"],
+      [data-kind="copy"]
+    ) {
     background: var(--paper);
   }
 
@@ -816,6 +830,11 @@
     oklch(from var(--core) calc(l - 0.05 + (1 - var(--light)) * 0.07) c h)
   );
   transform: rotateY(180deg) translateZ(1px);
+}
+
+/* Without a photo to go around, it would only be behind the name. */
+.page:not(:has(.avatar)) .ring {
+  inset-block-start: calc(100% - 4rem);
 }
 
 /* Beside the cards there is room for a larger one, under the profile. */
@@ -2862,7 +2881,7 @@
       color-mix(in srgb, var(--on-fill) 30%, transparent);
   }
 
-  .card[data-kind="video"] .meta .icon {
+  .layout[data-layout="bento"] .card[data-kind="video"] .meta .icon {
     background: rgb(255 255 255 / 0.18);
     color: #ffffff;
   }
