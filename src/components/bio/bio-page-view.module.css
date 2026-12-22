@@ -653,7 +653,7 @@
   background:
     radial-gradient(
       circle at 50% 66%,
-      color-mix(in srgb, var(--bio-accent) 48%, var(--bio-background)) 0 6.5rem,
+      oklch(from var(--bio-accent) 0.5 c calc(h - 28)) 0 6.5rem,
       transparent calc(6.5rem + 1px)
     ),
     radial-gradient(
@@ -1036,12 +1036,29 @@
   pointer-events: none;
 }
 
+/* Words outside the cards get darker, or lighter, where the page has color. */
+.page:is(
+  [data-background="aurora"],
+  [data-background="mesh"],
+  [data-background="photo"],
+  [data-background="horizon"]
+)
+:is(.bio, .sectionHeader p) {
+  color: color-mix(in srgb, var(--bio-muted) 25%, var(--bio-text));
+}
+
 .page[data-background="glow"]::before {
-  background: radial-gradient(
-    ellipse at 12% 0%,
-    color-mix(in srgb, var(--bio-accent) 14%, transparent),
-    transparent 38rem
-  );
+  background:
+    radial-gradient(
+      ellipse at 12% 0%,
+      color-mix(in srgb, var(--bio-accent) 18%, transparent),
+      transparent 40rem
+    ),
+    radial-gradient(
+      ellipse at 100% 46rem,
+      oklch(from var(--bio-accent) l c calc(h + 40) / 0.1),
+      transparent 34rem
+    );
 }
 
 .page[data-background="dots"]::before {
@@ -1694,7 +1711,7 @@
     ),
     radial-gradient(
       ellipse 80% 60% at 8% 40%,
-      oklch(from var(--bio-accent) 0.42 min(c, 0.14) calc(h + 60) / 0.7),
+      oklch(from var(--bio-accent) 0.42 min(c, 0.14) calc(h - 50) / 0.7),
       transparent
     );
   color: #ffffff;
@@ -1744,6 +1761,12 @@
 .card:is([data-size="2x1"], [data-size="4x1"]) .play {
   justify-self: end;
   margin: 0 26px 0 0;
+}
+
+/* High enough for a title of many lines. */
+.card[data-size="1x2"] .play {
+  align-self: start;
+  margin-block: 78px 0;
 }
 
 .card[data-size="1x1"] .play {
@@ -2112,7 +2135,7 @@
 .layout[data-layout="bento"] .card[data-filled="true"] {
   background-image: radial-gradient(
     ellipse 90% 80% at 100% 0%,
-    rgb(255 255 255 / 0.22),
+    rgb(255 255 255 / 0.13),
     transparent
   );
 }
@@ -2569,6 +2592,218 @@
   .page:not(#_) :is(a, button, .cover, .play, .mark svg, .disc) {
     transform: none;
   }
+}
+
+/* What makes each of the other themes itself. */
+
+/* Daylight: a clear sky at the top. */
+.page[data-bio-theme="clean-light"][data-background="plain"]::before {
+  background: linear-gradient(
+    color-mix(in srgb, var(--bio-accent) 13%, transparent),
+    transparent 34rem
+  );
+}
+
+/* Editorial: double rules and a drop cap. */
+.page[data-bio-theme="warm-editorial"] {
+  .sectionHeader {
+    border-block-start: 4px double var(--bio-text);
+    padding-block-start: 14px;
+  }
+
+  .bio {
+    text-align: start;
+  }
+
+  .bio::first-letter {
+    float: left;
+    padding: 0.07em 0.1em 0 0;
+    color: var(--bio-accent);
+    font: 650 3.35em / 0.78 var(--bio-heading-font);
+  }
+}
+
+/* Frosted: thick, matte glass that hides more than it shows. */
+.page[data-bio-theme="frosted-glass"][data-cards="glass"] {
+  --glass: 56%;
+
+  .card:not([data-filled="true"], [data-kind="image"], [data-kind="video"]) {
+    background-image:
+      linear-gradient(
+        rgb(255 255 255 / calc(0.1 + var(--light) * 0.35)),
+        transparent
+      ),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .2 -.05'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+}
+
+/* Brutal: titles are stickers. */
+.page[data-bio-theme="neo-brutal"] {
+  .avatar {
+    border: 3px solid var(--bio-text);
+    box-shadow: 7px 7px 0 var(--bio-text);
+    background: var(--bio-accent);
+  }
+
+  .badge {
+    border: 2px solid var(--bio-text);
+    background: var(--bio-surface);
+    box-shadow: 3px 3px 0 var(--bio-text);
+  }
+
+  .sectionHeader h2 {
+    justify-self: start;
+    border: 2px solid var(--bio-text);
+    background: var(--bio-accent);
+    box-shadow: 4px 4px 0 var(--bio-text);
+    padding: 3px 14px 5px;
+    margin-block-end: 8px;
+    color: var(--bio-on-accent);
+    rotate: -1.2deg;
+  }
+}
+
+/* Terminal: a prompt, a cursor and the lines of an old screen. */
+.page[data-bio-theme="terminal"] {
+  &[data-background="plain"]::before {
+    background: repeating-linear-gradient(
+      color-mix(in srgb, var(--bio-accent) 5%, transparent) 0 1px,
+      transparent 1px 4px
+    );
+  }
+
+  .name::before {
+    content: "> " / "";
+    color: var(--bio-accent);
+  }
+
+  .name::after {
+    content: "";
+    display: inline-block;
+    inline-size: 0.55em;
+    block-size: 0.95em;
+    margin-inline-start: 0.12em;
+    background: var(--bio-accent);
+    vertical-align: -0.12em;
+  }
+
+  .sectionHeader h2::before {
+    content: "~/" / "";
+    color: var(--bio-accent);
+  }
+
+  .card:not([data-filled="true"], [data-kind="image"], [data-kind="video"]) {
+    --corner: linear-gradient(var(--bio-accent), var(--bio-accent)) no-repeat;
+    background:
+      var(--corner) 0 0 / 14px 2px,
+      var(--corner) 0 0 / 2px 14px,
+      var(--corner) 100% 100% / 14px 2px,
+      var(--corner) 100% 100% / 2px 14px,
+      var(--bio-card-background);
+  }
+}
+
+/* Synthwave and Horizon: chrome letters, with a horizon of their own. */
+.page:is([data-bio-theme="synthwave"], [data-bio-theme="horizon"]) {
+  .name {
+    background:
+      linear-gradient(
+        color-mix(in srgb, var(--bio-text) 88%, var(--bio-accent)) 12%,
+        color-mix(in srgb, var(--bio-text) 45%, var(--bio-accent)) 52%,
+        var(--bio-text) 54%,
+        color-mix(in srgb, var(--bio-text) 62%, var(--bio-accent)) 92%
+      )
+      0 0 / 100% 1lh;
+    background-clip: text;
+    color: transparent;
+    line-height: 1.12;
+  }
+}
+
+/* Forest: the contour lines of a map. */
+.page[data-bio-theme="forest"][data-background="glow"]::before {
+  --line: color-mix(in srgb, var(--bio-accent) 22%, transparent);
+  background:
+    repeating-radial-gradient(
+      ellipse 58rem 40rem at 96% 14rem,
+      transparent 0 2.1rem,
+      var(--line) 2.15rem 2.22rem
+    ),
+    radial-gradient(
+      ellipse at 12% 0%,
+      color-mix(in srgb, var(--bio-accent) 16%, transparent),
+      transparent 38rem
+    );
+  mask-image: linear-gradient(100deg, rgb(0 0 0 / 0.35), #000);
+}
+
+/* Ember: heat that comes from below. */
+.page[data-bio-theme="ember"][data-background="plain"]::before {
+  background: radial-gradient(
+    ellipse 90% 46rem at 50% 100%,
+    color-mix(in srgb, var(--bio-accent) 42%, transparent),
+    transparent
+  );
+}
+
+/* Liquid: the name is made of the same stuff as the page. */
+.page[data-bio-theme="liquid"] .name {
+  background: linear-gradient(
+    100deg,
+    var(--bio-text) 20%,
+    color-mix(
+      in oklch,
+      var(--bio-text) calc(38% + var(--light) * 10%),
+      oklch(from var(--bio-accent) l c calc(h + 65))
+    )
+  );
+  background-clip: text;
+  color: transparent;
+}
+
+/* Headline: numbered sections under heavy rules. */
+.page[data-bio-theme="headline"] {
+  counter-reset: part;
+
+  /* Not on the header: a container keeps what is counted inside it. */
+  .section:has(.sectionHeader) {
+    counter-increment: part;
+  }
+
+  .sectionHeader {
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-block-start: 8px solid var(--bio-text);
+    padding-block-start: 12px;
+  }
+
+  .sectionHeader::after {
+    content: counter(part, decimal-leading-zero) / "";
+    grid-column: 2;
+    grid-row: 1;
+    color: var(--bio-accent);
+    font: 400 clamp(1.5rem, 3.4cqi, 1.875rem) / 1.15 var(--bio-heading-font);
+  }
+
+  .sectionHeader p {
+    grid-column: 1;
+  }
+}
+
+/* Pearl: pink and blue light on every edge. */
+.page[data-bio-theme="pearl"][data-cards="glass"]
+.card:not([data-filled="true"], [data-kind="image"], [data-kind="video"]) {
+  --warm: oklch(from var(--bio-accent) l c h / calc(0.2 + var(--light) * 0.06));
+  --cool: oklch(
+    from var(--bio-accent) l c calc(h - 110) /
+    calc(0.2 + var(--light) * 0.06)
+  );
+  border-color: color-mix(in srgb, var(--bio-surface) 80%, transparent);
+  background-image: linear-gradient(
+    128deg,
+    var(--warm),
+    transparent 34% 62%,
+    var(--cool)
+  );
 }
 
 /* PoliNetwork: calm glass over blue light, with round controls. */

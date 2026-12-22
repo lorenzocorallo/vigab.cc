@@ -73,7 +73,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
     surface: "#fffaf0",
     border: "#dfd3bf",
     text: "#2e261e",
-    muted: "#675b4d",
+    muted: "#5f5346",
     look: {
       header: "classic",
       background: "glow",
@@ -384,7 +384,7 @@ export const BIO_OTHER_PALETTES: Record<ThemeName, Palette> = {
     muted: "#c9baa4",
   },
   "frosted-glass": {
-    accent: "#3f6be0",
+    accent: "#3a63d6",
     background: "#eaf0ff",
     surface: "#ffffff",
     border: "#c9d5f2",
@@ -408,7 +408,7 @@ export const BIO_OTHER_PALETTES: Record<ThemeName, Palette> = {
     muted: "#3e6246",
   },
   synthwave: {
-    accent: "#d42f85",
+    accent: "#cb2a7d",
     background: "#fbf0fb",
     surface: "#ffffff",
     border: "#e6c9ea",
