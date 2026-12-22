@@ -156,6 +156,13 @@ function requestOnce(
       }
     )
     req.on("error", reject)
+    // Node reports a `101` answer only here, and the timeout no longer applies.
+    req.on("upgrade", (_, socket) => {
+      socket.destroy()
+      reject(new Error("Unexpected protocol upgrade"))
+    })
+    // Whatever else ends the request; does nothing once it has settled.
+    req.on("close", () => reject(new Error("Connection closed")))
     req.end()
   })
 }
