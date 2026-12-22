@@ -85,14 +85,26 @@ export async function safeFetch(
 ): Promise<SafeResponse> {
   const signal = AbortSignal.timeout(options.timeoutMs ?? 10_000)
   let current = new URL(url)
+  let { headers } = options
   for (let left = options.maxRedirects ?? 5; ; left--) {
-    const response = await requestOnce(current, options, signal)
+    const response = await requestOnce(current, { ...options, headers }, signal)
     const { location } = response.headers
     if (![301, 302, 303, 307, 308].includes(response.status) || !location)
       return response
     if (left <= 0) throw new Error("Too many redirects")
-    current = new URL(location, current)
+    const next = new URL(location, current)
+    if (next.origin !== current.origin) headers = withoutCredentials(headers)
+    current = next
   }
+}
+
+/** What another site may see after a redirect. */
+function withoutCredentials(headers: Record<string, string> = {}) {
+  return Object.fromEntries(
+    Object.entries(headers).filter(
+      ([name]) => !["authorization", "cookie"].includes(name.toLowerCase())
+    )
+  )
 }
 
 function requestOnce(

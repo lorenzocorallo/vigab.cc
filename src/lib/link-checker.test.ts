@@ -14,14 +14,19 @@ import { UrlService } from "./url-service"
 
 let base = ""
 const requests: string[] = []
+let lastHeaders: http.IncomingHttpHeaders = {}
 const server = http.createServer((req, res) => {
   requests.push(`${req.method} ${req.url}`)
+  lastHeaders = req.headers
   const redirect = (location: string) =>
     res.writeHead(302, { Location: location }).end()
   if (req.url === "/ok") res.end("0123456789")
   else if (req.url === "/no-head")
     res.writeHead(req.method === "HEAD" ? 404 : 200).end()
   else if (req.url === "/to-ok") redirect("/ok")
+  else if (req.url === "/to-other-host")
+    redirect(`${base.replace("localhost", "127.0.0.1")}/to-first-host`)
+  else if (req.url === "/to-first-host") redirect(`${base}/ok`)
   else if (req.url === "/to-metadata") redirect("http://169.254.169.254/")
   else if (req.url === "/to-own-link") redirect("https://vigab.cc/one-time")
   else if (req.url === "/only-get")
@@ -109,6 +114,25 @@ it("checks the address again on every redirect", async () => {
   expect(response).toMatchObject({ status: 200, url: `${base}/ok` })
   expect(String(response.body)).toBe("0123")
   await expect(local(`${base}/slow`, { timeoutMs: 50 })).rejects.toThrow()
+})
+
+it("keeps credentials on the host they were sent to", async () => {
+  const headers = { Authorization: "Bearer x", cookie: "a=b", accept: "*/*" }
+  await local(`${base}/to-ok`, { headers })
+  expect(lastHeaders).toMatchObject({
+    authorization: "Bearer x",
+    cookie: "a=b",
+  })
+  // Not even a redirect back to the first host gets them again.
+  const other = base.replace("localhost", "127.0.0.1")
+  for (const url of [`${other}/to-first-host`, `${base}/to-other-host`]) {
+    const response = await local(url, { headers })
+    expect(response.url).toBe(`${base}/ok`)
+    expect(lastHeaders).toMatchObject({ accept: "*/*" })
+    expect(lastHeaders).not.toHaveProperty("authorization")
+    expect(lastHeaders).not.toHaveProperty("cookie")
+  }
+  expect(headers).toHaveProperty("Authorization")
 })
 
 it.each(["GET", "HEAD"] as const)(
