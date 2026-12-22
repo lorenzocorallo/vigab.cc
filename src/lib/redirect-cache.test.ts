@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server"
 import type { Pool } from "pg"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { resetDatabase } from "./test-postgres"
@@ -45,6 +46,14 @@ vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   after: (callback: () => Promise<void>) => afterCallbacks.push(callback),
 }))
+vi.mock("./auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./auth")>()),
+  getAuthContext: async () => ({
+    authenticated: true,
+    role: "admin",
+    roles: ["admin"],
+  }),
+}))
 vi.mock("./db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./db")>()),
   getPool: () =>
@@ -58,7 +67,13 @@ vi.mock("./db", async (importOriginal) => ({
     }) as unknown as Pool,
 }))
 
-import { GET, HEAD } from "@/app/[shortCode]/route"
+import { GET, HEAD, POST } from "@/app/[shortCode]/route"
+import {
+  DELETE as apiDelete,
+  PATCH as apiPatch,
+  POST as apiPost,
+} from "@/app/api/[...ts-rest]/route"
+import { bioService } from "./bio-service"
 import { URL_CACHE_REVALIDATE_SECONDS } from "./url-cache"
 import { urlService } from "./url-service"
 
@@ -158,4 +173,85 @@ describe.each(["code", "alias"])("a cached redirect of /%s", (code) => {
     expect(await locationOf(code)).toBe("https://example.org/v1")
     expect(log).toHaveBeenCalledOnce()
   })
+})
+
+describe("the short address of a bio page", () => {
+  const api = async (method: string, path: string, body?: object) => {
+    const call = { POST: apiPost, PATCH: apiPatch, DELETE: apiDelete }[method]
+    const response = await call?.(
+      new NextRequest(`https://example.org/api${path}`, {
+        method,
+        ...(body && {
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      })
+    )
+    expect(response?.ok).toBe(true)
+  }
+  const publish = (slug: string, is_published = true) =>
+    api("PATCH", `/bio/page?page=${slug}`, { is_published })
+
+  beforeEach(async () => {
+    await api("POST", "/bio/pages", { slug: "cv" })
+    await publish("cv")
+    expect(await locationOf("cv")).toBe("/p/cv")
+    poolHolder.queries = 0
+  })
+
+  it("opens without the database", async () => {
+    expect(await locationOf("cv")).toBe("/p/cv")
+    expect(poolHolder.queries).toBe(0)
+  })
+
+  it("is never answered as a link", async () => {
+    expect(await locationOf("cv+")).toBe("/404")
+    const posted = await POST(
+      new Request("https://example.org/cv", { method: "POST" }),
+      { params: Promise.resolve({ shortCode: "cv" }) }
+    )
+    expect(posted.headers.get("location")).toBe("/404")
+  })
+
+  it("closes when the page goes offline, is renamed or is deleted", async () => {
+    await publish("cv", false)
+    expect(await locationOf("cv")).toBe("/404")
+    await publish("cv")
+    expect(await locationOf("cv")).toBe("/p/cv")
+
+    await api("PATCH", "/bio/pages/cv", { slug: "resume" })
+    expect(cachedCodes()).not.toContain("url-code:cv")
+    expect(await locationOf("cv")).toBe("/404")
+    expect(await locationOf("resume")).toBe("/p/resume")
+
+    await api("DELETE", "/bio/pages/resume")
+    expect(cachedCodes()).not.toContain("url-code:resume")
+    expect(await locationOf("resume")).toBe("/404")
+  })
+
+  it.each([
+    ["primary code", { url: "https://example.org/new", shortCode: "cv" }],
+    ["alias", { url: "https://example.org/new", aliases: ["cv"] }],
+  ])("can become the %s of a link", async (_, link) => {
+    await api("DELETE", "/bio/pages/cv")
+    await api("POST", "/urls", link)
+    expect(await locationOf("cv")).toBe("https://example.org/new")
+  })
+
+  it("can take over the code of a deleted link", async () => {
+    // As if an edit had been lost: the link is gone, its cached redirect not.
+    expect(await locationOf("code")).toBe("https://example.org/v1")
+    await query("DELETE FROM urls")
+    await api("POST", "/bio/pages", { slug: "code" })
+    await publish("code")
+    expect(await locationOf("code")).toBe("/p/code")
+  })
+})
+
+it("stores nothing for unknown codes", async () => {
+  const lookup = vi.spyOn(bioService, "hasPage")
+  for (const code of ["unknown", "random"])
+    expect(await locationOf(code)).toBe("/404")
+  expect(lookup).toHaveBeenCalledTimes(2)
+  expect(cachedCodes()).toEqual([])
 })

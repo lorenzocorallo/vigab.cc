@@ -208,6 +208,15 @@ export class BioService {
     return rows
   }
 
+  /** Whether a page has this address, published or not. */
+  async hasPage(slug: string): Promise<boolean> {
+    const { rows } = await this.pool.query(
+      "SELECT 1 FROM bio_pages WHERE slug=$1",
+      [slug]
+    )
+    return rows.length > 0
+  }
+
   /** A new draft that already looks like the main page. */
   async createPage(slug: string) {
     try {

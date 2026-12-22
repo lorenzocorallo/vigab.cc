@@ -122,6 +122,7 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 - Static Next routes take precedence over `[shortCode]`.
 - `getUrlByShortCode()` accepts both primary codes and alias codes.
 - `/<slug>` of a bio page redirects to `/p/<slug>`, because a route handler cannot render a page. Slugs, short codes and aliases share one namespace: check all three before assigning one.
+- `resolveClickTargetCached()` also remembers which codes are bio addresses (as `null`), so changing a slug must call `revalidateUrlCodes()` too. It never stores unknown codes, and it asks the database itself when an entry is older than the TTL, because Next keeps an expired entry when its refresh throws.
 - `/` serves the published bio page (404 while it is a draft); `/links` is the same page.
 - Short URLs are always `https://${env.NEXT_PUBLIC_DOMAIN}/${short_code}`. `NEXT_PUBLIC_DOMAIN` is read from `process.env.DOMAIN` in `src/env.ts`; setting only `NEXT_PUBLIC_DOMAIN` is ineffective.
 - Custom codes: 2–25 chars `[a-zA-Z0-9_-]`; `admin`, `api`, `auth`, `privacy`, `session`, `_next` are reserved for new codes/aliases/renames (`RESERVED_SHORT_CODES` in `validations.ts`). Generated codes: 8-char nanoid. Alias codes use the same validation and are checked against both primary codes and other aliases. Generated codes are redrawn up to 5 times on collision.

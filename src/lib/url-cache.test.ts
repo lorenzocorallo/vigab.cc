@@ -36,7 +36,7 @@ vi.mock("./auth", async (importOriginal) => ({
 
 import { deleteUrlAction, editUrlAction } from "./actions"
 import { BIO_CACHE_TAG } from "./bio-cache"
-import { BioError } from "./bio-service"
+import { BioError, bioService } from "./bio-service"
 import {
   resolveClickTargetCached,
   revalidateAllUrlTargets,
@@ -127,12 +127,14 @@ describe("url-cache helpers", () => {
       .mockResolvedValueOnce(null)
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValueOnce(target)
+    const pages = vi.spyOn(bioService, "hasPage").mockResolvedValue(false)
     try {
       expect(await resolveClickTargetCached("fresh")).toBeNull()
       await expect(resolveClickTargetCached("fresh")).rejects.toThrow("offline")
       expect(await resolveClickTargetCached("fresh")).toEqual(target)
     } finally {
       spy.mockRestore()
+      pages.mockRestore()
     }
   })
 

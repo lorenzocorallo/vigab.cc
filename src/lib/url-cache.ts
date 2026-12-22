@@ -1,4 +1,5 @@
 import { revalidateTag, unstable_cache } from "next/cache"
+import { bioService } from "./bio-service"
 import { type ClickTarget, urlService } from "./url-service"
 
 const missingRedirect = new Error("Missing redirect")
@@ -15,7 +16,8 @@ export function urlCodeCacheTag(code: string): string {
 }
 
 interface CachedTarget {
-  target: ClickTarget
+  /** `null` when the code is the address of a bio page. */
+  target: ClickTarget | null
   /** When the database was asked, in milliseconds. */
   readAt: number
 }
@@ -23,11 +25,15 @@ interface CachedTarget {
 async function readTarget(code: string): Promise<CachedTarget | null> {
   const readAt = Date.now()
   const target = await urlService.resolveClickTarget(code)
-  return target && { target, readAt }
+  // Bio pages open at `/<slug>` too. Remember that no link has this code, so
+  // their visits need no database. Other unknown codes are never stored.
+  if (!target && !(await bioService.hasPage(code))) return null
+  return { target, readAt }
 }
 
 /**
- * Cached hot-path lookup for `/<shortCode>` redirects.
+ * Cached hot-path lookup for `/<shortCode>` redirects. Answers `null` for
+ * unknown codes and for the addresses of bio pages.
  *
  * Uses Next.js Data Cache (`unstable_cache`) tagged with both the global tag
  * and a per-code tag so mutations invalidate only the affected short codes and
