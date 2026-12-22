@@ -789,6 +789,40 @@ describe("PUT /bio/document", () => {
     expect(root?.blocks).toHaveLength(2)
   })
 
+  it("answers 409 when a merge moved one of its links meanwhile", async () => {
+    const pool = await resetDatabase()
+    poolHolder.current = pool
+    setCaller(["admin"])
+    const kept = await seedShortUrl(pool, "keep")
+    const { urlId, shortBlock } = await seedPageWithBlocks(pool)
+    const other = await bioService.createPage("cv")
+    await pool.query(
+      "UPDATE bio_pages SET updated_at = now() - interval '1 minute'"
+    )
+    const revision = async () =>
+      (await bioService.getBioPage())?.page.updated_at.toISOString()
+    const before = await revision()
+    const save = (url_id: number, from?: string) =>
+      callApi("PUT", "/bio/document", {
+        revision: from,
+        page: FULL_PAGE,
+        blocks: [{ id: shortBlock.id, fields: { url_id } }],
+      })
+
+    const merged = await callApi("POST", "/urls/keep/aliases", {
+      aliasCode: "short1",
+    })
+    expect(merged.status).toBeLessThan(300)
+    expect((await save(urlId, before)).status).toBe(409)
+    expect((await save(kept, await revision())).status).toBe(200)
+    // A page that does not use the link keeps its revision.
+    const { rows } = await pool.query(
+      "SELECT updated_at < now() - interval '30 seconds' AS same FROM bio_pages WHERE id = $1",
+      [other.id]
+    )
+    expect(rows[0].same).toBe(true)
+  })
+
   it("keeps a short link the caller cannot see and refuses a new one", async () => {
     const pool = await resetDatabase()
     poolHolder.current = pool
