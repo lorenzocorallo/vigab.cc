@@ -19,8 +19,10 @@ const {
   checkPassword,
   hashVisitor,
   bioPages,
+  revalidate,
 } = vi.hoisted(() => ({
   bioPages: vi.fn(),
+  revalidate: vi.fn(),
   consumeLimitedClick: vi.fn(),
   checkPassword: vi.fn(),
   hashVisitor: vi.fn(),
@@ -30,7 +32,10 @@ const {
   record: vi.fn(),
 }))
 vi.mock("next/server", () => ({ after }))
-vi.mock("@/lib/url-cache", () => ({ resolveClickTargetCached: lookup }))
+vi.mock("@/lib/url-cache", () => ({
+  resolveClickTargetCached: lookup,
+  revalidateUrlCodes: revalidate,
+}))
 vi.mock("@/lib/bio-cache", () => ({ getBioPagesCached: bioPages }))
 vi.mock("@/lib/url-service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/url-service")>()),
@@ -82,11 +87,13 @@ it("records analytics for the route actually credited, or none if it vanished", 
   expect(record).toHaveBeenCalledWith(
     expect.objectContaining({ urlId: 43, aliasId: 7, source: "bio" })
   )
+  expect(revalidate).not.toHaveBeenCalled()
 
   countClick.mockResolvedValueOnce(null)
   await redirect("deleted", "GET", "?src=bio")
   await after.mock.calls[1][0]()
   expect(record).toHaveBeenCalledTimes(1)
+  expect(revalidate).toHaveBeenCalledExactlyOnceWith(["deleted"])
 })
 it("does not count HEAD, invalid codes, misses or unsafe destinations", async () => {
   expect((await redirect("wp-login.php")).status).toBe(307)
@@ -119,6 +126,8 @@ it("keeps route and link analytics without bio attribution if the click counter 
         source: null,
       })
     )
+    // The link may well exist: an error says nothing about it.
+    expect(revalidate).not.toHaveBeenCalled()
   } finally {
     log.mockRestore()
   }
