@@ -840,7 +840,7 @@ it("stores uploads by content, serves them and drops old unused ones", async () 
   await bioService.upsertBioPage({ ...FULL_PAGE, avatar_url: url })
   const unused = (await (await upload(png)).json()).url
   await pool.query(
-    "UPDATE bio_assets SET created_at = now() - interval '2 day'"
+    "UPDATE bio_assets SET unused_since = unused_since - interval '2 day'"
   )
   await upload(png)
   expect((await read(url)).status).toBe(200)

@@ -92,7 +92,9 @@ CREATE TABLE IF NOT EXISTS bio_assets (
   name        VARCHAR(40) PRIMARY KEY,
   data        BYTEA NOT NULL
     CONSTRAINT bio_assets_size_chk CHECK (octet_length(data) <= 1048576),
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- Since when nothing shows it; NULL while in use or not looked at yet
+  unused_since TIMESTAMPTZ
 );
 
 -- Aggregated page views; the dedup table holds rotating daily hashes only
@@ -148,6 +150,7 @@ ALTER TABLE bio_pages ADD COLUMN IF NOT EXISTS translation JSONB;
 ALTER TABLE bio_blocks ADD COLUMN IF NOT EXISTS event_at TIMESTAMPTZ;
 ALTER TABLE bio_blocks ADD COLUMN IF NOT EXISTS translation JSONB;
 ALTER TABLE bio_blocks ADD COLUMN IF NOT EXISTS period VARCHAR(60);
+ALTER TABLE bio_assets ADD COLUMN IF NOT EXISTS unused_since TIMESTAMPTZ;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bio_pages_slug ON bio_pages (slug);
 ALTER TABLE bio_pages DROP CONSTRAINT IF EXISTS bio_pages_slug_chk;
 ALTER TABLE bio_pages ADD CONSTRAINT bio_pages_slug_chk

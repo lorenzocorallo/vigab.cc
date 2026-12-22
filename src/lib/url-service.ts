@@ -1,5 +1,6 @@
 import { nanoid } from "nanoid"
 import type { Pool, PoolClient } from "pg"
+import { keepAssets } from "./bio-assets"
 import { toBioError } from "./bio-service"
 import { getPool } from "./db"
 import { BROKEN_AFTER, type LinkAccess, resolveLinkWindow } from "./link-access"
@@ -99,6 +100,7 @@ export class UrlService {
       is_custom: Boolean(customShortCode),
       ...(await this.settingColumns(settings)),
     }
+    await keepAssets(this.pool, [settings.og_image])
     // Column names come from this file only, never from the request.
     const names = Object.keys(row)
     const sql = `INSERT INTO urls (${names.join(", ")})
@@ -463,6 +465,7 @@ export class UrlService {
         await client.query("ROLLBACK")
         return null
       }
+      await keepAssets(client, [settings.og_image])
       const changes = {
         ...(is_starred !== undefined && { is_starred }),
         ...(await this.settingColumns(settings, current)),
@@ -1003,6 +1006,7 @@ export class UrlService {
          WHERE id = $1`,
         [urlId, input.url ?? null, input.is_starred ?? null]
       )
+      await keepAssets(client, [input.settings?.og_image])
       const settings = await this.settingColumns(
         input.settings ?? {},
         current.rows[0]

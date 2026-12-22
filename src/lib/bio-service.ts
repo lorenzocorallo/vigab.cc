@@ -1,7 +1,12 @@
 import { nanoid } from "nanoid"
 import type { Pool, PoolClient } from "pg"
 import { ZodError } from "zod"
-import { bioAssetType, MAX_IMAGE_SIDE } from "./bio-assets"
+import {
+  bioAssetType,
+  keepAssets,
+  MAX_IMAGE_SIDE,
+  purgeUnusedAssets,
+} from "./bio-assets"
 import type { BioDocumentPutInput, BioPageSummary } from "./bio-contract"
 import { getPool } from "./db"
 import {
@@ -191,6 +196,7 @@ export class BioService {
 
   async upsertBioPage(input: BioPageInput, slug?: Slug) {
     try {
+      await keepAssets(this.pool, [input.avatar_url])
       return await upsertPage(this.pool, input, slug)
     } catch (error) {
       throw toBioError(error)
@@ -256,6 +262,7 @@ export class BioService {
   async patchBioPage(input: BioPagePatch, slug?: Slug) {
     try {
       const patch = bioPagePatchSchema.parse(input)
+      await keepAssets(this.pool, [patch.avatar_url])
       // Column names come from the strict schema, never from request keys.
       const set = Object.keys(patch).map((key, i) =>
         key === "style"
@@ -314,14 +321,16 @@ export class BioService {
         "SELECT COALESCE(MAX(position),-1)+1 AS next FROM bio_blocks WHERE page_id=$1",
         [pageId]
       )
+      await keepAssets(client, [input.image_url])
       return insertBlock(client, pageId, input, rows[0].next)
     })
   }
 
   updateBlock(id: number, patch: BioBlockPatch) {
-    return this.mutate({ blockId: id }, (client, pageId) =>
-      patchBlock(client, pageId, id, patch)
-    )
+    return this.mutate({ blockId: id }, async (client, pageId) => {
+      await keepAssets(client, [patch.image_url])
+      return patchBlock(client, pageId, id, patch)
+    })
   }
 
   /** Replace the page and its whole block list, or change nothing at all. */
@@ -345,6 +354,10 @@ export class BioService {
           "The bio was changed somewhere else. Reload it before saving."
         )
 
+      await keepAssets(client, [
+        input.page.avatar_url,
+        ...input.blocks.map(({ fields }) => fields.image_url),
+      ])
       const page = await upsertPage(client, input.page, slug)
       const keep = input.blocks.flatMap(({ id }) => (id ? [id] : []))
       if (new Set(keep).size !== keep.length)
@@ -394,18 +407,12 @@ export class BioService {
         400,
         `The image is larger than ${MAX_IMAGE_SIDE} pixels per side`
       )
-    // Uploads nobody saved. The day of grace covers editors still open.
-    await this.pool.query(
-      `DELETE FROM bio_assets a WHERE created_at < now() - interval '1 day'
- AND NOT EXISTS (SELECT 1 FROM bio_pages WHERE avatar_url='/bio-assets/' || a.name)
- AND NOT EXISTS (SELECT 1 FROM bio_blocks WHERE image_url='/bio-assets/' || a.name)
- AND NOT EXISTS (SELECT 1 FROM urls WHERE og_image='/bio-assets/' || a.name)`
-    )
+    await purgeUnusedAssets(this.pool)
     const name = `u-${nanoid()}.${type}`
-    await this.pool.query("INSERT INTO bio_assets(name,data) VALUES($1,$2)", [
-      name,
-      data,
-    ])
+    await this.pool.query(
+      "INSERT INTO bio_assets(name,data,unused_since) VALUES($1,$2,now())",
+      [name, data]
+    )
     return `/bio-assets/${name}`
   }
 
