@@ -1,5 +1,5 @@
 import http from "node:http"
-import type { AddressInfo } from "node:net"
+import net, { type AddressInfo } from "node:net"
 import { afterAll, beforeAll, expect, it, vi } from "vitest"
 
 const { env } = vi.hoisted(() => ({
@@ -15,14 +15,19 @@ import { UrlService } from "./url-service"
 
 let base = ""
 const requests: string[] = []
+let lastHeaders: http.IncomingHttpHeaders = {}
 const server = http.createServer((req, res) => {
   requests.push(`${req.method} ${req.url}`)
+  lastHeaders = req.headers
   const redirect = (location: string) =>
     res.writeHead(302, { Location: location }).end()
   if (req.url === "/ok") res.end("0123456789")
   else if (req.url === "/no-head")
     res.writeHead(req.method === "HEAD" ? 404 : 200).end()
   else if (req.url === "/to-ok") redirect("/ok")
+  else if (req.url === "/to-other-host")
+    redirect(`${base.replace("localhost", "127.0.0.1")}/to-first-host`)
+  else if (req.url === "/to-first-host") redirect(`${base}/ok`)
   else if (req.url === "/to-metadata") redirect("http://169.254.169.254/")
   else if (req.url === "/to-own-link") redirect("https://vigab.cc/one-time")
   else if (req.url === "/only-get")
@@ -31,11 +36,23 @@ const server = http.createServer((req, res) => {
   else if (req.url === "/forbidden") res.writeHead(403).end()
   else if (req.url !== "/slow") res.writeHead(404).end()
 })
+let upgradeUrl = ""
+const upgradeServer = net.createServer((socket) => {
+  socket.on("error", () => {})
+  socket.once("data", () =>
+    socket.write(
+      "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n"
+    )
+  )
+})
 beforeAll(async () => {
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
   base = `http://localhost:${(server.address() as AddressInfo).port}`
+  await new Promise<void>((done) => upgradeServer.listen(0, "127.0.0.1", done))
+  upgradeUrl = `http://localhost:${(upgradeServer.address() as AddressInfo).port}/`
 })
 afterAll(() => {
+  upgradeServer.close()
   server.closeAllConnections()
   server.close()
 })
@@ -99,6 +116,34 @@ it("checks the address again on every redirect", async () => {
   expect(String(response.body)).toBe("0123")
   await expect(local(`${base}/slow`, { timeoutMs: 50 })).rejects.toThrow()
 })
+
+it("keeps credentials on the host they were sent to", async () => {
+  const headers = { Authorization: "Bearer x", cookie: "a=b", accept: "*/*" }
+  await local(`${base}/to-ok`, { headers })
+  expect(lastHeaders).toMatchObject({
+    authorization: "Bearer x",
+    cookie: "a=b",
+  })
+  // Not even a redirect back to the first host gets them again.
+  const other = base.replace("localhost", "127.0.0.1")
+  for (const url of [`${other}/to-first-host`, `${base}/to-other-host`]) {
+    const response = await local(url, { headers })
+    expect(response.url).toBe(`${base}/ok`)
+    expect(lastHeaders).toMatchObject({ accept: "*/*" })
+    expect(lastHeaders).not.toHaveProperty("authorization")
+    expect(lastHeaders).not.toHaveProperty("cookie")
+  }
+  expect(headers).toHaveProperty("Authorization")
+})
+
+it.each(["GET", "HEAD"] as const)(
+  "gives up when a server switches protocols after %s",
+  async (method) => {
+    await expect(
+      local(upgradeUrl, { method, timeoutMs: 60_000 })
+    ).rejects.toThrow("Unexpected protocol upgrade")
+  }
+)
 
 it("tells a missing page from one that refuses robots", async () => {
   const check = (path: string) => checkLink(base + path, local)
@@ -187,6 +232,24 @@ it("marks a link as broken after two failures and resets on a new destination", 
   expect(
     (await links.editUrl(id, { url: "https://example.org/new" }))?.record
   ).toMatchObject(reset)
+})
+
+it("finishes when a destination switches protocols", async () => {
+  const pool = await resetDatabase()
+  const links = new UrlService({ pool })
+  await links.createShortUrl("https://example.org/upgrade", "upgrade")
+  await links.createShortUrl("https://example.org/ok", "fine")
+  const check = (url: string) =>
+    checkLink(url.endsWith("upgrade") ? upgradeUrl : `${base}/ok`, local)
+  expect(await checkLinks({ pool, check })).toEqual({
+    checked: 2,
+    failed: 1,
+    remaining: 0,
+  })
+  expect(await links.getUrlByShortCode("upgrade")).toMatchObject({
+    check_failures: 1,
+    check_error: "Could not connect",
+  })
 })
 
 it("runs the cron only with the secret", async () => {
