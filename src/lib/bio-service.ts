@@ -1,7 +1,7 @@
 import { nanoid } from "nanoid"
 import type { Pool, PoolClient } from "pg"
 import { ZodError } from "zod"
-import { bioAssetType } from "./bio-assets"
+import { bioAssetType, MAX_IMAGE_SIDE } from "./bio-assets"
 import type { BioDocumentPutInput, BioPageSummary } from "./bio-contract"
 import { getPool } from "./db"
 import {
@@ -381,6 +381,19 @@ export class BioService {
     if (!type) throw new BioError(400, "Upload a WebP, PNG or JPEG image")
     if (data.length > 1024 * 1024)
       throw new BioError(400, "The image is larger than 1 MB")
+    // Loaded here because this module is also behind every redirect.
+    const { default: sharp } = await import("sharp")
+    // Reads the header only, so the size of the picture does not matter.
+    const { width, height } = await sharp(data, { limitInputPixels: false })
+      .metadata()
+      .catch(() => {
+        throw new BioError(400, "The image cannot be read")
+      })
+    if (Math.max(width, height) > MAX_IMAGE_SIDE)
+      throw new BioError(
+        400,
+        `The image is larger than ${MAX_IMAGE_SIDE} pixels per side`
+      )
     // Uploads nobody saved. The day of grace covers editors still open.
     await this.pool.query(
       `DELETE FROM bio_assets a WHERE created_at < now() - interval '1 day'

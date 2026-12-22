@@ -4,6 +4,11 @@ export const BIO_ASSET_TYPES = {
   jpg: "image/jpeg",
 } as const
 
+/** Longest side of an upload: small files can hold pictures of any size. */
+export const MAX_IMAGE_SIDE = 4096
+/** Decoders refuse anything larger, also when it was uploaded before the limit. */
+export const MAX_IMAGE_PIXELS = MAX_IMAGE_SIDE ** 2
+
 type BioAssetType = keyof typeof BIO_ASSET_TYPES
 
 /** Identify an upload from its first bytes, never from what the client says. */

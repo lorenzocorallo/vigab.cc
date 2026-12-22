@@ -4,6 +4,7 @@ import { ImageResponse } from "next/og"
 import sharp from "sharp"
 import { resolveBioLook } from "@/components/bio/bio-presentation"
 import { env } from "@/env"
+import { MAX_IMAGE_PIXELS } from "@/lib/bio-assets"
 import { getBioPageCached } from "@/lib/bio-cache"
 import { localizeBio, pickLanguage } from "@/lib/bio-language"
 import { bioPath, PREVIEW_SIZE } from "@/lib/bio-seo"
@@ -24,7 +25,7 @@ async function photo(url: string | null) {
       ? await bioService.getAsset(name)
       : await readFile(path.join(process.cwd(), "public/bio-assets", name))
     if (!data) return null
-    const png = await sharp(data)
+    const png = await sharp(data, { limitInputPixels: MAX_IMAGE_PIXELS })
       .resize(PHOTO * 2, PHOTO * 2, { fit: "cover" })
       .png()
       .toBuffer()

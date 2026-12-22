@@ -282,7 +282,8 @@ export const bioContract = c.router({
       201: z.object({ url: z.string() }),
       400: APIError,
     },
-    summary: "Upload a base64 WebP, PNG or JPEG image of at most 1 MiB",
+    summary:
+      "Upload a base64 WebP, PNG or JPEG image of at most 1 MiB and 4096 pixels per side",
   },
   createBlock: {
     method: "POST",
