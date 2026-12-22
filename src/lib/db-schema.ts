@@ -103,10 +103,12 @@ export const DATABASE_BOOTSTRAP_SQL = `
   );
   CREATE INDEX IF NOT EXISTS idx_url_tags_tag_name ON url_tags(tag_name);
 
-  -- Migrate any legacy single-tag values into url_tags (idempotent)
+  -- Move any legacy single-tag values into url_tags. Clearing them keeps a tag
+  -- that is removed later from coming back the next time this runs.
   INSERT INTO url_tags (url_id, tag_name)
   SELECT id, tag FROM urls WHERE tag IS NOT NULL
   ON CONFLICT DO NOTHING;
+  UPDATE urls SET tag = NULL WHERE tag IS NOT NULL;
 
   ${ANALYTICS_SCHEMA_SQL}
 `

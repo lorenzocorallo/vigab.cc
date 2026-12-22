@@ -116,7 +116,14 @@ describe("bootstrap of an existing database", () => {
       unique_views: 2,
     })
 
-    await new UrlService({ pool }).addAlias(keepId, "absorbed")
+    const urls = new UrlService({ pool })
+    await urls.addAlias(keepId, "absorbed")
+    expect(await urls.getUrlByShortCode("kid")).toMatchObject({
+      short_code: "keep",
+      click_count: 10,
+      tags: ["work"],
+      last_clicked_at: AT,
+    })
     const result = await analytics.getAnalytics("absorbed", AT)
     const scope = (key: string) => result?.scopes.find((s) => s.key === key)
     expect(scope("link")).toMatchObject({

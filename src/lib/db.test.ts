@@ -5,7 +5,9 @@ import {
   ensureDatabaseInitialized,
   initializeDatabaseWithRetry,
 } from "./db"
+import { DATABASE_BOOTSTRAP_SQL } from "./db-schema"
 import { resetDatabase } from "./test-postgres"
+import { UrlService } from "./url-service"
 
 const globalForDb = globalThis as typeof globalThis & {
   __vigabDbInitPromise?: Promise<void>
@@ -65,6 +67,20 @@ describe("DATABASE_BOOTSTRAP_SQL & ensureDatabaseInitialized", () => {
       ["legacy"]
     )
     expect(tags.rows).toEqual([{ tag_name: "work" }])
+  })
+
+  it("does not bring back a legacy tag that was removed", async () => {
+    const pool = await resetDatabase()
+    const urls = new UrlService({ pool })
+    const { id } = await urls.createShortUrl("https://example.com", "legacy")
+    await pool.query("UPDATE urls SET tag = 'work' WHERE id = $1", [id])
+    const tags = async () => (await urls.getUrlByShortCode("legacy"))?.tags
+
+    await pool.query(DATABASE_BOOTSTRAP_SQL)
+    expect(await tags()).toEqual(["work"])
+    await urls.removeTag(id, "work")
+    await pool.query(DATABASE_BOOTSTRAP_SQL)
+    expect(await tags()).toEqual([])
   })
 
   it("memoizes successful initialization and retries after a transient failure", async () => {
