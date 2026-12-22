@@ -137,7 +137,7 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 
 ## Analytics
 
-`AnalyticsService` (singleton `analyticsService`) is the only path for recording and querying clicks. It uses HMAC-SHA256 keyed with `ANALYTICS_HASH_SECRET` (falls back to `SESSION_SECRET`) to produce a daily rotating visitor hash — no cookies, no fingerprinting. `geo.ts` extracts the country from `CF-IPCountry` (or similar headers).
+`AnalyticsService` (singleton `analyticsService`) is the only path for recording and querying clicks. It uses HMAC-SHA256 keyed with `ANALYTICS_HASH_SECRET` (falls back to `SESSION_SECRET`) to produce a daily rotating visitor hash — no cookies, no fingerprinting. `geo.ts` reads the country from `GEO_COUNTRY_HEADER`, else `CF-IPCountry`, then `X-Vercel-IP-Country`; each is trustworthy only behind the platform that writes it. Get the visitor's address only through `extractIp()` in `request-ip.ts`.
 
 `lifetimeClicks` of a scope comes from the counters on `urls`/`url_aliases` and includes clicks older than the buckets; `totalClicks` is what the charts cover. `AnalyticsDialog` is the only place for the clicks of a link, its aliases and its sources.
 
@@ -162,7 +162,7 @@ Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `r
 - Access policy (at least one required to sign in): `ALLOWED_EMAILS` (comma-separated), `ROLE_*`.
 - Domain/port: `DOMAIN` (default `vigab.cc`), `PORT` (default `6111`).
 - Database: `DB_URL` or `DATABASE_URL`; or component vars (default `DB_PORT=5432`).
-- Optional: `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `CRON_SECRET` (min 16 chars; `/api/cron/*` answers 401 without it), `GITHUB_TOKEN` (raises the rate limit for stars on repository cards), `GEO_COUNTRY_HEADER`.
+- Optional: `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `CRON_SECRET` (min 16 chars; `/api/cron/*` answers 401 without it), `GITHUB_TOKEN` (raises the rate limit for stars on repository cards), `CLIENT_IP_HEADER` (header with the visitor's address, used exclusively; unset means `X-Forwarded-For`, its last entry outside Vercel), `GEO_COUNTRY_HEADER` (header of the proxy that faces the visitor, used exclusively).
 
 ## Conventions
 

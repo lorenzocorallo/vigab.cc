@@ -179,7 +179,7 @@ configuration. `src/env.ts` verifies the actual names and defaults:
 - Database: `DB_URL` or `DATABASE_URL`; alternatively the optional component
   variables above (`DB_PORT` defaults to `5432`).
 - Analytics / geo: `ANALYTICS_HASH_SECRET` (falls back to `SESSION_SECRET`),
-  `GEO_COUNTRY_HEADER`.
+  `CLIENT_IP_HEADER`, `GEO_COUNTRY_HEADER`.
 
 Never commit `.env`, `.env.local`, credentials, OAuth secrets, or database URLs.
 

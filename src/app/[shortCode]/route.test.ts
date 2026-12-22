@@ -6,7 +6,7 @@ import {
   PRIMARY_SCOPE,
 } from "@/lib/analytics-service"
 import { resetDatabase, storedClicks } from "@/lib/test-postgres"
-import { UrlService } from "@/lib/url-service"
+import { PASSWORD_ATTEMPTS, UrlService } from "@/lib/url-service"
 import { GET, HEAD, POST } from "./route"
 
 const {
@@ -16,11 +16,13 @@ const {
   record,
   consumeLimitedClick,
   checkPassword,
+  hashVisitor,
   bioPages,
 } = vi.hoisted(() => ({
   bioPages: vi.fn(),
   consumeLimitedClick: vi.fn(),
   checkPassword: vi.fn(),
+  hashVisitor: vi.fn(),
   after: vi.fn(),
   lookup: vi.fn(),
   countClick: vi.fn(),
@@ -35,7 +37,7 @@ vi.mock("@/lib/url-service", async (importOriginal) => ({
 }))
 vi.mock("@/lib/analytics-service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/analytics-service")>()),
-  analyticsService: { recordClickSafely: record, hashVisitor: () => "visitor" },
+  analyticsService: { recordClickSafely: record, hashVisitor },
 }))
 
 function redirect(shortCode: string, method = "GET", query = "") {
@@ -46,6 +48,7 @@ function redirect(shortCode: string, method = "GET", query = "") {
 }
 beforeEach(() => {
   vi.resetAllMocks()
+  hashVisitor.mockReturnValue("visitor")
   bioPages.mockResolvedValue([{ slug: null }, { slug: "cv" }])
 })
 it.each([null, 12])("defers writes for alias ID %s", async (aliasId) => {
@@ -358,5 +361,41 @@ describe("restricted links", () => {
     expect(opened.headers.get("location")).toBe("https://example.org/secret")
     expect(checkPassword).toHaveBeenLastCalledWith(42, "yes", "visitor")
     expect(after).toHaveBeenCalledTimes(1)
+  })
+
+  it("limits password attempts whatever the client writes in X-Forwarded-For", async () => {
+    vi.stubEnv("VERCEL", "")
+    try {
+      const pool = await resetDatabase()
+      const urls = new UrlService({ pool })
+      const analytics = new AnalyticsService({ pool, secret: "test-secret" })
+      await urls.createShortUrl(
+        "https://example.org/secret",
+        "code",
+        [],
+        [],
+        false,
+        { password: "right" }
+      )
+      lookup.mockResolvedValue(await urls.resolveClickTarget("code"))
+      checkPassword.mockImplementation(urls.checkPassword.bind(urls))
+      hashVisitor.mockImplementation(analytics.hashVisitor.bind(analytics))
+      const attempt = async (forwarded: string, password: string) =>
+        (
+          await call(
+            "POST",
+            { ...browser, "x-forwarded-for": forwarded },
+            `password=${password}`
+          )
+        ).status
+
+      const statuses: number[] = []
+      for (let i = 0; i <= PASSWORD_ATTEMPTS.perVisitor; i++)
+        statuses.push(await attempt(`10.0.0.${i}, 203.0.113.9`, "wrong"))
+      expect(statuses).toEqual([403, 403, 403, 403, 403, 429])
+      expect(await attempt("203.0.113.10", "right")).toBe(303)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
