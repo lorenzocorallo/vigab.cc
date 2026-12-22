@@ -388,7 +388,14 @@ function isCard(block: Block) {
 }
 
 /** Backgrounds that stay in place while the page scrolls over them. */
-const backdrops = new Set<string>(["mesh", "photo", "horizon", "orbs"])
+const backdrops = new Set<string>([
+  "mesh",
+  "photo",
+  "horizon",
+  "orbs",
+  "spheres",
+  "ring",
+])
 
 export function BioPageView({
   page,

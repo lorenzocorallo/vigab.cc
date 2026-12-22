@@ -236,6 +236,168 @@
   }
 }
 
+/* A thick, clear lens: hardly any blur, all the light is in its edges. */
+.page[data-cards="liquid"] {
+  --glass: calc(56% - var(--light) * 10%);
+  --rim: rgb(255 255 255 / calc(0.5 + var(--light) * 0.5));
+  --bio-card-background: color-mix(
+    in srgb,
+    var(--bio-surface) var(--glass),
+    transparent
+  );
+  --bio-card-border: rgb(255 255 255 / calc(0.12 + var(--light) * 0.4));
+  --bio-card-shadow:
+    inset 1.5px 1.5px 1px -1px var(--rim),
+    inset -1.5px -1.5px 1px -1px
+    rgb(255 255 255 / calc(0.32 + var(--light) * 0.5)), inset 0 0 22px
+    rgb(255 255 255 / calc(0.07 + var(--light) * 0.4)), inset 0 -14px 24px -18px
+    rgb(255 255 255 / calc(0.22 + var(--light) * 0.5)), 0 22px 40px -20px
+    rgb(0 0 0 / calc(0.6 - var(--light) * 0.36));
+  --bio-card-hover-shadow:
+    inset 1.5px 1.5px 1px -1px var(--rim), inset -1.5px -1.5px 1px -1px
+    var(--rim), inset 0 0 34px
+    rgb(255 255 255 / calc(0.12 + var(--light) * 0.5)), 0 34px 52px -22px
+    rgb(0 0 0 / calc(0.7 - var(--light) * 0.4));
+  --bio-chip-shadow: var(--bio-card-shadow);
+
+  :is(.card, .socialLink) {
+    backdrop-filter: blur(7px) saturate(1.7);
+  }
+
+  .card:not([data-filled="true"], [data-kind="image"], [data-kind="video"]) {
+    background-image: radial-gradient(
+      ellipse 80% 55% at 18% -8%,
+      rgb(255 255 255 / calc(0.2 + var(--light) * 0.5)),
+      transparent
+    );
+  }
+
+  .card[data-filled="true"] {
+    background-image:
+      radial-gradient(
+        ellipse 90% 60% at 20% -10%,
+        rgb(255 255 255 / 0.5),
+        transparent
+      ),
+      radial-gradient(
+        ellipse 80% 50% at 90% 110%,
+        rgb(255 255 255 / 0.3),
+        transparent
+      );
+  }
+
+  .avatar {
+    border: 5px solid rgb(255 255 255 / calc(0.22 + var(--light) * 0.4));
+    background: none;
+    box-shadow:
+      inset 1px 1px 1px var(--rim),
+      0 0 0 1px rgb(255 255 255 / calc(0.3 + var(--light) * 0.4)),
+      0 24px 44px -18px rgb(0 0 0 / 0.5);
+  }
+
+  :is(.meta .icon, .arrow, .countdown span) {
+    box-shadow:
+      inset 1px 1px 0 -0.5px rgb(255 255 255 / 0.6),
+      inset 0 0 8px rgb(255 255 255 / 0.16);
+  }
+
+  .card[data-kind="video"] .meta .icon {
+    background: rgb(255 255 255 / 0.2);
+    color: #ffffff;
+  }
+
+  .card:not([data-filled="true"], [data-kind="video"]) .meta .icon {
+    background: color-mix(in srgb, var(--bio-accent) 24%, transparent);
+    color: color-mix(in srgb, var(--bio-accent) 80%, var(--bio-text));
+  }
+
+  .card[data-kind="image"]::after {
+    box-shadow: var(--bio-card-shadow);
+  }
+}
+
+/* Thick plates lit from above: they rise on hover and go down when pressed. */
+.page[data-cards="slab"] {
+  --thick: 9px;
+  --side: color-mix(
+    in oklch,
+    var(--bio-surface) calc(62% + var(--light) * 8%),
+    oklch(from var(--bio-background) calc(l * 0.45) c h)
+  );
+  --bio-card-border: transparent;
+  --bio-card-shadow:
+    inset 0 2px 0 rgb(255 255 255 / calc(0.14 + var(--light) * 0.7)), 0
+    var(--thick) 0 var(--side), 0 calc(var(--thick) + 14px) 26px -6px
+    oklch(from var(--bio-background) calc(l * 0.3) c h / 0.5);
+  --bio-card-hover-shadow:
+    inset 0 2px 0 rgb(255 255 255 / calc(0.14 + var(--light) * 0.7)), 0
+    calc(var(--thick) + 5px) 0 var(--side), 0 calc(var(--thick) + 34px) 40px
+    -8px oklch(from var(--bio-background) calc(l * 0.3) c h / 0.5);
+  --bio-chip-shadow:
+    inset 0 1.5px 0 rgb(255 255 255 / calc(0.14 + var(--light) * 0.7)), 0 5px 0
+    var(--side), 0 12px 14px -5px
+    oklch(from var(--bio-background) calc(l * 0.3) c h / 0.45);
+
+  .section {
+    --gap: 22px;
+  }
+
+  .socials {
+    gap: 14px 10px;
+  }
+
+  .card:not([data-filled="true"], [data-kind="image"], [data-kind="video"]) {
+    background-image: linear-gradient(
+      rgb(255 255 255 / calc(0.07 + var(--light) * 0.5)),
+      transparent 60%
+    );
+  }
+
+  .card[data-filled="true"] {
+    --side: oklch(from var(--fill) calc(l * 0.62) c h);
+  }
+
+  .card[data-kind="video"]:not([data-filled="true"]) {
+    --side: #000000;
+  }
+
+  /* Smaller plates on the plate. */
+  :is(.icon, .arrow, .countdown span) {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.3),
+      0 3px 0 color-mix(in srgb, currentColor 34%, transparent);
+  }
+
+  .meta .icon {
+    box-shadow:
+      inset 0 1.5px 0 rgb(255 255 255 / 0.35),
+      0 4px 0 oklch(from var(--bio-accent) calc(l * 0.6) c h),
+      0 9px 10px -3px rgb(0 0 0 / 0.35);
+  }
+
+  .card[data-filled="true"] .meta .icon {
+    box-shadow:
+      0 4px 0 color-mix(in srgb, var(--on-fill) 55%, var(--fill)),
+      0 9px 10px -3px rgb(0 0 0 / 0.4);
+  }
+
+  .avatar {
+    box-shadow:
+      0 0 0 6px var(--bio-surface),
+      0 var(--thick) 0 6px var(--side),
+      0 38px 40px -14px
+      oklch(from var(--bio-background) calc(l * 0.3) c h / 0.6);
+    margin-block-end: 26px;
+  }
+
+  :is(a, button):active {
+    transform: translateY(var(--thick));
+    box-shadow:
+      inset 0 2px 0 rgb(255 255 255 / 0.2),
+      0 1px 0 var(--side);
+  }
+}
+
 /* Thumbnails: dozens are on screen together. */
 .page[data-cards][data-still="true"] {
   --glass: 66%;
@@ -465,6 +627,164 @@
   mask-image: linear-gradient(115deg, transparent 8%, #000 46%, transparent 94%);
 }
 
+/* A wheel of plates that turns around the page, in the color of the page. */
+.stage {
+  position: absolute;
+  inset: 0;
+  perspective: 1500px;
+  transition: transform 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.stage,
+.ring,
+.ring i {
+  transform-style: preserve-3d;
+}
+
+.ring {
+  /* On dark pages the plates need some of the accent to be seen at all. */
+  --core: color-mix(
+    in oklch,
+    var(--bio-accent) calc((1 - var(--light)) * 40%),
+    var(--bio-background)
+  );
+  --radius: 10.5rem;
+  --plate-size: 4.4rem;
+  position: absolute;
+  inset-block-start: 6.6rem;
+  inset-inline-start: 50%;
+  transform: rotateX(-26deg) rotateZ(-15deg);
+}
+
+.ring i {
+  position: absolute;
+  transform: rotateY(calc(var(--plate) * 30deg)) translateZ(var(--radius));
+}
+
+/* The outside catches the light, the inside is in its own shadow. */
+.ring i::before,
+.ring i::after {
+  content: "";
+  position: absolute;
+  inline-size: var(--plate-size);
+  block-size: calc(var(--plate-size) * 1.4);
+  margin: calc(var(--plate-size) * -0.7) 0 0 calc(var(--plate-size) * -0.5);
+  border-radius: calc(var(--plate-size) * 0.22);
+  backface-visibility: hidden;
+}
+
+.ring i::before {
+  background: linear-gradient(
+    oklch(from var(--core) calc(l + 0.13) c h),
+    oklch(from var(--core) calc(l + 0.05) c h)
+  );
+  box-shadow: inset 0 2px 0 rgb(255 255 255 / calc(0.14 + var(--light) * 0.4));
+}
+
+.ring i::after {
+  background: linear-gradient(
+    oklch(from var(--core) calc(l - 0.1 + (1 - var(--light)) * 0.14) c h),
+    oklch(from var(--core) calc(l - 0.05 + (1 - var(--light)) * 0.07) c h)
+  );
+  transform: rotateY(180deg) translateZ(1px);
+}
+
+/* Beside the cards there is room for a larger one, under the profile. */
+@container bio-page (min-width: 1024px) {
+  .ring {
+    --radius: 17rem;
+    --plate-size: 7.2rem;
+    inset-block-start: calc(100% - 4.5rem);
+    inset-inline-start: max(12rem, calc(50% - 25rem));
+  }
+}
+
+/* Glossy balls with hard edges, so that glass has something to bend. */
+.page[data-background="spheres"] {
+  --deep: calc(0.34 + var(--light) * 0.3);
+  --bright: calc(0.7 + var(--light) * 0.14);
+}
+
+/* Words never sit on the balls themselves. */
+.page[data-background="spheres"] :is(.profile, .sectionHeader) {
+  border: 1px solid rgb(255 255 255 / calc(0.12 + var(--light) * 0.5));
+  border-radius: min(34px, calc(var(--bio-radius) * 1.3));
+  background: color-mix(in srgb, var(--bio-surface) 62%, transparent);
+  box-shadow: var(--bio-chip-shadow, none);
+  backdrop-filter: blur(9px) saturate(1.6);
+}
+
+.page[data-background="spheres"] .profile {
+  padding: 26px 22px;
+}
+
+.page[data-background="spheres"] .sectionHeader {
+  justify-self: start;
+  padding: 10px 20px 11px;
+}
+
+.page[data-background="spheres"] .profile .socialLink {
+  background: color-mix(in srgb, var(--bio-text) 8%, transparent);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.sphere {
+  --size: 30rem;
+  --hue: h;
+  --base: oklch(from var(--bio-accent) var(--deep) max(c, 0.13) var(--hue));
+  --lit: oklch(from var(--bio-accent) var(--bright) max(c, 0.15) var(--hue));
+  position: absolute;
+  inline-size: var(--size);
+  block-size: var(--size);
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      ellipse 30% 20% at 34% 17%,
+      rgb(255 255 255 / 0.85),
+      transparent
+    ),
+    radial-gradient(
+      circle at 72% 82%,
+      color-mix(in srgb, var(--lit) 60%, #ffffff) 0,
+      transparent 30%
+    ), radial-gradient(circle at 36% 26%, var(--lit) 8%, var(--base) 72%);
+  will-change: transform;
+}
+
+.sphere:nth-child(1) {
+  inset: 38% auto auto -9rem;
+}
+
+.sphere:nth-child(2) {
+  --size: 40rem;
+  --hue: calc(h + 95);
+  inset: -16rem -8rem auto auto;
+}
+
+.sphere:nth-child(3) {
+  --size: 17rem;
+  --hue: calc(h - 130);
+  inset: 12% auto auto 34%;
+}
+
+.sphere:nth-child(4) {
+  --size: 24rem;
+  --hue: calc(h - 130);
+  inset: auto 4% -9rem auto;
+}
+
+.sphere:nth-child(5) {
+  --size: 11rem;
+  inset: auto auto 12% 44%;
+}
+
+@media (max-width: 640px) {
+  .sphere {
+    zoom: 0.62;
+  }
+}
+
 /* The floor: a flat grid, tilted away from the viewer. */
 .page[data-background="horizon"] .grain {
   inset-block: 66% 0;
@@ -508,6 +828,23 @@
     animation-duration: 27s;
   }
 
+  .page[data-motion="true"] .sphere {
+    animation: float 17s ease-in-out infinite alternate;
+  }
+
+  .page[data-motion="true"] .sphere:nth-child(even) {
+    animation-duration: 23s;
+    animation-direction: alternate-reverse;
+  }
+
+  .page[data-motion="true"] .sphere:nth-child(3n) {
+    animation-duration: 13s;
+  }
+
+  .page[data-motion="true"] .ring {
+    animation: turn 80s linear infinite;
+  }
+
   .page[data-motion="true"] .fan {
     animation: sway 48s ease-in-out infinite alternate;
   }
@@ -526,6 +863,24 @@
   }
   to {
     transform: translate3d(12%, 24%, 0) scale(1.12);
+  }
+}
+
+@keyframes turn {
+  from {
+    transform: rotateX(-26deg) rotateZ(-15deg) rotateY(0deg);
+  }
+  to {
+    transform: rotateX(-26deg) rotateZ(-15deg) rotateY(360deg);
+  }
+}
+
+@keyframes float {
+  from {
+    transform: translate3d(-6%, 8%, 0);
+  }
+  to {
+    transform: translate3d(9%, -11%, 0);
   }
 }
 
@@ -2019,6 +2374,16 @@
   /* A row of a timeline stays in its place. */
   .page a.card[data-kind="experience"]:hover {
     transform: none;
+  }
+}
+
+/* The pointer sets how much; without it the card only rises. */
+@media (hover: hover) and (pointer: fine) and (
+    prefers-reduced-motion: no-preference
+  ) {
+  .page[data-depth="tilt"][data-motion="true"] .layout .card:hover {
+    transform: perspective(900px) translate3d(0, -4px, 18px)
+      rotateX(var(--lean-x, 0deg)) rotateY(var(--lean-y, 0deg));
   }
 }
 

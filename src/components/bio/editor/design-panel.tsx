@@ -28,6 +28,8 @@ const lookOptions = {
     ["photo", "Blurred photo"],
     ["horizon", "Horizon"],
     ["orbs", "Drifting light"],
+    ["spheres", "Spheres"],
+    ["ring", "3D ring"],
     ["dots", "Dots"],
     ["grid", "Grid"],
   ],
@@ -38,6 +40,8 @@ const lookOptions = {
     ["flat", "Flat"],
     ["outline", "Outline"],
     ["glass", "Glass"],
+    ["liquid", "Liquid glass"],
+    ["slab", "3D slab"],
     ["neon", "Neon"],
     ["pop", "Pop"],
   ],
@@ -59,6 +63,10 @@ const lookOptions = {
     ["mono", "Mono"],
     ["network", "Network"],
   ],
+  depth: [
+    ["flat", "Stay flat"],
+    ["tilt", "Lean in 3D"],
+  ],
 } as const satisfies {
   [K in BioLookKey]: readonly (readonly [
     Exclude<BioStyle[K], "auto">,
@@ -74,6 +82,7 @@ const themeLook = {
   cards: "auto",
   corners: "auto",
   font: "auto",
+  depth: "auto",
 } as const satisfies Partial<BioStyle>
 
 const cornerSizes = { sharp: 0, soft: 6, round: 12, extra: 20 }
@@ -320,6 +329,7 @@ export function DesignPanel({
           {look("cards", "Style", 3, (value) =>
             mini("cards", value, "cards", 90)
           )}
+          {look("depth", "When the pointer is over a card", 2, () => null)}
           {look("corners", "Corners", 4, (value) => (
             <span
               aria-hidden="true"

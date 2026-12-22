@@ -14,6 +14,7 @@ export const BIO_LOOK_KEYS = [
   "cards",
   "corners",
   "font",
+  "depth",
 ] as const
 export type BioLookKey = (typeof BIO_LOOK_KEYS)[number]
 type Palette = {
@@ -45,6 +46,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       cards: "solid",
       corners: "round",
       font: "system",
+      depth: "flat",
     },
   },
   "clean-light": {
@@ -61,6 +63,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       cards: "solid",
       corners: "round",
       font: "grotesk",
+      depth: "flat",
     },
   },
   "warm-editorial": {
@@ -77,6 +80,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       cards: "solid",
       corners: "soft",
       font: "serif",
+      depth: "flat",
     },
   },
   "frosted-glass": {
@@ -93,6 +97,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       cards: "glass",
       corners: "extra",
       font: "system",
+      depth: "flat",
     },
   },
   "neo-brutal": {
@@ -109,6 +114,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       cards: "pop",
       corners: "soft",
       font: "display",
+      depth: "flat",
     },
   },
   terminal: {
@@ -125,6 +131,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       cards: "outline",
       corners: "sharp",
       font: "mono",
+      depth: "flat",
     },
   },
   synthwave: {
@@ -141,6 +148,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       cards: "solid",
       corners: "soft",
       font: "grotesk",
+      depth: "flat",
     },
   },
   forest: {
@@ -157,6 +165,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       cards: "flat",
       corners: "round",
       font: "serif",
+      depth: "flat",
     },
   },
   ember: {
@@ -173,6 +182,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       cards: "fill",
       corners: "extra",
       font: "wide",
+      depth: "flat",
     },
   },
   liquid: {
@@ -189,6 +199,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       cards: "glass",
       corners: "extra",
       font: "grotesk",
+      depth: "flat",
     },
   },
   horizon: {
@@ -205,6 +216,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       cards: "neon",
       corners: "round",
       font: "wide",
+      depth: "flat",
     },
   },
   headline: {
@@ -221,6 +233,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       cards: "outline",
       corners: "sharp",
       font: "condensed",
+      depth: "flat",
     },
   },
   pearl: {
@@ -237,6 +250,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       cards: "glass",
       corners: "round",
       font: "elegant",
+      depth: "flat",
     },
   },
   ambient: {
@@ -253,6 +267,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       cards: "glass",
       corners: "round",
       font: "elegant",
+      depth: "flat",
     },
   },
   polinetwork: {
@@ -269,6 +284,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       cards: "glass",
       corners: "round",
       font: "network",
+      depth: "flat",
     },
   },
   bento: {
@@ -285,6 +301,41 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       cards: "tile",
       corners: "extra",
       font: "rounded",
+      depth: "flat",
+    },
+  },
+  "liquid-glass": {
+    label: "Liquid glass",
+    accent: "#5eead4",
+    background: "#05090f",
+    surface: "#141c26",
+    border: "#33404e",
+    text: "#f5fbfd",
+    muted: "#c4d1da",
+    look: {
+      header: "classic",
+      background: "spheres",
+      cards: "liquid",
+      corners: "extra",
+      font: "system",
+      depth: "flat",
+    },
+  },
+  spatial: {
+    label: "3D",
+    accent: "#241009",
+    background: "#ff7a3d",
+    surface: "#fff3ea",
+    border: "#e2b79c",
+    text: "#1d0c05",
+    muted: "#4c2413",
+    look: {
+      header: "classic",
+      background: "ring",
+      cards: "slab",
+      corners: "round",
+      font: "display",
+      depth: "tilt",
     },
   },
 }
@@ -419,6 +470,22 @@ export const BIO_OTHER_PALETTES: Record<ThemeName, Palette> = {
     text: "#f7f7f8",
     muted: "#b4b4bd",
   },
+  "liquid-glass": {
+    accent: "#0b7a6b",
+    background: "#e9eef2",
+    surface: "#ffffff",
+    border: "#c9d3db",
+    text: "#0b1620",
+    muted: "#3d4c59",
+  },
+  spatial: {
+    accent: "#ff8a4f",
+    background: "#17110e",
+    surface: "#2c211b",
+    border: "#4b3a30",
+    text: "#fff4ec",
+    muted: "#d8c1b3",
+  },
 }
 
 /** Colors people know these places by, dark enough for a white icon. */
@@ -534,6 +601,7 @@ export function resolveBioLook(
       "data-cards": pick("cards"),
       "data-corners": pick("corners"),
       "data-font": pick("font"),
+      "data-depth": pick("depth"),
       "data-avatar": style.avatar_shape,
       "data-socials": style.socials,
       "data-motion": style.motion,
