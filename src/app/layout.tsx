@@ -1,24 +1,28 @@
 import type { Metadata } from "next"
+import { connection } from "next/server"
 import { env } from "@/env"
 import "./globals.css"
 
 export const metadata: Metadata = {
   title: "Gabriele Viganò Short URLs",
   description: "viganogabriele.com, but shorter.",
-  metadataBase: new URL(`https://${env.NEXT_PUBLIC_DOMAIN}`),
+  metadataBase: new URL(`https://${env.DOMAIN}`),
   openGraph: {
     type: "website",
-    siteName: env.NEXT_PUBLIC_DOMAIN,
+    siteName: env.DOMAIN,
     images: "/apple-touch-icon.png?v=10",
   },
   twitter: { card: "summary" },
 }
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  // Built without its domain (Docker): prerendered pages would keep a wrong one.
+  if (!process.env.DOMAIN) await connection()
+
   return (
     <html lang="en" className="dark">
       <head>

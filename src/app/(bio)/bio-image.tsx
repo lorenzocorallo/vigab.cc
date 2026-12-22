@@ -124,7 +124,7 @@ export async function bioImage(slug: string | null, lang: string | null) {
             color: colors["--bio-accent"],
           }}
         >
-          {env.NEXT_PUBLIC_DOMAIN + (slug ? bioPath(slug) : "")}
+          {env.DOMAIN + (slug ? bioPath(slug) : "")}
         </div>
       </div>
       {image && (

@@ -19,6 +19,7 @@ import { copyToClipboard } from "@/lib/clipboard"
 import type { AnalyticsScope } from "@/lib/schemas"
 import { cn, makeAliasUrl } from "@/lib/utils"
 import { BarChart, countryName, Sparkline } from "./analytics-chart"
+import { useDomain } from "./domain-provider"
 import { IconButton } from "./icon-button"
 import { Badge } from "./ui/badge"
 import { Button } from "./ui/button"
@@ -53,6 +54,7 @@ function Addresses({
   select: (key: string) => void
   onQrCode?: (aliasCode?: string) => void
 }) {
+  const domain = useDomain()
   const total = Math.max(1, scopes[0].lifetimeClicks)
   const row = (scope: AnalyticsScope) => {
     const isAddress = scope.aliasId >= 0
@@ -96,7 +98,7 @@ function Addresses({
             <>
               <IconButton
                 label={`Copy /${code}`}
-                onClick={() => copyToClipboard(makeAliasUrl(code))}
+                onClick={() => copyToClipboard(makeAliasUrl(domain, code))}
               >
                 <Copy />
               </IconButton>

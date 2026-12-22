@@ -133,8 +133,8 @@ application creates and updates its required tables on startup.
 
 `DATABASE_URL` can be used instead of `DB_URL`; component-based PostgreSQL
 variables (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, and `DB_NAME`) are also
-supported. `DOMAIN` is the value used when displaying and encoding short URLs;
-setting `NEXT_PUBLIC_DOMAIN` by itself is not sufficient in this project.
+supported. `DOMAIN` is the value used when displaying and encoding short URLs. It
+is read when the server runs, so a prebuilt image works with any domain.
 
 ### Authentication
 

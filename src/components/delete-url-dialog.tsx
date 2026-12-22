@@ -2,8 +2,8 @@
 
 import { useState } from "react"
 import { toast } from "sonner"
-import { env } from "@/env"
 import type { UrlRecord } from "@/lib/schemas"
+import { useDomain } from "./domain-provider"
 import { Button } from "./ui/button"
 import {
   Dialog,
@@ -23,6 +23,7 @@ export function DeleteUrlDialog({
   onClose: () => void
   onDeleted: () => void
 }) {
+  const domain = useDomain()
   const [deleting, setDeleting] = useState(false)
 
   const handleDelete = async (shortCode: string) => {
@@ -64,7 +65,7 @@ export function DeleteUrlDialog({
           <ul className="max-h-48 overflow-y-auto rounded-md border bg-muted/40 px-3 py-2 font-mono text-sm">
             {[url.short_code, ...url.aliases].map((code) => (
               <li key={code} className="truncate">
-                {env.NEXT_PUBLIC_DOMAIN}/{code}
+                {domain}/{code}
               </li>
             ))}
           </ul>

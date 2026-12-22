@@ -9,7 +9,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const pages = await getBioPagesCached()
   return Promise.all(
     pages.map(async ({ slug, updated_at }) => {
-      const url = `https://${env.NEXT_PUBLIC_DOMAIN}${bioPath(slug)}`
+      const url = `https://${env.DOMAIN}${bioPath(slug)}`
       const page = (await getBioPageCached(slug))?.page
       return {
         url,
