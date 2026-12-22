@@ -269,6 +269,7 @@ export const BIO_THEMES = [
   "pearl",
   "ambient",
   "polinetwork",
+  "bento",
 ] as const
 export const BIO_BENTO_SIZES = ["1x1", "2x1", "1x2", "2x2", "4x1"] as const
 
@@ -290,7 +291,17 @@ export const bioStyleSchema = z.object({
     ])
     .default("auto"),
   cards: z
-    .enum(["auto", "solid", "flat", "outline", "glass", "pop", "fill", "neon"])
+    .enum([
+      "auto",
+      "solid",
+      "tile",
+      "flat",
+      "outline",
+      "glass",
+      "pop",
+      "fill",
+      "neon",
+    ])
     .default("auto"),
   corners: z.enum(["auto", "sharp", "soft", "round", "extra"]).default("auto"),
   font: z

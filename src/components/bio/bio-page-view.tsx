@@ -9,6 +9,7 @@ import type { BioBlock, BioPage } from "@/lib/schemas"
 import { isAllowedImageUrl } from "@/lib/validations"
 import styles from "./bio-page-view.module.css"
 import {
+  BRAND_COLORS,
   getAccentTextColor,
   getBioHref,
   resolveBioLook,
@@ -98,6 +99,11 @@ function Watermark({ name }: { name: Block["icon_key"] }) {
   )
 }
 
+const brandColor = (icon?: string | null) => {
+  const brand = icon && BRAND_COLORS[icon as BioIconKey]
+  return brand ? ({ "--brand": brand } as CSSProperties) : undefined
+}
+
 const embedIcons = {
   YouTube: "youtube",
   Spotify: "spotify",
@@ -127,6 +133,7 @@ function SocialLinks({
           data-block-id={block.id}
           data-icon-only={hideLabel}
           href={href}
+          style={brandColor(block.icon_key)}
           title={hideLabel ? label : undefined}
         >
           <BlockIcon name={block.icon_key} />
@@ -212,8 +219,10 @@ function BioCard({
         : null
   const color =
     block.color && /^#[\da-f]{6}$/i.test(block.color) ? block.color : null
+  const icon = block.icon_key || kind || (embed && embedIcons[embed.provider])
   const style = {
     "--index": Math.min(index, 12),
+    ...brandColor(icon),
     ...(color && {
       "--card-fill": color,
       "--card-on-fill": getAccentTextColor(color),
@@ -244,7 +253,6 @@ function BioCard({
     (!isImage && !isCountdown && !block.subtitle ? href || block.content : null)
   const repository = live?.repository
   const isCopy = block.block_type === "copy"
-  const icon = block.icon_key || kind || (embed && embedIcons[embed.provider])
   const isLink = block.block_type === "link" || block.block_type === "feed"
   const body = (
     <>

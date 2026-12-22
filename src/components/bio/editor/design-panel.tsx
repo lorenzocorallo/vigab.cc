@@ -33,6 +33,7 @@ const lookOptions = {
   ],
   cards: [
     ["solid", "Solid"],
+    ["tile", "Tile"],
     ["fill", "Color"],
     ["flat", "Flat"],
     ["outline", "Outline"],

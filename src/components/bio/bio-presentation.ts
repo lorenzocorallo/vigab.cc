@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react"
+import type { BioIconKey } from "@/lib/bio-icon-keys"
 import type { BioBlock, BioPage } from "@/lib/schemas"
 import {
   type BioStyle,
@@ -270,6 +271,22 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       font: "network",
     },
   },
+  bento: {
+    label: "Bento",
+    accent: "#18181b",
+    background: "#ffffff",
+    surface: "#ffffff",
+    border: "#e6e6ea",
+    text: "#141416",
+    muted: "#5f5f68",
+    look: {
+      header: "classic",
+      background: "plain",
+      cards: "tile",
+      corners: "extra",
+      font: "rounded",
+    },
+  },
 }
 
 /** Each theme again, dark if it is light and light if it is dark. */
@@ -394,6 +411,38 @@ export const BIO_OTHER_PALETTES: Record<ThemeName, Palette> = {
     text: "#f8fafc",
     muted: "#c3d3e4",
   },
+  bento: {
+    accent: "#f4f4f5",
+    background: "#0c0c0e",
+    surface: "#18181b",
+    border: "#2c2c31",
+    text: "#f7f7f8",
+    muted: "#b4b4bd",
+  },
+}
+
+/** Colors people know these places by, dark enough for a white icon. */
+export const BRAND_COLORS: Partial<Record<BioIconKey, string>> = {
+  "apple-podcasts": "#9933cc",
+  behance: "#1769ff",
+  bluesky: "#0a7aff",
+  calendar: "#f04438",
+  discord: "#5865f2",
+  dribbble: "#ea4c89",
+  graduation: "#7a5af8",
+  instagram: "#e1306c",
+  linkedin: "#0a66c2",
+  mail: "#0b8fd0",
+  mastodon: "#6364ff",
+  phone: "#0e9f5e",
+  project: "#dd7208",
+  rss: "#dd6a12",
+  spotify: "#17a047",
+  substack: "#ee5a0c",
+  telegram: "#2196d3",
+  twitch: "#9146ff",
+  whatsapp: "#199c4a",
+  youtube: "#ff0033",
 }
 
 export function resolveBioTheme(preset: ThemeName, accent: string | null) {
