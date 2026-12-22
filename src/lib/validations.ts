@@ -89,7 +89,7 @@ export const linkAccessSchema = z.object({
   max_clicks: z.number().int().min(1).max(1_000_000_000).nullable().optional(),
   password: z
     .string()
-    .min(4, "Use at least 4 characters")
+    .min(8, "Use at least 8 characters")
     .max(128)
     .nullable()
     .optional(),

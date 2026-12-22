@@ -3,6 +3,7 @@ import {
   aliasSchema,
   createUrlSchema,
   editUrlSchema,
+  linkSettingsSchema,
   MAX_LINK_ITEMS,
   newShortCodeValidator,
   RESERVED_SHORT_CODES,
@@ -72,4 +73,24 @@ it("limits how many aliases and tags one request can add", () => {
   }
   // Removing is not limited: a link can have collected more through merges.
   expect(editUrlSchema.safeParse({ removeCodes: tooMany }).success).toBe(true)
+})
+
+describe("link passwords", () => {
+  const parse = (password: string | null) => [
+    createUrlSchema.safeParse({ url: "https://example.com", password }),
+    linkSettingsSchema.safeParse({ password }),
+  ]
+
+  it("needs at least 8 characters for a new password", () => {
+    for (const { success, error } of parse("1234567")) {
+      expect(success).toBe(false)
+      expect(error?.issues[0].message).toBe("Use at least 8 characters")
+    }
+    for (const password of ["12345678", "a".repeat(128), null])
+      for (const { success } of parse(password)) expect(success).toBe(true)
+  })
+
+  it("does not ask for a password when other settings change", () => {
+    expect(linkSettingsSchema.safeParse({ max_clicks: 5 }).success).toBe(true)
+  })
 })

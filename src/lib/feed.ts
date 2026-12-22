@@ -33,16 +33,19 @@ function decode(text: string) {
   })
 }
 
+// Tags are matched with `[^<>]*`: without the `<`, every tag that is never
+// closed scans the rest of the document, which can take minutes on a bad one.
+
 /** Text of the first `<name>` element. Titles can hold HTML, even escaped. */
 function text(xml: string, name: string) {
-  const start = xml.match(new RegExp(`<${name}(?:\\s[^>]*)?>`, "i"))
+  const start = xml.match(new RegExp(`<${name}(?:\\s[^<>]*)?>`, "i"))
   if (start?.index === undefined) return ""
   const from = start.index + start[0].length
   const end = xml.indexOf(`</${name}`, from)
   if (end < 0) return ""
   const raw = xml.slice(from, end).trim()
   const cdata = raw.match(/^<!\[CDATA\[([\s\S]*)\]\]>$/)
-  return decode((cdata ? cdata[1] : decode(raw)).replace(/<[^>]*>/g, ""))
+  return decode((cdata ? cdata[1] : decode(raw)).replace(/<[^<>]*>/g, ""))
     .replace(/\s+/g, " ")
     .trim()
 }
@@ -56,7 +59,7 @@ function attribute(tag: string, name: string) {
 
 /** Atom keeps the address in an attribute, RSS in the text. */
 function link(xml: string) {
-  const tags = xml.match(/<link\s[^>]*>/gi) ?? []
+  const tags = xml.match(/<link\s[^<>]*>/gi) ?? []
   const own = tags.find((tag) =>
     ["", "alternate"].includes(attribute(tag, "rel"))
   )
@@ -125,7 +128,7 @@ async function read(url: string, fetch: Fetch) {
 
 /** Address of the feed that an HTML page declares, e.g. a YouTube channel. */
 export function feedLinkOf(html: string, baseUrl: string): string | null {
-  for (const [tag] of html.matchAll(/<link\s[^>]*>/gi)) {
+  for (const [tag] of html.matchAll(/<link\s[^<>]*>/gi)) {
     if (!/^application\/(rss|atom)\+xml$/i.test(attribute(tag, "type")))
       continue
     const href = attribute(tag, "href")

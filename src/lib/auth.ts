@@ -7,6 +7,7 @@ import { cookies } from "next/headers"
 import * as client from "openid-client"
 import { env } from "@/env"
 import { verifiedCaller } from "./internal-caller"
+import { isPlaceholderSecret } from "./placeholder-secret"
 import type { ApiScope } from "./validations"
 
 const DEFAULT_SCOPE = "openid profile email"
@@ -39,7 +40,8 @@ export function isAnonymousLocalAdminAllowed(): boolean {
 export function isSessionSecretConfigured(): boolean {
   return (
     typeof env.SESSION_SECRET === "string" &&
-    env.SESSION_SECRET.length >= MIN_SESSION_SECRET_LENGTH
+    env.SESSION_SECRET.length >= MIN_SESSION_SECRET_LENGTH &&
+    !isPlaceholderSecret(env.SESSION_SECRET)
   )
 }
 
@@ -136,8 +138,8 @@ function parseConfiguredValues(raw: string | undefined): string[] {
 
 /**
  * Returns the active OIDC claim -> role mapping when at least one `ROLE_*`
- * variable is configured. When none are set, returns `undefined`: users listed
- * in `ALLOWED_EMAILS` receive `admin` and everyone else gets no role.
+ * variable is configured. When none are set, returns `undefined`: users that
+ * match `ALLOWED_EMAILS` / `ALLOWED_SUBS` receive `admin`, others get no role.
  */
 export function getRolesConfig(): RolesConfig | undefined {
   const admin = parseConfiguredValues(env.ROLE_ADMIN)
@@ -175,18 +177,36 @@ export function getAllowedEmails(): ReadonlySet<string> | undefined {
   return emails.length > 0 ? new Set(emails) : undefined
 }
 
-/**
- * True when at least one access rule is configured. Without `ALLOWED_EMAILS`
- * or `ROLE_*` variables, signing in grants no role at all (fail closed).
- */
-export function isAccessPolicyConfigured(): boolean {
-  return Boolean(getAllowedEmails() || getRolesConfig())
+/** `ALLOWED_SUBS` entries (case-sensitive), or `undefined` when unset. */
+export function getAllowedSubs(): ReadonlySet<string> | undefined {
+  const subs = parseConfiguredValues(env.ALLOWED_SUBS)
+  return subs.length > 0 ? new Set(subs) : undefined
 }
 
-function emailFromClaims(claims: Record<string, unknown>): string {
+/**
+ * True when at least one access rule is configured. Without `ALLOWED_EMAILS`,
+ * `ALLOWED_SUBS` or `ROLE_*`, signing in grants no role at all (fail closed).
+ */
+export function isAccessPolicyConfigured(): boolean {
+  return Boolean(getAllowedEmails() || getAllowedSubs() || getRolesConfig())
+}
+
+type Identity = { email?: unknown; sub?: unknown }
+
+function emailFromClaims(claims: Identity): string {
   return typeof claims.email === "string"
     ? claims.email.trim().toLowerCase()
     : ""
+}
+
+/** Whether every allowlist that is set contains this user. */
+function isAllowedIdentity(identity: Identity): boolean {
+  const emails = getAllowedEmails()
+  if (emails && !emails.has(emailFromClaims(identity))) return false
+  const subs = getAllowedSubs()
+  return (
+    !subs || (typeof identity.sub === "string" && subs.has(identity.sub.trim()))
+  )
 }
 
 export interface SessionUserInfo {
@@ -216,7 +236,7 @@ export const defaultSession: SessionData = {
 export function getSessionOptions(): SessionOptions {
   if (!isSessionSecretConfigured() || !env.SESSION_SECRET) {
     throw new Error(
-      `SESSION_SECRET must be at least ${MIN_SESSION_SECRET_LENGTH} characters`
+      `SESSION_SECRET must be a random value of at least ${MIN_SESSION_SECRET_LENGTH} characters, not the example one`
     )
   }
   const ttlDays = Number(env.SESSION_TTL_DAYS) || DEFAULT_SESSION_TTL_DAYS
@@ -307,18 +327,18 @@ export function claimToRoleNames(value: unknown): string[] {
 /**
  * Resolves all internal roles matched by a user's OIDC claims.
  * - `ALLOWED_EMAILS`, when set, must contain the user's email for any role.
- * - Without `ROLE_*` mapping, allowed emails receive `["admin"]`.
- * - With neither configured, nobody receives a role (fail closed): an IdP
+ * - `ALLOWED_SUBS`, when set, must contain the user's `sub` for any role.
+ * - Without `ROLE_*` mapping, users on the allowlists receive `["admin"]`.
+ * - With none configured, nobody receives a role (fail closed): an IdP
  *   that lets other accounts authenticate must never grant admin by default.
  */
 export function resolveRoles(claims: Record<string, unknown>): Role[] {
-  const allowedEmails = getAllowedEmails()
-  if (allowedEmails && !allowedEmails.has(emailFromClaims(claims))) {
+  if (!isAllowedIdentity(claims)) {
     return []
   }
   const config = getRolesConfig()
   if (!config) {
-    return allowedEmails ? ["admin"] : []
+    return isAccessPolicyConfigured() ? ["admin"] : []
   }
   const claimValues = new Set(claimToRoleNames(claims[config.claim]))
   const matchesAny = (targets: string[]) =>
@@ -399,9 +419,14 @@ export const canRead = canReadUrls
 /** Alias matching `polinet.cc` for URL shortener write checks. */
 export const canWrite = canWriteUrls
 
+/**
+ * Roles stored at sign-in. Users removed from `ALLOWED_EMAILS` or
+ * `ALLOWED_SUBS` since then have none, even if their cookie is still valid.
+ */
 export function getSessionRoles(
-  session: Pick<SessionData, "role" | "roles">
+  session: Pick<SessionData, "role" | "roles" | "userInfo">
 ): Role[] {
+  if (!isAllowedIdentity(session.userInfo ?? {})) return []
   if (session.roles && session.roles.length > 0) return [...session.roles]
   if (session.role) return [session.role]
   return []
@@ -458,11 +483,13 @@ export async function getAuthContext(): Promise<AuthContext> {
 
   const roles = getSessionRoles(session)
   const role =
-    session.role ??
-    (roles.includes("admin") ||
-    (roles.includes("urls") && roles.includes("bio"))
-      ? "admin"
-      : (roles[0] ?? null))
+    roles.length === 0
+      ? null
+      : (session.role ??
+        (roles.includes("admin") ||
+        (roles.includes("urls") && roles.includes("bio"))
+          ? "admin"
+          : roles[0]))
 
   return {
     authenticated: true,

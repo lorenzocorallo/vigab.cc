@@ -4,6 +4,7 @@ import { AnalyticsService } from "@/lib/analytics-service"
 import { resetDatabase } from "@/lib/test-postgres"
 import { UrlService } from "@/lib/url-service"
 import { Addresses } from "./analytics-dialog"
+import { DomainProvider } from "./domain-provider"
 
 it("keeps aliases called link and primary apart from the fixed scopes", async () => {
   const pool = await resetDatabase()
@@ -30,11 +31,13 @@ it("keeps aliases called link and primary apart from the fixed scopes", async ()
 
   for (const selected of scopes) {
     const html = renderToStaticMarkup(
-      <Addresses
-        scopes={scopes}
-        selected={selected.aliasId}
-        select={() => {}}
-      />
+      <DomainProvider domain="vigab.cc">
+        <Addresses
+          scopes={scopes}
+          selected={selected.aliasId}
+          select={() => {}}
+        />
+      </DomainProvider>
     )
     const rows = html.split("<li").slice(1)
     const pressed = rows.filter((row) => row.includes('aria-pressed="true"'))

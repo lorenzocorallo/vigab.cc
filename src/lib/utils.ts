@@ -1,6 +1,5 @@
 import { type ClassValue, clsx } from "clsx"
 import { twMerge } from "tailwind-merge"
-import { env } from "@/env"
 import type { UrlRecord } from "./schemas"
 
 export function cn(...inputs: ClassValue[]) {
@@ -25,12 +24,12 @@ export function withPages(current: number, total: number) {
     })
 }
 
-export function makeShortUrl(url: UrlRecord): string {
-  return `https://${env.NEXT_PUBLIC_DOMAIN}/${url.short_code}`
+export function makeShortUrl(domain: string, url: UrlRecord): string {
+  return `https://${domain}/${url.short_code}`
 }
 
-export function makeAliasUrl(aliasCode: string): string {
-  return `https://${env.NEXT_PUBLIC_DOMAIN}/${aliasCode}`
+export function makeAliasUrl(domain: string, aliasCode: string): string {
+  return `https://${domain}/${aliasCode}`
 }
 
 /** A URL without its scheme or trailing slash, for display only. */

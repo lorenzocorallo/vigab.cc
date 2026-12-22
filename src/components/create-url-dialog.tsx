@@ -11,6 +11,7 @@ import {
 import { copyToClipboard } from "@/lib/clipboard"
 import { URLRecord } from "@/lib/schemas"
 import { makeShortUrl } from "@/lib/utils"
+import { useDomain } from "./domain-provider"
 import { LinkForm, type LinkFormValues } from "./link-form"
 
 interface CreateUrlDialogProps {
@@ -24,6 +25,7 @@ export function CreateUrlDialog({
   onOpenChange,
   onSuccess,
 }: CreateUrlDialogProps) {
+  const domain = useDomain()
   const create = async ({ shortCode, settings, ...values }: LinkFormValues) => {
     const response = await fetch("/api/urls", {
       method: "POST",
@@ -41,7 +43,7 @@ export function CreateUrlDialog({
         : (body?.bodyErrors?.issues?.[0]?.message ??
             "Failed to create the link")
     }
-    const shortUrl = makeShortUrl(URLRecord.parse(body))
+    const shortUrl = makeShortUrl(domain, URLRecord.parse(body))
     toast.success("Short link created", {
       description: shortUrl,
       action: { label: "Copy", onClick: () => copyToClipboard(shortUrl) },

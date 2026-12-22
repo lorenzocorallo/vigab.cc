@@ -8,6 +8,7 @@ import {
 } from "./click-dimensions"
 import { getPool } from "./db"
 import { UNKNOWN_COUNTRY } from "./geo"
+import { isPlaceholderSecret } from "./placeholder-secret"
 import type { ClickSource } from "./redirect-url"
 import {
   AnalyticsResult,
@@ -169,10 +170,14 @@ export class AnalyticsService {
    * ANALYTICS_HASH_SECRET is better. Outside production an ephemeral dev
    * fallback is used; in production a missing secret makes `recordClick`
    * throw, which `recordClickSafely` swallows so redirects keep working.
+   * Published example values count as missing.
    */
   private getSecret(): string {
-    const resolved =
-      this.explicitSecret ?? env.ANALYTICS_HASH_SECRET ?? env.SESSION_SECRET
+    const resolved = [
+      this.explicitSecret,
+      env.ANALYTICS_HASH_SECRET,
+      env.SESSION_SECRET,
+    ].find((secret) => secret && !isPlaceholderSecret(secret))
     if (resolved) return resolved
     if (process.env.NODE_ENV === "production") {
       throw new Error(
