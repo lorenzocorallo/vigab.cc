@@ -192,7 +192,7 @@ export class UrlService {
          WHERE a.alias_code = $1
          LIMIT 1
        )
-       SELECT m.*, t.tags, a.aliases
+       SELECT m.*, t.tags, a.aliases, ${bioUses("m.id")}
        FROM matched m
        LEFT JOIN (
          SELECT url_id, array_agg(tag_name ORDER BY tag_name) AS tags

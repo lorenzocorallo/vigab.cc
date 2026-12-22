@@ -41,6 +41,7 @@ import {
   POST,
 } from "@/app/api/[...ts-rest]/route"
 import { editUrlAction } from "./actions"
+import { bioService } from "./bio-service"
 import { resetDatabase } from "./test-postgres"
 import { urlCodeCacheTag } from "./url-cache"
 import { expectedLinkError, LinkEditError, urlService } from "./url-service"
@@ -230,4 +231,17 @@ it("answers 404 for a tag path with a malformed %", async () => {
     body: { error: "Tag not found" },
   })
   expect((await api("DELETE", "/urls/one/tags/100%25")).status).toBe(204)
+})
+
+it("says where the bio uses a link when reading only that link", async () => {
+  const { id } = await urlService.createShortUrl("https://a.test/", "one", [
+    "alt",
+  ])
+  expect((await api("GET", "/urls/one")).body).toMatchObject({ bio: [] })
+  await bioService.upsertBioPage({ display_name: "Me", is_published: true })
+  await bioService.createBlock({ block_type: "link", url_id: id })
+  const bio = [{ page: null, visible: true }]
+  expect((await api("GET", "/urls")).body).toMatchObject({ urls: [{ bio }] })
+  for (const code of ["one", "alt"])
+    expect((await api("GET", `/urls/${code}`)).body).toMatchObject({ bio })
 })
