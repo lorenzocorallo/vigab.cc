@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
  * The current time, refreshed at each of these moments and every 20 seconds in
  * between, so a link that expires while a panel is open is shown as expired.
  */
-export function useNow(...moments: (Date | null)[]) {
+export function useNow(...moments: (Date | null | undefined)[]) {
   const [now, setNow] = useState(() => new Date())
   const next =
     +now +
