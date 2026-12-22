@@ -46,7 +46,9 @@ vi.mock("./db", async (importOriginal) => ({
 import { DELETE, GET, PATCH, POST, PUT } from "@/app/api/[...ts-rest]/route"
 import { GET as getAsset } from "@/app/bio-assets/[name]/route"
 import { GET as getOpenApi } from "@/app/openapi.json/route"
+import sitemap from "@/app/sitemap"
 import { BIO_CACHE_TAG } from "./bio-cache"
+import { BioPageWithBlocksResponse } from "./bio-contract"
 import { bioService } from "./bio-service"
 import { bioStyleSchema } from "./validations"
 
@@ -531,6 +533,103 @@ describe("bio API validation, 404s, and service error mapping", () => {
     expect((await callApi("PATCH", "/bio/page", { bio: "x" })).status).toBe(403)
   })
 
+  it("refuses an empty page address instead of changing the main page", async () => {
+    await callApi("PUT", "/bio/page", FULL_PAGE)
+    const before = await bioService.getBioPage()
+    for (const [method, path, body] of [
+      ["PATCH", "/bio/page", { display_name: "CV" }],
+      ["PUT", "/bio/page", { ...FULL_PAGE, display_name: "CV" }],
+      [
+        "PUT",
+        "/bio/document",
+        { revision: before?.page.updated_at, page: FULL_PAGE, blocks: [] },
+      ],
+    ] as const)
+      expect((await callApi(method, `${path}?page=`, body)).status).toBe(400)
+    // The service itself does not take "" for the main page either.
+    await expect(
+      bioService.patchBioPage({ display_name: "CV" }, "")
+    ).rejects.toMatchObject({ status: 404 })
+    await expect(
+      bioService.upsertBioPage({ display_name: "CV" }, "")
+    ).rejects.toMatchObject({ status: 404 })
+    expect(await bioService.getBioPage()).toEqual(before)
+  })
+
+  it("refuses languages browsers do not know, and still reads stored ones", async () => {
+    await callApi("PUT", "/bio/page", FULL_PAGE)
+    const words = { bio: "Hi", badge_text: "", avatar_alt: "" }
+    for (const lang of ["en_US", "it-", "x", "a&b", 'a"b<c>']) {
+      for (const body of [{ lang }, { translation: { lang, ...words } }]) {
+        const refused = await callApi("PATCH", "/bio/page", body)
+        expect(refused.status).toBe(400)
+        expect((await refused.json()).bodyErrors.issues[0].message).toMatch(
+          /language code/
+        )
+      }
+      const page = { ...FULL_PAGE, lang }
+      expect((await callApi("PUT", "/bio/page", page)).status).toBe(400)
+    }
+    for (const lang of ["en", "pt-BR", "zh-Hant"])
+      expect((await callApi("PATCH", "/bio/page", { lang })).status).toBe(200)
+
+    const pool = poolHolder.current as Pool
+    await pool.query(
+      `UPDATE bio_pages SET lang = 'en_US', translation = '{"lang":"a&b","bio":"Hi"}'`
+    )
+    expect(await sitemap()).toEqual([
+      expect.not.objectContaining({ alternates: expect.anything() }),
+    ])
+    expect((await callApi("GET", "/bio/page")).status).toBe(200)
+    expect((await callApi("POST", "/bio/pages", { slug: "cv" })).status).toBe(
+      201
+    )
+    expect((await callApi("PATCH", "/bio/page", { bio: "x" })).status).toBe(200)
+    const fixed = { lang: "it", translation: { lang: "en", ...words } }
+    expect((await callApi("PATCH", "/bio/page", fixed)).status).toBe(200)
+    expect((await sitemap())[0].alternates?.languages).toEqual({
+      it: expect.stringMatching(/\?lang=it$/),
+      en: expect.stringMatching(/\?lang=en$/),
+    })
+  })
+
+  it("refuses a second language that is the first one again", async () => {
+    const words = { bio: "Hi", badge_text: "", avatar_alt: "" }
+    const second = (lang: string) => ({ translation: { lang, ...words } })
+    const patch = async (body: object) =>
+      (await callApi("PATCH", "/bio/page", body)).status
+    // Also in the patch that creates the page.
+    expect(
+      await patch({ display_name: "A", lang: "en", ...second("en-US") })
+    ).toBe(400)
+    await callApi("PUT", "/bio/page", FULL_PAGE)
+    expect(await patch(second("it"))).toBe(400)
+    expect(await patch(second("IT-CH"))).toBe(400)
+    expect(await patch(second("en"))).toBe(200)
+    expect(await patch({ lang: "en-GB" })).toBe(400)
+    // Together they are fine, and nothing of the refused ones was saved.
+    expect(await bioService.getBioPage()).toMatchObject({
+      page: { lang: "it", translation: { lang: "en" } },
+    })
+    expect(await patch({ lang: "en", ...second("it") })).toBe(200)
+
+    const page = { ...FULL_PAGE, lang: "en", ...second("en-US") }
+    const saved = await callApi("PUT", "/bio/document", {
+      revision: (await bioService.getBioPage())?.page.updated_at,
+      page,
+      blocks: [],
+    })
+    expect(saved.status).toBe(400)
+    expect((await saved.json()).error).toMatch(/second language/)
+    expect((await callApi("PUT", "/bio/page", page)).status).toBe(400)
+
+    // A page stored like this before can still be published or renamed.
+    const pool = poolHolder.current as Pool
+    await pool.query("UPDATE bio_pages SET lang = 'it'")
+    expect(await patch({ is_published: false })).toBe(200)
+    expect(await patch({ translation: null })).toBe(200)
+  })
+
   it("returns 404 across endpoints when the root bio page does not exist", async () => {
     const getRes = await callApi("GET", "/bio/page")
     expect(getRes.status).toBe(404)
@@ -765,6 +864,101 @@ describe("PUT /bio/document", () => {
     expect(root?.blocks).toHaveLength(2)
   })
 
+  it("answers 409 to the second of two first saves", async () => {
+    const pool = await resetDatabase()
+    poolHolder.current = pool
+    setCaller(["admin"])
+    // The first save commits right after the second one found no page.
+    const client = await pool.connect()
+    const run = client.query.bind(client)
+    const query = vi.spyOn(client, "query")
+    query.mockImplementation((async (sql: string, params?: unknown[]) => {
+      const result = await run(sql, params)
+      if (/FOR UPDATE$/.test(sql))
+        await run(
+          "INSERT INTO bio_pages(is_root,display_name) VALUES(TRUE,'First')"
+        )
+      return result
+    }) as never)
+    const second = await callApi("PUT", "/bio/document", {
+      revision: null,
+      page: FULL_PAGE,
+      blocks: [],
+    })
+    query.mockRestore()
+    expect(second.status).toBe(409)
+  })
+
+  it("reads the blocks once, and refuses a block of another page", async () => {
+    const pool = await resetDatabase()
+    poolHolder.current = pool
+    setCaller(["admin"])
+    await bioService.upsertBioPage(FULL_PAGE)
+    await bioService.createPage("cv")
+    const foreign = await bioService.createBlock(text("Other"), "cv")
+    for (const title of ["A", "B", "C"])
+      await bioService.createBlock(text(title))
+    const before = await bioService.getBioPage()
+    const ids = before?.blocks.map((b) => b.id) ?? []
+    const save = (blocks: number[]) =>
+      callApi("PUT", "/bio/document", {
+        revision: before?.page.updated_at,
+        page: { ...FULL_PAGE, display_name: "Changed" },
+        blocks: blocks.map((id) => ({ id, fields: { title: `T${id}` } })),
+      })
+
+    const refused = await save([...ids, foreign.id])
+    expect(refused.status).toBe(404)
+    expect(await refused.json()).toEqual({ error: "Bio block not found" })
+    expect(await bioService.getBioPage()).toEqual(before)
+    expect((await bioService.getBioPage("cv"))?.blocks[0].title).toBe("Other")
+
+    const query = vi.spyOn(await pool.connect(), "query")
+    const saved = await (await save(ids.toReversed())).json()
+    const reads = query.mock.calls.filter(([sql]) =>
+      /^SELECT \* FROM bio_blocks/.test(String(sql))
+    )
+    query.mockRestore()
+    expect(reads).toHaveLength(1)
+    expect(saved.blocks.map((b: { title: string }) => b.title)).toEqual(
+      ids.toReversed().map((id) => `T${id}`)
+    )
+  })
+
+  it("answers 409 when a merge moved one of its links meanwhile", async () => {
+    const pool = await resetDatabase()
+    poolHolder.current = pool
+    setCaller(["admin"])
+    const kept = await seedShortUrl(pool, "keep")
+    const { urlId, shortBlock } = await seedPageWithBlocks(pool)
+    const other = await bioService.createPage("cv")
+    await pool.query(
+      "UPDATE bio_pages SET updated_at = now() - interval '1 minute'"
+    )
+    const revision = async () =>
+      (await bioService.getBioPage())?.page.updated_at.toISOString()
+    const before = await revision()
+    const save = (url_id: number, from?: string) =>
+      callApi("PUT", "/bio/document", {
+        revision: from,
+        page: FULL_PAGE,
+        blocks: [{ id: shortBlock.id, fields: { url_id } }],
+      })
+
+    const merged = await callApi("POST", "/urls/keep/aliases", {
+      aliasCode: "short1",
+    })
+    expect(merged.status).toBeLessThan(300)
+    expect((await save(urlId, before)).status).toBe(409)
+    expect((await save(kept, await revision())).status).toBe(200)
+    // A page that does not use the link keeps its revision.
+    const { rows } = await pool.query(
+      "SELECT updated_at < now() - interval '30 seconds' AS same FROM bio_pages WHERE id = $1",
+      [other.id]
+    )
+    expect(rows[0].same).toBe(true)
+  })
+
   it("keeps a short link the caller cannot see and refuses a new one", async () => {
     const pool = await resetDatabase()
     poolHolder.current = pool
@@ -787,6 +981,92 @@ describe("PUT /bio/document", () => {
     })
     expect((await bioService.getBioPage())?.blocks[0].url_id).toBe(urlId)
   })
+})
+
+it("keeps working on a database that a newer release already changed", async () => {
+  const pool = await resetDatabase()
+  poolHolder.current = pool
+  setCaller(["admin"])
+  const { directBlock, imageBlock } = await seedPageWithBlocks(pool)
+  await pool.query(
+    `ALTER TABLE bio_pages ADD COLUMN newer TEXT NOT NULL DEFAULT 'x'`
+  )
+  await pool.query(
+    `ALTER TABLE bio_blocks ADD COLUMN newer TEXT NOT NULL DEFAULT 'x'`
+  )
+  await pool.query(
+    `UPDATE bio_pages SET vcard = '{"email":"a@b.it","newer":1}',
+ translation = '{"lang":"en","bio":"Hi","newer":1}'`
+  )
+  await pool.query(
+    `UPDATE bio_blocks SET translation = '{"title":"T","newer":1}'`
+  )
+  revalidateTagMock.mockClear()
+
+  expect((await bioService.getBioPage(null, true))?.blocks).toHaveLength(2)
+  const patched = await callApi("PATCH", "/bio/page", { bio: "New" })
+  expect(patched.status).toBe(200)
+  expect(await patched.json()).not.toHaveProperty("newer")
+  const title = { title: "New" }
+  for (const [method, path, body, status] of [
+    ["PATCH", `/bio/blocks/${directBlock.id}`, title, 200],
+    ["POST", "/bio/blocks", { block_type: "text", ...title }, 201],
+    ["PUT", "/bio/page", FULL_PAGE, 200],
+    ["POST", "/bio/pages", { slug: "cv" }, 201],
+    ["PATCH", "/bio/pages/cv", { slug: "me" }, 200],
+  ] as const)
+    expect((await callApi(method, path, body)).status).toBe(status)
+  // Every change must reach the cached page, whatever else is invalidated.
+  expect(
+    revalidateTagMock.mock.calls.filter(([tag]) => tag === BIO_CACHE_TAG)
+  ).toHaveLength(6)
+
+  // What people send is still checked.
+  for (const [path, body] of [
+    ["/bio/page", { newer: "x" }],
+    ["/bio/page", { vcard: { newer: 1 } }],
+    [`/bio/blocks/${directBlock.id}`, { newer: "x" }],
+    [`/bio/blocks/${directBlock.id}`, { translation: { newer: 1 } }],
+  ] as const)
+    expect((await callApi("PATCH", path, body)).status).toBe(400)
+
+  // An editor opened before the release reads the answers of the new one.
+  setCaller(["bio"])
+  const answer = await (await callApi("GET", "/bio/page")).json()
+  const { page, blocks } = BioPageWithBlocksResponse.parse({
+    page: { ...answer.page, newer: "x" },
+    blocks: answer.blocks.map((b: object) => ({ ...b, newer: "x" })),
+  })
+  expect(page).not.toHaveProperty("newer")
+  // Without the flag, the next save would drop the link it hides.
+  expect(blocks.find((b) => b.id === imageBlock.id)).toMatchObject({
+    hasShortLink: true,
+  })
+})
+
+it("refuses the block that would make a page impossible to save", async () => {
+  const pool = await resetDatabase()
+  poolHolder.current = pool
+  setCaller(["admin"])
+  const { id } = await bioService.upsertBioPage(FULL_PAGE)
+  await pool.query(
+    `INSERT INTO bio_blocks (page_id, block_type, position)
+ SELECT $1, 'text', n FROM generate_series(0, 198) AS n`,
+    [id]
+  )
+  const add = () => callApi("POST", "/bio/blocks", { block_type: "text" })
+  expect((await add()).status).toBe(201)
+  const refused = await add()
+  expect(refused.status).toBe(400)
+  expect((await refused.json()).error).toMatch(/at most 200 blocks/)
+
+  const root = await bioService.getBioPage()
+  const saved = await callApi("PUT", "/bio/document", {
+    revision: root?.page.updated_at,
+    page: FULL_PAGE,
+    blocks: root?.blocks.map((b) => ({ id: b.id, fields: {} })),
+  })
+  expect(saved.status).toBe(200)
 })
 
 it("stores uploads by content, serves them and drops old unused ones", async () => {

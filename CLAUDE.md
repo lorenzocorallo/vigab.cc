@@ -154,6 +154,7 @@ Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `r
 - `BioPageView` renders both `/links` and the editor preview, so it must stay free of server-only code.
 - `BioPageView` gets `live` data only on the public page; without it (editor) feeds show a sample. `loadBioLiveData()` never throws, waits at most 2.5 s, and caches only good answers.
 - `embed` blocks must not contact the provider before a click.
+- Bio records and responses leave out fields they do not know, because production migrates while the previous release still runs; input schemas stay `.strict()`, which `columns()` relies on. In `BioBlockResponse` the opaque record goes first.
 - `/bio/*` endpoints act on the main page unless `?page=<slug>` is given.
 - Themes live in `BIO_THEME_DETAILS` (`bio-presentation.ts`); look options in `bioStyleSchema` (`validations.ts`), where `auto` means "what the theme chooses". The database constraint on theme names is built from `BIO_THEMES`. `style.scheme: "auto"` makes a page follow the light or dark setting of the visitor: `BIO_OTHER_PALETTES` holds the other side of every theme, and `resolveBioLook()` takes the `side` the editor previews.
 - The editor (`src/components/bio/editor/`) edits one local draft with undo history (`model.ts`) and saves it through `PUT /bio/document`, a single transaction that returns 409 when `revision` is stale. Publishing and taking a page offline are actions that save at once, not changes of the draft.

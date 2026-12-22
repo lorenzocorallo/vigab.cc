@@ -159,7 +159,8 @@ export function Dashboard(props: DashboardProps) {
 }
 
 function refreshLinks(client: QueryClient) {
-  for (const key of ["urls", "tags", "analytics"])
+  // "bio" too: merging two links moves the blocks that use them.
+  for (const key of ["urls", "tags", "analytics", "bio"])
     void client.invalidateQueries({ queryKey: [key] })
 }
 

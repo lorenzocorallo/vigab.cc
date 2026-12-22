@@ -136,6 +136,7 @@ export class UrlService {
       const {
         rows: [row],
       } = await client.query(sql, params)
+      if (allowBioLinkMerge) await this.lockBioPages(client, aliases)
       for (const alias of aliases ?? []) {
         await this.insertAlias(client, row.id, alias, allowBioLinkMerge)
       }
@@ -655,6 +656,7 @@ export class UrlService {
     const client = await this.pool.connect()
     try {
       await client.query("BEGIN")
+      if (allowBioLinkMerge) await this.lockBioPages(client, [aliasCode])
       const affectedCodes = await this.insertAlias(
         client,
         urlId,
@@ -673,6 +675,22 @@ export class UrlService {
     } finally {
       client.release()
     }
+  }
+
+  /**
+   * Lock the bio pages that merging these links changes. This goes before any
+   * existing link is locked, because saving a bio page takes its locks in the
+   * same order: the other way round, the two could wait for each other.
+   */
+  private async lockBioPages(client: PoolClient, codes: string[] = []) {
+    if (!codes.length) return
+    await client.query(
+      `SELECT 1 FROM bio_pages WHERE id IN (
+         SELECT b.page_id FROM bio_blocks b JOIN urls u ON u.id = b.url_id
+         WHERE u.short_code = ANY($1::text[]))
+       ORDER BY id FOR UPDATE`,
+      [codes]
+    )
   }
 
   private async insertAlias(
@@ -802,9 +820,15 @@ export class UrlService {
       await this.moveAnalytics(client, oldUrlId, urlId, newAliasId)
 
       if (allowBioLinkMerge) {
-        await client.query(
-          "UPDATE bio_blocks SET url_id = $1, updated_at = CURRENT_TIMESTAMP WHERE url_id = $2",
+        const moved = await client.query(
+          "UPDATE bio_blocks SET url_id = $1, updated_at = CURRENT_TIMESTAMP WHERE url_id = $2 RETURNING page_id",
           [urlId, oldUrlId]
+        )
+        // The revision of the page: an editor still holding the old link must
+        // be told to reload instead of saving it.
+        await client.query(
+          "UPDATE bio_pages SET updated_at = clock_timestamp() WHERE id = ANY($1::int[])",
+          [moved.rows.map((block) => block.page_id)]
         )
       }
 
@@ -1008,6 +1032,7 @@ export class UrlService {
     const client = await this.pool.connect()
     try {
       await client.query("BEGIN")
+      if (allowBioLinkMerge) await this.lockBioPages(client, addAliases)
       const current = await client.query(
         "SELECT * FROM urls WHERE id = $1 FOR UPDATE",
         [urlId]

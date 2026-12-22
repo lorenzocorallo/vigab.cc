@@ -2,11 +2,13 @@ import { z } from "zod"
 import {
   API_SCOPES,
   type bioBlockPatchSchema,
+  bioBlockRecordFields,
   type bioBlockSchema,
   bioIdSchema,
-  bioPageSchema,
+  type bioPageSchema,
   linkTargetSchema,
   makeBioBlockSchema,
+  storedBioPageSchema,
 } from "./validations"
 
 export const URLRecord = z.object({
@@ -175,17 +177,22 @@ const bioMetadata = z.object({
   created_at: z.coerce.date(),
   updated_at: z.coerce.date(),
 })
-export const BioPageRecord = bioPageSchema.extend({
+// Records and responses are not strict: the release still running, and editors
+// already open, must be able to read rows with the columns of the next one.
+export const BioPageRecord = storedBioPageSchema.extend({
   ...bioMetadata.shape,
   is_root: z.boolean(),
   slug: z.string().nullable(),
 })
-export const BioBlockRecord = makeBioBlockSchema({
-  ...bioMetadata.shape,
-  page_id: bioIdSchema,
-  position: z.number().int(),
-  short_code: z.string().nullable().optional(),
-})
+export const BioBlockRecord = makeBioBlockSchema(
+  {
+    ...bioMetadata.shape,
+    page_id: bioIdSchema,
+    position: z.number().int(),
+    short_code: z.string().nullable().optional(),
+  },
+  bioBlockRecordFields
+)
 export type BioPage = z.infer<typeof BioPageRecord>
 export type BioBlock = z.infer<typeof BioBlockRecord>
 export type BioPageInput = z.input<typeof bioPageSchema>

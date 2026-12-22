@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { parseEmbed } from "./bio-embeds"
 import { BIO_ICON_KEYS } from "./bio-icon-keys"
+import { isLanguageTag } from "./bio-language"
 import type { Device } from "./click-dimensions"
 
 export const shortCodeValidator = z
@@ -338,10 +339,16 @@ export const bioVcardSchema = z
   .strict()
 export type BioVcard = z.infer<typeof bioVcardSchema>
 
+const languageTag = z
+  .string()
+  .min(1)
+  .max(8)
+  .refine(isLanguageTag, 'Use a language code like "en" or "pt-BR"')
+
 /** The words of the page in its second language. Empty ones fall back. */
 export const bioPageTranslationSchema = z
   .object({
-    lang: z.string().min(1).max(8),
+    lang: languageTag,
     bio: z.string().max(500).default(""),
     badge_text: z.string().max(80).default(""),
     avatar_alt: z.string().max(140).default(""),
@@ -367,7 +374,7 @@ export const bioPageSchema = z
     layout_mode: z.enum(["bento", "list"]).default("bento"),
     theme_preset: z.enum(BIO_THEMES).default("minimal-dark"),
     accent_color: hexColor,
-    lang: z.string().min(1).max(8).default("it"),
+    lang: languageTag.default("it"),
     badge_text: z.string().max(80).nullable().default(null),
     bio: z.string().max(500).default(""),
     avatar_url: imageUrl.nullable().default(null),
@@ -377,6 +384,23 @@ export const bioPageSchema = z
     translation: bioPageTranslationSchema.nullable().default(null),
   })
   .strict()
+
+/**
+ * A page as it is stored. A newer release can already have added fields: they
+ * are left out here, while input with unknown fields is refused. Languages from
+ * before they were checked are kept, so the page still opens and can be fixed.
+ */
+export const storedBioPageSchema = bioPageSchema
+  .extend({
+    lang: z.string().default("it"),
+    vcard: bioVcardSchema.strip().nullable().default(null),
+    translation: bioPageTranslationSchema
+      .extend({ lang: z.string() })
+      .strip()
+      .nullable()
+      .default(null),
+  })
+  .strip()
 
 /** Only the given fields change; `style` is merged key by key. */
 export const bioPagePatchSchema = bioPageSchema
@@ -389,6 +413,7 @@ export const bioSlugSchema = newShortCodeValidator
 export const bioPageQuerySchema = z.object({
   page: z
     .string()
+    .min(1)
     .max(25)
     .optional()
     .describe("Slug of the bio page; leave it out for the main one"),
@@ -443,7 +468,14 @@ const iconKey = z.enum(BIO_ICON_KEYS).nullable().default(null)
 export const bioBlockPatchSchema = storedBioBlockFields
   .extend({ icon_key: iconKey })
   .partial()
-export const storedBioBlockPatchSchema = storedBioBlockFields.partial()
+/** Like `storedBioPageSchema`: leaves out what a newer release added. */
+export const bioBlockRecordFields = storedBioBlockFields
+  .extend({
+    translation: bioBlockTranslationSchema.strip().nullable().default(null),
+  })
+  // The type of a strict object, so both can build the union below.
+  .strip() as unknown as typeof storedBioBlockFields
+export const storedBioBlockPatchSchema = bioBlockRecordFields.partial()
 const unused = z.null().default(null)
 const untargeted = { url_id: unused, direct_url: unused }
 const noImage = { image_url: unused, image_alt: unused }
@@ -453,9 +485,12 @@ export const bioFeedUrlSchema = z
     (url) => isSafeHref(url) && isSafeHttpUrl(url),
     "Use the web address of a feed"
   )
-export function makeBioBlockSchema<T extends z.ZodRawShape>(metadata: T) {
-  const all = storedBioBlockFields.extend({ ...metadata, ...noImage })
-  const fields = storedBioBlockFields.extend({
+export function makeBioBlockSchema<T extends z.ZodRawShape>(
+  metadata: T,
+  base = storedBioBlockFields
+) {
+  const all = base.extend({ ...metadata, ...noImage })
+  const fields = base.extend({
     event_at: unused,
     period: unused,
   })
@@ -511,6 +546,9 @@ export function makeBioBlockSchema<T extends z.ZodRawShape>(metadata: T) {
 // Stored blocks may still have an icon key from before the registry.
 export const storedBioBlockSchema = makeBioBlockSchema({})
 export const bioBlockSchema = makeBioBlockSchema({ icon_key: iconKey })
+/** Blocks on one page. The editor saves them all at once. */
+export const BIO_MAX_BLOCKS = 200
+export const BIO_TOO_MANY_BLOCKS = `A bio page can have at most ${BIO_MAX_BLOCKS} blocks`
 /**
  * Full block list of a page, in display order. Entries with an id patch that
  * block, entries without one are created, and blocks left out are deleted.
@@ -521,5 +559,5 @@ export const bioDocumentBlocksSchema = z
       .object({ id: bioIdSchema.nullable(), fields: bioBlockPatchSchema })
       .strict()
   )
-  .max(200)
+  .max(BIO_MAX_BLOCKS, BIO_TOO_MANY_BLOCKS)
 export const bioOrderSchema = z.object({ ids: z.array(bioIdSchema) }).strict()
