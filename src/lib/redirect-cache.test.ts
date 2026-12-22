@@ -119,6 +119,15 @@ describe.each(["code", "alias"])("a cached redirect of /%s", (code) => {
     expect((await visit(code, "HEAD")).status).toBe(404)
   })
 
+  it("ends after one more visit when the click finds no link", async () => {
+    await query("DELETE FROM urls")
+    afterCallbacks.length = 0
+    expect(await locationOf(code)).toBe("https://example.org/v1")
+    await afterCallbacks[0]()
+    expect(cachedCodes()).toEqual([])
+    expect(await locationOf(code)).toBe("/404")
+  })
+
   it("shows a change made outside the app on the first visit after the TTL", async () => {
     await query("UPDATE urls SET original_url = 'https://example.org/v2'")
     expireCache()

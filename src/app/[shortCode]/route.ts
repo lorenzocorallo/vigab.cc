@@ -14,7 +14,7 @@ import {
 } from "@/lib/link-pages"
 import { clickSource, forwardQuery, pickDestination } from "@/lib/redirect-url"
 import { extractIp, isPreviewCrawler, isVisit } from "@/lib/request-ip"
-import { resolveClickTargetCached } from "@/lib/url-cache"
+import { resolveClickTargetCached, revalidateUrlCodes } from "@/lib/url-cache"
 import { type ClickTarget, urlService } from "@/lib/url-service"
 import { isLookupableShortCode, isSafeHttpUrl } from "@/lib/validations"
 
@@ -107,7 +107,11 @@ function openLink(request: Request, shortCode: string, target: ClickTarget) {
       })
     // On counter failure, keep the route/link analytics fallback only.
     const analyticsTarget = credited === undefined ? target : credited
-    if (!analyticsTarget) return
+    if (!analyticsTarget) {
+      // The link is gone, but the cache still redirected to it.
+      revalidateUrlCodes([shortCode])
+      return
+    }
     // recordClickSafely never throws — a failure here must not break redirects.
     await analyticsService.recordClickSafely({
       urlId: analyticsTarget.urlId,
