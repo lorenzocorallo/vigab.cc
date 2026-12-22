@@ -368,6 +368,17 @@ export const bioPageSchema = z
   })
   .strict()
 
+/**
+ * A page as it is stored. A newer release can already have added fields: they
+ * are left out here, while input with unknown fields is refused.
+ */
+export const storedBioPageSchema = bioPageSchema
+  .extend({
+    vcard: bioVcardSchema.strip().nullable().default(null),
+    translation: bioPageTranslationSchema.strip().nullable().default(null),
+  })
+  .strip()
+
 /** Only the given fields change; `style` is merged key by key. */
 export const bioPagePatchSchema = bioPageSchema
   .partial()
@@ -434,7 +445,14 @@ const iconKey = z.enum(BIO_ICON_KEYS).nullable().default(null)
 export const bioBlockPatchSchema = storedBioBlockFields
   .extend({ icon_key: iconKey })
   .partial()
-export const storedBioBlockPatchSchema = storedBioBlockFields.partial()
+/** Like `storedBioPageSchema`: leaves out what a newer release added. */
+export const bioBlockRecordFields = storedBioBlockFields
+  .extend({
+    translation: bioBlockTranslationSchema.strip().nullable().default(null),
+  })
+  // The type of a strict object, so both can build the union below.
+  .strip() as unknown as typeof storedBioBlockFields
+export const storedBioBlockPatchSchema = bioBlockRecordFields.partial()
 const unused = z.null().default(null)
 const untargeted = { url_id: unused, direct_url: unused }
 const noImage = { image_url: unused, image_alt: unused }
@@ -444,9 +462,12 @@ export const bioFeedUrlSchema = z
     (url) => isSafeHref(url) && isSafeHttpUrl(url),
     "Use the web address of a feed"
   )
-export function makeBioBlockSchema<T extends z.ZodRawShape>(metadata: T) {
-  const all = storedBioBlockFields.extend({ ...metadata, ...noImage })
-  const fields = storedBioBlockFields.extend({
+export function makeBioBlockSchema<T extends z.ZodRawShape>(
+  metadata: T,
+  base = storedBioBlockFields
+) {
+  const all = base.extend({ ...metadata, ...noImage })
+  const fields = base.extend({
     event_at: unused,
     period: unused,
   })

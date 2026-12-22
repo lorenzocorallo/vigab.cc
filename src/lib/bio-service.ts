@@ -24,6 +24,7 @@ import {
   isSafeHref,
   storedBioBlockPatchSchema,
   storedBioBlockSchema,
+  storedBioPageSchema,
 } from "./validations"
 
 export class BioError extends Error {
@@ -163,7 +164,7 @@ async function patchBlock(
     where
   )
   if (!rows.length) throw new BioError(404, "Bio block not found")
-  const current = storedBioBlockPatchSchema.strip().parse(rows[0])
+  const current = storedBioBlockPatchSchema.parse(rows[0])
   const c = columns({
     ...storedBioBlockSchema.parse({
       ...current,
@@ -214,9 +215,9 @@ export class BioService {
       await assertFreeSlug(this.pool, slug)
       const main = await readPage(this.pool, null, false)
       const c = columns({
-        ...bioPageSchema
-          .strip()
-          .parse(main?.page ?? { display_name: "Your name" }),
+        ...storedBioPageSchema.parse(
+          main?.page ?? { display_name: "Your name" }
+        ),
         is_published: false,
         slug,
       })

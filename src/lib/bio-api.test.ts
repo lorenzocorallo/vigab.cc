@@ -47,6 +47,7 @@ import { DELETE, GET, PATCH, POST, PUT } from "@/app/api/[...ts-rest]/route"
 import { GET as getAsset } from "@/app/bio-assets/[name]/route"
 import { GET as getOpenApi } from "@/app/openapi.json/route"
 import { BIO_CACHE_TAG } from "./bio-cache"
+import { BioPageWithBlocksResponse } from "./bio-contract"
 import { bioService } from "./bio-service"
 import { bioStyleSchema } from "./validations"
 
@@ -809,6 +810,67 @@ describe("PUT /bio/document", () => {
       hasShortLink: true,
     })
     expect((await bioService.getBioPage())?.blocks[0].url_id).toBe(urlId)
+  })
+})
+
+it("keeps working on a database that a newer release already changed", async () => {
+  const pool = await resetDatabase()
+  poolHolder.current = pool
+  setCaller(["admin"])
+  const { directBlock, imageBlock } = await seedPageWithBlocks(pool)
+  await pool.query(
+    `ALTER TABLE bio_pages ADD COLUMN newer TEXT NOT NULL DEFAULT 'x'`
+  )
+  await pool.query(
+    `ALTER TABLE bio_blocks ADD COLUMN newer TEXT NOT NULL DEFAULT 'x'`
+  )
+  await pool.query(
+    `UPDATE bio_pages SET vcard = '{"email":"a@b.it","newer":1}',
+ translation = '{"lang":"en","bio":"Hi","newer":1}'`
+  )
+  await pool.query(
+    `UPDATE bio_blocks SET translation = '{"title":"T","newer":1}'`
+  )
+  revalidateTagMock.mockClear()
+
+  expect((await bioService.getBioPage(null, true))?.blocks).toHaveLength(2)
+  const patched = await callApi("PATCH", "/bio/page", { bio: "New" })
+  expect(patched.status).toBe(200)
+  expect(await patched.json()).not.toHaveProperty("newer")
+  const title = { title: "New" }
+  for (const [method, path, body, status] of [
+    ["PATCH", `/bio/blocks/${directBlock.id}`, title, 200],
+    ["POST", "/bio/blocks", { block_type: "text", ...title }, 201],
+    ["PUT", "/bio/page", FULL_PAGE, 200],
+    ["POST", "/bio/pages", { slug: "cv" }, 201],
+    ["PATCH", "/bio/pages/cv", { slug: "me" }, 200],
+  ] as const)
+    expect((await callApi(method, path, body)).status).toBe(status)
+  // Every change must reach the cached page, whatever else is invalidated.
+  expect(
+    revalidateTagMock.mock.calls.filter(([tag]) => tag === BIO_CACHE_TAG)
+  ).toHaveLength(6)
+
+  // What people send is still checked.
+  for (const [path, body] of [
+    ["/bio/page", { newer: "x" }],
+    ["/bio/page", { vcard: { newer: 1 } }],
+    [`/bio/blocks/${directBlock.id}`, { newer: "x" }],
+    [`/bio/blocks/${directBlock.id}`, { translation: { newer: 1 } }],
+  ] as const)
+    expect((await callApi("PATCH", path, body)).status).toBe(400)
+
+  // An editor opened before the release reads the answers of the new one.
+  setCaller(["bio"])
+  const answer = await (await callApi("GET", "/bio/page")).json()
+  const { page, blocks } = BioPageWithBlocksResponse.parse({
+    page: { ...answer.page, newer: "x" },
+    blocks: answer.blocks.map((b: object) => ({ ...b, newer: "x" })),
+  })
+  expect(page).not.toHaveProperty("newer")
+  // Without the flag, the next save would drop the link it hides.
+  expect(blocks.find((b) => b.id === imageBlock.id)).toMatchObject({
+    hasShortLink: true,
   })
 })
 
