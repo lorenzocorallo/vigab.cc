@@ -90,8 +90,10 @@ export const DATABASE_BOOTSTRAP_SQL = `
 
   CREATE INDEX IF NOT EXISTS idx_created_at ON urls(created_at);
   CREATE INDEX IF NOT EXISTS idx_updated_at ON urls(updated_at);
-  CREATE INDEX IF NOT EXISTS idx_click_count ON urls(click_count);
   CREATE INDEX IF NOT EXISTS idx_is_starred ON urls(is_starred);
+  -- Without an index on click_count, counting a click can update the row in place
+  -- (HOT) and does not have to write to every index. Sorting links needs none.
+  DROP INDEX IF EXISTS idx_click_count;
 
   CREATE TABLE IF NOT EXISTS url_aliases (
     id SERIAL PRIMARY KEY,

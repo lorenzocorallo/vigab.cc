@@ -140,7 +140,7 @@ describe("bootstrap of an existing database", () => {
     ).toBeGreaterThan(0)
   })
 
-  it("ends up with the columns of a new database", async () => {
+  it("ends up with the columns and indexes of a new database", async () => {
     const columns = async (on: Pool) =>
       (
         await on.query(
@@ -149,9 +149,24 @@ describe("bootstrap of an existing database", () => {
            ORDER BY table_name, column_name`
         )
       ).rows
+    const indexes = async (on: Pool) =>
+      (
+        await on.query(
+          "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY indexdef"
+        )
+      ).rows.map((row) => row.indexdef as string)
     await pool.query(DATABASE_BOOTSTRAP_SQL)
-    const upgraded = await columns(pool)
-    expect(upgraded).toEqual(await columns(await resetDatabase()))
+    const upgraded = [await columns(pool), await indexes(pool)]
+    const fresh = await resetDatabase()
+    expect(upgraded).toEqual([await columns(fresh), await indexes(fresh)])
+
+    const text = upgraded[1].join("\n")
+    expect(text).not.toMatch(
+      /idx_click_count|idx_click_buckets_url|idx_click_country_url/
+    )
+    // These serve the lookups and cascading deletes by url_id.
+    expect(text).toContain("(url_id, alias_id, bucket_type, bucket_start)")
+    expect(text).toContain("(url_id, alias_id, bucket_date, country_code)")
   })
 
   it.each([

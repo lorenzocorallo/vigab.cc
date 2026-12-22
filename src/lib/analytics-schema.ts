@@ -22,7 +22,7 @@ export const ANALYTICS_SCHEMA_SQL = `
     updated_at TIMESTAMP WITH TIME ZONE, -- unused, see below
     UNIQUE (url_id, alias_id, bucket_type, bucket_start)
   );
-  CREATE INDEX IF NOT EXISTS idx_click_buckets_url ON click_analytics_buckets(url_id);
+  DROP INDEX IF EXISTS idx_click_buckets_url; -- the unique constraint starts with url_id too
 
   CREATE TABLE IF NOT EXISTS click_country_analytics (
     url_id INTEGER NOT NULL REFERENCES urls(id) ON DELETE CASCADE,
@@ -33,7 +33,7 @@ export const ANALYTICS_SCHEMA_SQL = `
     updated_at TIMESTAMP WITH TIME ZONE, -- unused, see below
     UNIQUE (url_id, alias_id, bucket_date, country_code)
   );
-  CREATE INDEX IF NOT EXISTS idx_click_country_url ON click_country_analytics(url_id);
+  DROP INDEX IF EXISTS idx_click_country_url; -- the unique constraint starts with url_id too
 
   -- Daily clicks per referring host name and per kind of device. The two are
   -- counted apart, so they cannot be combined into a description of a visitor.
