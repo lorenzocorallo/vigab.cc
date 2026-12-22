@@ -79,7 +79,9 @@ export function ImportLinksDialog({
             <code>targets</code> are optional. Separate several aliases or tags
             with <code>|</code>. Up to 500 links. Exports do not contain
             passwords: links that had one need the <code>password</code> column,
-            and links with no clicks left are skipped.
+            and links with no clicks left are skipped. An apostrophe before{" "}
+            <code>=</code>, <code>+</code>, <code>-</code> or <code>@</code> at
+            the start of a cell is removed.
           </DialogDescription>
         </DialogHeader>
 

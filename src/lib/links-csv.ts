@@ -1,4 +1,4 @@
-import { parseCsv, toCsv } from "./csv"
+import { parseCsv, toCsv, unescapeFormula } from "./csv"
 import type { UrlRecord } from "./schemas"
 import { type CreateUrlInput, createUrlSchema } from "./validations"
 
@@ -109,7 +109,9 @@ export function parseLinksCsv(csv: string): ImportRow[] {
   return rows.map(({ line, cells }) => {
     const input: Record<string, unknown> = {}
     for (const [index, field] of fields.entries()) {
-      const value = cells[index]?.trim()
+      const cell = cells[index] ?? ""
+      // Exports have no passwords, so an apostrophe there is part of one.
+      const value = (field === "password" ? cell : unescapeFormula(cell)).trim()
       if (!field || !value) continue
       if (field === "aliases" || field === "tags")
         input[field] = value
