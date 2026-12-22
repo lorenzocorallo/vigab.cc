@@ -168,31 +168,28 @@ async function insertBlock(
   return BioBlockRecord.parse(rows[0])
 }
 
+type BlockRow = { id: number; page_id: number; position: number }
+
+/** `row` is the block as the locked page has it now, if it has it. */
 async function patchBlock(
   db: Db,
-  pageId: number,
-  id: number,
+  row: BlockRow | undefined,
   patch: BioBlockPatch,
   position?: number
 ) {
-  const where = [pageId, bioIdSchema.parse(id)]
-  const { rows } = await db.query(
-    "SELECT * FROM bio_blocks WHERE page_id=$1 AND id=$2",
-    where
-  )
-  if (!rows.length) throw new BioError(404, "Bio block not found")
-  const current = storedBioBlockPatchSchema.parse(rows[0])
+  if (!row) throw new BioError(404, "Bio block not found")
+  const current = storedBioBlockPatchSchema.parse(row)
   const c = columns({
     ...storedBioBlockSchema.parse({
       ...current,
       ...bioBlockPatchSchema.parse(patch),
     }),
-    position: position ?? rows[0].position,
+    position: position ?? row.position,
   })
   const result = await db.query(
     `UPDATE bio_blocks SET (${c.names})=(${c.params}),updated_at=clock_timestamp()
  WHERE page_id=$${c.values.length + 1} AND id=$${c.values.length + 2} RETURNING *`,
-    [...c.values, ...where]
+    [...c.values, row.page_id, row.id]
   )
   return BioBlockRecord.parse(result.rows[0])
 }
@@ -351,9 +348,13 @@ export class BioService {
   }
 
   updateBlock(id: number, patch: BioBlockPatch) {
-    return this.mutate({ blockId: id }, (client, pageId) =>
-      patchBlock(client, pageId, id, patch)
-    )
+    return this.mutate({ blockId: id }, async (client, pageId) => {
+      const { rows } = await client.query<BlockRow>(
+        "SELECT * FROM bio_blocks WHERE page_id=$1 AND id=$2",
+        [pageId, bioIdSchema.parse(id)]
+      )
+      return patchBlock(client, rows[0], patch)
+    })
   }
 
   /** Replace the page and its whole block list, or change nothing at all. */
@@ -380,8 +381,13 @@ export class BioService {
         "DELETE FROM bio_blocks WHERE page_id=$1 AND NOT (id = ANY($2::int[]))",
         [page.id, keep]
       )
+      const stored = await client.query<BlockRow>(
+        "SELECT * FROM bio_blocks WHERE page_id=$1",
+        [page.id]
+      )
+      const byId = new Map(stored.rows.map((row) => [row.id, row]))
       for (const [position, { id, fields }] of input.blocks.entries()) {
-        if (id) await patchBlock(client, page.id, id, fields, position)
+        if (id) await patchBlock(client, byId.get(id), fields, position)
         else
           await insertBlock(
             client,

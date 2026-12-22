@@ -864,6 +864,42 @@ describe("PUT /bio/document", () => {
     expect(root?.blocks).toHaveLength(2)
   })
 
+  it("reads the blocks once, and refuses a block of another page", async () => {
+    const pool = await resetDatabase()
+    poolHolder.current = pool
+    setCaller(["admin"])
+    await bioService.upsertBioPage(FULL_PAGE)
+    await bioService.createPage("cv")
+    const foreign = await bioService.createBlock(text("Other"), "cv")
+    for (const title of ["A", "B", "C"])
+      await bioService.createBlock(text(title))
+    const before = await bioService.getBioPage()
+    const ids = before?.blocks.map((b) => b.id) ?? []
+    const save = (blocks: number[]) =>
+      callApi("PUT", "/bio/document", {
+        revision: before?.page.updated_at,
+        page: { ...FULL_PAGE, display_name: "Changed" },
+        blocks: blocks.map((id) => ({ id, fields: { title: `T${id}` } })),
+      })
+
+    const refused = await save([...ids, foreign.id])
+    expect(refused.status).toBe(404)
+    expect(await refused.json()).toEqual({ error: "Bio block not found" })
+    expect(await bioService.getBioPage()).toEqual(before)
+    expect((await bioService.getBioPage("cv"))?.blocks[0].title).toBe("Other")
+
+    const query = vi.spyOn(await pool.connect(), "query")
+    const saved = await (await save(ids.toReversed())).json()
+    const reads = query.mock.calls.filter(([sql]) =>
+      /^SELECT \* FROM bio_blocks/.test(String(sql))
+    )
+    query.mockRestore()
+    expect(reads).toHaveLength(1)
+    expect(saved.blocks.map((b: { title: string }) => b.title)).toEqual(
+      ids.toReversed().map((id) => `T${id}`)
+    )
+  })
+
   it("answers 409 when a merge moved one of its links meanwhile", async () => {
     const pool = await resetDatabase()
     poolHolder.current = pool
