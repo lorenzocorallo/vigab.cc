@@ -120,7 +120,8 @@ SESSION_TTL_DAYS=1
 # Optional: a different secret for the visitor hashes of the analytics
 ANALYTICS_HASH_SECRET=
 
-# Daily check of broken links, sent by Vercel Cron as a bearer token
+# Daily job (broken links, expired visitor hashes), sent by Vercel Cron as a
+# bearer token
 CRON_SECRET=
 
 # Optional: a token without scopes, for more GitHub requests (stars on the bio)
@@ -362,6 +363,10 @@ address in `X-Forwarded-For`, and no setting can fix that.
   `Authorization: Bearer <CRON_SECRET>`. Checks never reach private addresses.
 - Analytics derives a daily visitor hash server-side and does not require
   cookies; configure `ANALYTICS_HASH_SECRET` for a dedicated stable secret.
+- The privacy page promises to delete visitor hashes within 24-48 hours. The
+  first visit of each UTC day deletes the expired ones. On a site without visits
+  only the daily job does it, so on Vercel `CRON_SECRET` is part of that promise.
+  Other servers also delete them just after every UTC midnight.
 - Never commit `.env.local`, OAuth secrets, or database credentials.
 - The dashboard, Server Actions, and `/api/*` endpoints enforce session and
   role permissions (`urls:read` / `urls:write`) in application code and fail

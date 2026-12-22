@@ -876,8 +876,7 @@ export class UrlService {
        ON CONFLICT (url_id, alias_id, bucket_type, bucket_start) DO UPDATE SET
          clicks_count = click_analytics_buckets.clicks_count + EXCLUDED.clicks_count,
          unique_estimated_count = click_analytics_buckets.unique_estimated_count
-           + EXCLUDED.unique_estimated_count,
-         updated_at = CURRENT_TIMESTAMP`,
+           + EXCLUDED.unique_estimated_count`,
       [fromUrlId, toUrlId, primaryAliasId]
     )
     await client.query(
@@ -887,8 +886,7 @@ export class UrlService {
               bucket_date, country_code, clicks_count
        FROM click_country_analytics WHERE url_id = $1
        ON CONFLICT (url_id, alias_id, bucket_date, country_code) DO UPDATE SET
-         clicks_count = click_country_analytics.clicks_count + EXCLUDED.clicks_count,
-         updated_at = CURRENT_TIMESTAMP`,
+         clicks_count = click_country_analytics.clicks_count + EXCLUDED.clicks_count`,
       [fromUrlId, toUrlId, primaryAliasId]
     )
     await client.query(

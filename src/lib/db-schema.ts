@@ -11,6 +11,17 @@ import { BIO_SCHEMA_SQL } from "./bio-schema"
  * spin up the exact same schema.
  */
 export const DATABASE_BOOTSTRAP_SQL = `
+  -- Altering a table needs an exclusive lock. If that waits for a long read, such
+  -- as a pg_dump, every later query on the table waits behind it, so give up
+  -- instead: the script is one transaction and changes nothing when it fails.
+  SET LOCAL lock_timeout = '5s';
+
+  -- A click locks this table first and urls last. Lock it before urls here too, so
+  -- that clicks in progress can finish: in the opposite order the two deadlock,
+  -- and either the click or this script fails. Keep it first.
+  ALTER TABLE IF EXISTS daily_unique_click_dedup
+    DROP COLUMN IF EXISTS id, DROP COLUMN IF EXISTS created_at;
+
   CREATE TABLE IF NOT EXISTS urls (
     id SERIAL PRIMARY KEY,
     is_custom BOOLEAN NOT NULL DEFAULT FALSE,
@@ -79,8 +90,10 @@ export const DATABASE_BOOTSTRAP_SQL = `
 
   CREATE INDEX IF NOT EXISTS idx_created_at ON urls(created_at);
   CREATE INDEX IF NOT EXISTS idx_updated_at ON urls(updated_at);
-  CREATE INDEX IF NOT EXISTS idx_click_count ON urls(click_count);
   CREATE INDEX IF NOT EXISTS idx_is_starred ON urls(is_starred);
+  -- Without an index on click_count, counting a click can update the row in place
+  -- (HOT) and does not have to write to every index. Sorting links needs none.
+  DROP INDEX IF EXISTS idx_click_count;
 
   CREATE TABLE IF NOT EXISTS url_aliases (
     id SERIAL PRIMARY KEY,
@@ -103,10 +116,12 @@ export const DATABASE_BOOTSTRAP_SQL = `
   );
   CREATE INDEX IF NOT EXISTS idx_url_tags_tag_name ON url_tags(tag_name);
 
-  -- Migrate any legacy single-tag values into url_tags (idempotent)
+  -- Move any legacy single-tag values into url_tags. Clearing them keeps a tag
+  -- that is removed later from coming back the next time this runs.
   INSERT INTO url_tags (url_id, tag_name)
   SELECT id, tag FROM urls WHERE tag IS NOT NULL
   ON CONFLICT DO NOTHING;
+  UPDATE urls SET tag = NULL WHERE tag IS NOT NULL;
 
   ${ANALYTICS_SCHEMA_SQL}
 `
