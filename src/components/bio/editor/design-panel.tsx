@@ -203,7 +203,7 @@ export function DesignPanel({
           <TabsTrigger
             key={value}
             value={value}
-            className="-mb-px flex-none rounded-none border-b-2 border-transparent px-1.5 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+            className="-mb-px flex-none rounded-none border-b-2 border-transparent px-1.5 max-[359px]:px-1 max-[359px]:text-xs data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
           >
             {label}
           </TabsTrigger>

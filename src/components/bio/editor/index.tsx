@@ -245,6 +245,8 @@ function Editor({
       client.setQueryData(bioQuery(readUrls, slug).queryKey, result)
       void client.invalidateQueries({ queryKey: ["bio-pages"] })
       void client.invalidateQueries({ queryKey: ["bio-block-clicks"] })
+      // The short links can be filtered by whether the bio uses them.
+      void client.invalidateQueries({ queryKey: ["urls"] })
       toast.success(
         doc.page.is_published ? "Saved. Your page is updated." : "Draft saved."
       )

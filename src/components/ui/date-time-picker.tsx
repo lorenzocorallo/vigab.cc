@@ -13,7 +13,7 @@ const HOURS = Array.from({ length: 24 }, (_, i) => pad(i))
 const MINUTES = Array.from({ length: 60 }, (_, i) => pad(i))
 
 const toDay = (date: Date) =>
-  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  `${String(date.getFullYear()).padStart(4, "0")}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 
 const shown = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",

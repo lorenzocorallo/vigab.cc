@@ -95,6 +95,13 @@ export function Dashboard(props: DashboardProps) {
         bio={bio}
         show={(next) => {
           if (next) setBioOpened(true)
+          // The links stay mounted, so nothing else refreshes old data.
+          else if (bio)
+            for (const key of ["urls", "tags"])
+              void client.refetchQueries(
+                { queryKey: [key], type: "active", stale: true },
+                { cancelRefetch: false }
+              )
           setBio(next)
         }}
         create={() => setCreating(true)}

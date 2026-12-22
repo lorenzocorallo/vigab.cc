@@ -34,14 +34,19 @@ export function Stats() {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <dl className="flex h-9 items-center gap-4 text-xs text-muted-foreground tabular-nums max-xl:hidden">
-          {figures.map(([value, label]) => (
-            <div key={label} className="flex flex-row-reverse gap-1">
-              <dt>{label}</dt>
-              <dd className="font-medium text-foreground">{value}</dd>
-            </div>
-          ))}
-        </dl>
+        <div className="flex h-9 items-center gap-4 text-xs text-muted-foreground tabular-nums max-xl:hidden">
+          <span>
+            <span className="sr-only">All pages, last </span>30 days
+          </span>
+          <dl className="flex items-center gap-4">
+            {figures.map(([value, label]) => (
+              <div key={label} className="flex flex-row-reverse gap-1">
+                <dt>{label}</dt>
+                <dd className="font-medium text-foreground">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
       </TooltipTrigger>
       <TooltipContent>
         All pages, last 30 days{ctr && ". CTR is clicks per view"}

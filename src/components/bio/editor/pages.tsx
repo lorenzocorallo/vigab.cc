@@ -161,6 +161,9 @@ function PageForm({
       else await request(path, "DELETE")
     },
     onSuccess: async () => {
+      // Deleting a page can remove links from the "In Bio" filter.
+      if (step === "delete")
+        void client.invalidateQueries({ queryKey: ["urls"] })
       await client.invalidateQueries({ queryKey: pagesKey })
       done(step === "delete" ? null : typed)
     },
