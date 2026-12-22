@@ -7,7 +7,11 @@ import type {
 import { parseEmbed } from "@/lib/bio-embeds"
 import type { BioIconKey } from "@/lib/bio-icon-keys"
 import type { BioBlock } from "@/lib/schemas"
-import { bioFeedUrlSchema, bioPageSchema, isSafeHref } from "@/lib/validations"
+import {
+  bioFeedUrlSchema,
+  isSafeHref,
+  storedBioPageSchema,
+} from "@/lib/validations"
 
 export type Block = Pick<
   BioBlock,
@@ -41,7 +45,7 @@ export type Block = Pick<
 export type Doc = { page: BioPagePutInput; blocks: Block[] }
 
 export function pageBody(page: unknown) {
-  return bioPageSchema.strip().parse(page)
+  return storedBioPageSchema.parse(page)
 }
 
 export function normalize(block: BioBlockApiResponse): Block {

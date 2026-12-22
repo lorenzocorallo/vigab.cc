@@ -1,8 +1,15 @@
 import { expect, it, vi } from "vitest"
+import { Dashboard } from "@/components/dashboard"
+import { NoAccessPage } from "@/components/no-access-page"
 import type { Role } from "@/lib/auth"
 import AdminPage from "./page"
 
-const roles = vi.hoisted(() => [] as Role[])
+const { roles, userInfo, env } = vi.hoisted(() => ({
+  roles: [] as Role[],
+  userInfo: { sub: "u1", name: "User", email: "" },
+  env: { ALLOWED_EMAILS: undefined as string | undefined },
+}))
+vi.mock("@/env", () => ({ env }))
 vi.mock("@/lib/auth", async (original) => ({
   ...(await original<typeof import("@/lib/auth")>()),
   isAnonymousLocalAdminAllowed: () => false,
@@ -11,7 +18,7 @@ vi.mock("@/lib/auth", async (original) => ({
     roles,
     role: roles[0],
     isLoggedIn: true,
-    userInfo: {},
+    userInfo,
   }),
 }))
 vi.mock("@/components/dashboard", () => ({ Dashboard: () => null }))
@@ -37,3 +44,13 @@ it.each([
     })
   }
 )
+
+it.each([
+  ["Owner@Example.com", Dashboard],
+  ["removed@example.com", NoAccessPage],
+])("rechecks the account %s of an old session", async (email, page) => {
+  env.ALLOWED_EMAILS = "owner@example.com"
+  userInfo.email = email
+  roles.splice(0, roles.length, "admin")
+  expect((await AdminPage({})).type).toBe(page)
+})

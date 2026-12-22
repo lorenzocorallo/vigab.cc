@@ -14,7 +14,7 @@ import {
 } from "@/lib/link-pages"
 import { clickSource, forwardQuery, pickDestination } from "@/lib/redirect-url"
 import { extractIp, isPreviewCrawler, isVisit } from "@/lib/request-ip"
-import { resolveClickTargetCached } from "@/lib/url-cache"
+import { resolveClickTargetCached, revalidateUrlCodes } from "@/lib/url-cache"
 import { type ClickTarget, urlService } from "@/lib/url-service"
 import { isLookupableShortCode, isSafeHttpUrl } from "@/lib/validations"
 
@@ -107,7 +107,11 @@ function openLink(request: Request, shortCode: string, target: ClickTarget) {
       })
     // On counter failure, keep the route/link analytics fallback only.
     const analyticsTarget = credited === undefined ? target : credited
-    if (!analyticsTarget) return
+    if (!analyticsTarget) {
+      // The link is gone, but the cache still redirected to it.
+      revalidateUrlCodes([shortCode])
+      return
+    }
     // recordClickSafely never throws — a failure here must not break redirects.
     await analyticsService.recordClickSafely({
       urlId: analyticsTarget.urlId,
@@ -172,11 +176,34 @@ export async function GET(request: Request, { params }: Props) {
 
 export const HEAD = GET
 
+const MAX_FORM_BYTES = 4096
+
+/** The posted password, or "" when the form is too big: anyone can send one. */
 async function readPassword(request: Request) {
-  if (Number(request.headers.get("content-length") ?? 0) > 4096) return ""
-  const form = await request.formData().catch(() => null)
-  const password = form?.get("password")
-  return typeof password === "string" ? password.slice(0, 128) : ""
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_FORM_BYTES)
+    return ""
+  const reader = request.body?.getReader()
+  if (!reader) return ""
+  // The declared length can be missing, so count what arrives.
+  const decoder = new TextDecoder()
+  let form = ""
+  let size = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > MAX_FORM_BYTES) {
+        await reader.cancel()
+        return ""
+      }
+      form += decoder.decode(value, { stream: true })
+    }
+  } catch {
+    return ""
+  }
+  const password = new URLSearchParams(form + decoder.decode()).get("password")
+  return password?.slice(0, 128) ?? ""
 }
 
 /** Submits of the password page and of the limited clicks page. */

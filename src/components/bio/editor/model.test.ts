@@ -29,6 +29,13 @@ const doc = (...blocks: Block[]): Doc => ({
   blocks,
 })
 
+it("opens a page whose stored language is not one", () => {
+  const translation = { lang: "a&b", bio: "Hi", newer: 1 }
+  expect(
+    pageBody({ display_name: "Name", lang: "en_US", translation, newer: 1 })
+  ).toMatchObject({ lang: "en_US", translation: { lang: "a&b", bio: "Hi" } })
+})
+
 it("moves blocks without mutating the source", () => {
   const blocks = [7, 4, 7, null].map((url_id, id) =>
     block(String(id), { id, url_id })

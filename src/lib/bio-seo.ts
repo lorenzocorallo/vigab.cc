@@ -67,7 +67,7 @@ function ogLocale(lang: string) {
     const { language, region } = new Intl.Locale(lang).maximize()
     return region && `${language}_${region}`
   } catch {
-    // The editor accepts any text as a language.
+    // Pages stored before languages were checked can hold any text.
     return undefined
   }
 }

@@ -60,7 +60,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { env } from "@/env"
 import { useAllTags, useUrls } from "@/hooks/urls"
 import type { Role } from "@/lib/auth"
 import type { UrlRecord, UrlsQueryParams } from "@/lib/schemas"
@@ -70,6 +69,7 @@ import { ApiTokensDialog } from "./api-tokens-dialog"
 import { BioEditor, type BioTarget, bioQuery } from "./bio/editor"
 import { CreateUrlDialog } from "./create-url-dialog"
 import { DeleteUrlDialog } from "./delete-url-dialog"
+import { useDomain } from "./domain-provider"
 import { EditUrlDialog } from "./edit-url-dialog"
 import { IconButton } from "./icon-button"
 import { ImportLinksDialog } from "./import-links-dialog"
@@ -159,7 +159,8 @@ export function Dashboard(props: DashboardProps) {
 }
 
 function refreshLinks(client: QueryClient) {
-  for (const key of ["urls", "tags", "analytics"])
+  // "bio" too: merging two links moves the blocks that use them.
+  for (const key of ["urls", "tags", "analytics", "bio"])
     void client.invalidateQueries({ queryKey: [key] })
 }
 
@@ -181,6 +182,7 @@ function DashboardHeader({
   show: (bio: boolean) => void
   create: () => void
 }) {
+  const domain = useDomain()
   const [tokensOpen, setTokensOpen] = useState(false)
   const sections = [
     ...(readUrls ? [{ value: "links", label: "Short Links" }] : []),
@@ -205,7 +207,7 @@ function DashboardHeader({
           <Image src={logo} alt="" className="size-full scale-140" />
         </span>
         <h1 className="text-lg font-semibold tracking-tight max-sm:sr-only">
-          {env.NEXT_PUBLIC_DOMAIN}
+          {domain}
         </h1>
       </div>
       <span aria-hidden="true" className="h-5 w-px bg-border max-sm:hidden" />
@@ -340,6 +342,7 @@ function ShortLinks({
     media.addEventListener("change", update)
     return () => media.removeEventListener("change", update)
   }, [])
+  const domain = useDomain()
   const [searchInput, setSearchInput] = useState("")
   const [debouncedSearch] = useDebounce(searchInput, 300)
   const [qp, setQueryParams] = useState<UrlsQueryParams>({
@@ -352,7 +355,7 @@ function ShortLinks({
   // A pasted "https://vigab.cc/code" should find the link with that code.
   const typed = debouncedSearch.trim()
   const ownLink = typed.replace(/^https?:\/\//i, "")
-  const prefix = `${env.NEXT_PUBLIC_DOMAIN}/`
+  const prefix = `${domain}/`
   const search = ownLink.toLowerCase().startsWith(prefix.toLowerCase())
     ? ownLink.slice(prefix.length)
     : typed

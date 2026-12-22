@@ -83,11 +83,13 @@ export const OpaqueBioBlockRecord = z.object({
   color: z.string().nullable(),
   event_at: bioTimestamp.nullable(),
   period: z.string().nullable(),
-  translation: bioBlockTranslationSchema.nullable(),
+  translation: bioBlockTranslationSchema.strip().nullable(),
   hasShortLink: z.literal(true),
 })
 
-export const BioBlockResponse = z.union([BioBlockRecord, OpaqueBioBlockRecord])
+// The opaque one goes first: a plain record would match too, without the flag,
+// and saving that block would then remove its short link.
+export const BioBlockResponse = z.union([OpaqueBioBlockRecord, BioBlockRecord])
 
 export const BioPageWithBlocksResponse = z.object({
   page: BioPageRecord,

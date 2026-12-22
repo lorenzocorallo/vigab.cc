@@ -2,12 +2,13 @@ import { createHash, timingSafeEqual } from "node:crypto"
 import { env } from "@/env"
 import { analyticsService } from "@/lib/analytics-service"
 import { checkLinks } from "@/lib/link-checker"
+import { isPlaceholderSecret } from "@/lib/placeholder-secret"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
 function isAuthorized(request: Request) {
-  if (!env.CRON_SECRET) return false
+  if (!env.CRON_SECRET || isPlaceholderSecret(env.CRON_SECRET)) return false
   const digest = (value: string) => createHash("sha256").update(value).digest()
   return timingSafeEqual(
     digest(request.headers.get("authorization") ?? ""),

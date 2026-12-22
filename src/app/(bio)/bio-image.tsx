@@ -189,7 +189,7 @@ async function draw(page: BioPage) {
             color: colors["--bio-accent"],
           }}
         >
-          {env.NEXT_PUBLIC_DOMAIN + (page.slug ? bioPath(page.slug) : "")}
+          {env.DOMAIN + (page.slug ? bioPath(page.slug) : "")}
         </div>
       </div>
       {image && (

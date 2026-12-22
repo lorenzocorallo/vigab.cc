@@ -46,6 +46,8 @@ export function ImportLinksDialog({
         body: JSON.stringify({ csv: await file.text() }),
       })
       const body = await response.json().catch(() => null)
+      // An import that stopped half way may have created some links.
+      if (response.status >= 500) onImported()
       if (!response.ok)
         throw new Error(body?.error ?? "The file could not be imported.")
       const imported = ImportResult.parse(body)
@@ -77,7 +79,11 @@ export function ImportLinksDialog({
             <code>password</code>, <code>og_title</code>,{" "}
             <code>og_description</code>, <code>og_image</code> and{" "}
             <code>targets</code> are optional. Separate several aliases or tags
-            with <code>|</code>. Up to 500 links.
+            with <code>|</code>. Up to 500 links. Exports do not contain
+            passwords: links that had one need the <code>password</code> column,
+            and links with no clicks left are skipped. An apostrophe before{" "}
+            <code>=</code>, <code>+</code>, <code>-</code> or <code>@</code> at
+            the start of a cell is removed.
           </DialogDescription>
         </DialogHeader>
 

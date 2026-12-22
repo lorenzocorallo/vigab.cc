@@ -13,6 +13,7 @@ import {
 } from "@/lib/qr-config"
 import type { UrlRecord } from "@/lib/schemas"
 import { makeAliasUrl, makeShortUrl } from "@/lib/utils"
+import { useDomain } from "./domain-provider"
 import { QrCode, qrSvg } from "./qr-code"
 import { Button } from "./ui/button"
 import { ColorPicker } from "./ui/color-picker"
@@ -40,6 +41,7 @@ export function QrCodeDialog({
   aliasCode,
   onOpenChange,
 }: QrCodeDialogProps) {
+  const domain = useDomain()
   const [options, setOptions] = useState<QrOptions>(getDefaultQrOptions())
   const [imageData, setImageData] = useState<Blob | null>(null)
 
@@ -81,7 +83,9 @@ export function QrCodeDialog({
 
   if (!url) return null
   const targetCode = aliasCode ?? url.short_code
-  const shortUrl = aliasCode ? makeAliasUrl(aliasCode) : makeShortUrl(url)
+  const shortUrl = aliasCode
+    ? makeAliasUrl(domain, aliasCode)
+    : makeShortUrl(domain, url)
   // Lets the analytics tell scans from clicks; the redirect drops it.
   const qrUrl = `${shortUrl}?src=qr`
   const { color, background } = qrColors(options)

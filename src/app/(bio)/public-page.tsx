@@ -39,7 +39,7 @@ export async function publicMetadata(
   const langInUrl =
     data.page.other_lang !== null &&
     (await searchParams).lang === data.page.lang
-  return bioMetadata(data.page, env.NEXT_PUBLIC_DOMAIN, langInUrl)
+  return bioMetadata(data.page, env.DOMAIN, langInUrl)
 }
 
 export async function PublicBioPage({
@@ -75,9 +75,7 @@ export async function PublicBioPage({
         type="application/ld+json"
         // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON with "<" escaped
         dangerouslySetInnerHTML={{
-          __html: jsonLdScript(
-            personJsonLd(data.page, blocks, env.NEXT_PUBLIC_DOMAIN)
-          ),
+          __html: jsonLdScript(personJsonLd(data.page, blocks, env.DOMAIN)),
         }}
       />
       <BioPageView page={data.page} blocks={blocks} live={await live.data} />

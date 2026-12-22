@@ -14,11 +14,11 @@ import {
   Trash2,
   Unlink,
 } from "lucide-react"
-import { env } from "@/env"
 import { copyToClipboard } from "@/lib/clipboard"
 import { isBroken, linkState } from "@/lib/link-access"
 import type { UrlRecord } from "@/lib/schemas"
 import { displayUrl, makeShortUrl, relativeTime } from "@/lib/utils"
+import { useDomain } from "./domain-provider"
 import { TagChip } from "./tag-chip"
 import { Badge } from "./ui/badge"
 import { Button } from "./ui/button"
@@ -175,6 +175,7 @@ function Tags({ url, onTag, onBio }: UrlRecordRowProps) {
   )
 }
 function ShortLink({ url, search, onAnalytics }: UrlRecordRowProps) {
+  const domain = useDomain()
   const query = search?.toLowerCase()
   const matches = (alias: string) =>
     Number(Boolean(query) && alias.toLowerCase().includes(query as string))
@@ -184,18 +185,18 @@ function ShortLink({ url, search, onAnalytics }: UrlRecordRowProps) {
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-1">
         <a
-          href={makeShortUrl(url)}
+          href={makeShortUrl(domain, url)}
           target="_blank"
           rel="noopener noreferrer"
-          title={makeShortUrl(url)}
+          title={makeShortUrl(domain, url)}
           className="truncate font-mono text-blue-400 hover:underline"
         >
-          <span className="opacity-60">{env.NEXT_PUBLIC_DOMAIN}/</span>
+          <span className="opacity-60">{domain}/</span>
           {url.short_code}
         </a>
         <IconButton
           label="Copy short link"
-          onClick={() => copyToClipboard(makeShortUrl(url))}
+          onClick={() => copyToClipboard(makeShortUrl(domain, url))}
         >
           <Copy />
         </IconButton>
