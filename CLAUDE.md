@@ -105,6 +105,8 @@ Tables and their cascade behaviour:
 - `bio_page_views` / `bio_page_view_dedup` — daily bio page view totals and their same-day dedup hashes (purged with the click ones).
 - `daily_unique_click_dedup` — transient HMAC hashes used for same-day unique dedup; purged after `DEDUP_RETENTION_DAYS` (1 day). IPs and User-Agents are **never written to any table**.
 
+Analytics tables must not store a time finer than their bucket. `updated_at` on `click_analytics_buckets` and `click_country_analytics` is unused and waits to be dropped one release after the code stopped writing it: `pnpm db:migrate` runs while the previous deployment still serves clicks, so a column it writes can only be dropped in the next release.
+
 Schema changes go in `DATABASE_BOOTSTRAP_SQL` in `db-schema.ts` as idempotent SQL; there is no migration history. It runs via `pnpm db:migrate` (production Vercel builds run it after `next build`) and, outside Vercel, once at startup from `src/instrumentation.ts`. Code must therefore not query new tables during `next build`. `SKIP_ENV_VALIDATION` also skips startup initialization (suitable for builds, not runtime).
 
 ## Authentication and authorization

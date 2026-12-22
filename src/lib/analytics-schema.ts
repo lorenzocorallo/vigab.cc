@@ -19,8 +19,7 @@ export const ANALYTICS_SCHEMA_SQL = `
     bucket_start TIMESTAMP WITH TIME ZONE NOT NULL,
     clicks_count INTEGER NOT NULL DEFAULT 0,
     unique_estimated_count INTEGER NOT NULL DEFAULT 0,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE, -- unused, see below
     UNIQUE (url_id, alias_id, bucket_type, bucket_start)
   );
   CREATE INDEX IF NOT EXISTS idx_click_buckets_url ON click_analytics_buckets(url_id);
@@ -31,8 +30,7 @@ export const ANALYTICS_SCHEMA_SQL = `
     bucket_date DATE NOT NULL,
     country_code VARCHAR(16) NOT NULL,
     clicks_count INTEGER NOT NULL DEFAULT 0,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE, -- unused, see below
     UNIQUE (url_id, alias_id, bucket_date, country_code)
   );
   CREATE INDEX IF NOT EXISTS idx_click_country_url ON click_country_analytics(url_id);
@@ -58,15 +56,25 @@ export const ANALYTICS_SCHEMA_SQL = `
     alias_id INTEGER NOT NULL DEFAULT 0,
     bucket_date DATE NOT NULL,
     daily_visitor_hash CHAR(64) NOT NULL,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (url_id, alias_id, bucket_date, daily_visitor_hash)
   );
   CREATE INDEX IF NOT EXISTS idx_dedup_bucket_date ON daily_unique_click_dedup(bucket_date);
 
   -- Columns of databases created before they were removed from the tables above.
   -- The 32-bit id sequences advanced on every click, also without a new row, and
-  -- no click could be recorded once one of them ran out.
-  ALTER TABLE click_analytics_buckets DROP COLUMN IF EXISTS id;
-  ALTER TABLE click_country_analytics DROP COLUMN IF EXISTS id;
-  ALTER TABLE daily_unique_click_dedup DROP COLUMN IF EXISTS id;
+  -- no click could be recorded once one of them ran out. created_at held the
+  -- exact time of a click, while only its bucket may be stored.
+  ALTER TABLE click_analytics_buckets
+    DROP COLUMN IF EXISTS id, DROP COLUMN IF EXISTS created_at;
+  ALTER TABLE click_country_analytics
+    DROP COLUMN IF EXISTS id, DROP COLUMN IF EXISTS created_at;
+  ALTER TABLE daily_unique_click_dedup
+    DROP COLUMN IF EXISTS id, DROP COLUMN IF EXISTS created_at;
+
+  -- TODO in the next release: DROP COLUMN updated_at on both tables, here and in
+  -- their CREATE TABLE. Nothing writes it any more, but the release before this
+  -- one still does, and it keeps running while this script upgrades the database.
+  -- Without the column every click it records would be lost.
+  ALTER TABLE click_analytics_buckets ALTER COLUMN updated_at DROP DEFAULT;
+  ALTER TABLE click_country_analytics ALTER COLUMN updated_at DROP DEFAULT;
 `

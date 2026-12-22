@@ -246,8 +246,7 @@ export class AnalyticsService {
            (url_id, alias_id, bucket_date, country_code, clicks_count)
          SELECT $1, alias_id, $4, $5, 1 FROM scopes
          ON CONFLICT (url_id, alias_id, bucket_date, country_code)
-         DO UPDATE SET clicks_count = click_country_analytics.clicks_count + 1,
-                       updated_at = CURRENT_TIMESTAMP
+         DO UPDATE SET clicks_count = click_country_analytics.clicks_count + 1
        ), dimensions AS (
          INSERT INTO click_dimension_analytics
            (url_id, alias_id, bucket_date, dimension, value, clicks_count)
@@ -275,7 +274,7 @@ export class AnalyticsService {
        ON CONFLICT (url_id, alias_id, bucket_type, bucket_start)
        DO UPDATE SET clicks_count = click_analytics_buckets.clicks_count + 1,
          unique_estimated_count = click_analytics_buckets.unique_estimated_count
-           + EXCLUDED.unique_estimated_count, updated_at = CURRENT_TIMESTAMP`,
+           + EXCLUDED.unique_estimated_count`,
       [
         input.urlId,
         scopes.map(({ aliasId }) => aliasId),

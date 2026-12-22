@@ -7,6 +7,10 @@ import {
   PRIMARY_SCOPE,
 } from "./analytics-service"
 import { DATABASE_BOOTSTRAP_SQL } from "./db-schema"
+import {
+  OLD_MOVE_ANALYTICS,
+  OLD_RECORD_CLICK,
+} from "./test-fixtures/statements-fa238ae"
 import { resetDatabase } from "./test-postgres"
 import { UrlService } from "./url-service"
 
@@ -141,5 +145,44 @@ describe("bootstrap of an existing database", () => {
     await pool.query(DATABASE_BOOTSTRAP_SQL)
     const upgraded = await columns(pool)
     expect(upgraded).toEqual(await columns(await resetDatabase()))
+  })
+
+  it.each([
+    ["an upgraded database", OLD_SCHEMA],
+    ["a new database", DATABASE_BOOTSTRAP_SQL],
+  ])("lets the previous release record and merge on %s", async (_, schema) => {
+    pool = await resetDatabase(schema)
+    await pool.query(DATABASE_BOOTSTRAP_SQL)
+    await pool.query(
+      `INSERT INTO urls (short_code, original_url)
+       VALUES ('keep', 'https://example.com'), ('absorbed', 'https://example.com')`
+    )
+    const click = (urlId: number) =>
+      pool.query(OLD_RECORD_CLICK, [
+        urlId,
+        [PRIMARY_SCOPE, LINK_SCOPE],
+        [HASH, HASH],
+        DAY,
+        "IT",
+        ...["hour", new Date(`${DAY}T10:00:00Z`)],
+        ...["day", new Date(`${DAY}T00:00:00Z`)],
+        ...["month", new Date("2026-07-01T00:00:00Z")],
+        "Mobile",
+        "example.org",
+      ])
+    // Both the inserting and the updating branch of each upsert.
+    for (const urlId of [1, 1, 2, 2]) await click(urlId)
+    for (const statement of OLD_MOVE_ANALYTICS)
+      await pool.query(statement, [2, 1, 7])
+
+    const analytics = new AnalyticsService({ pool, secret: "test" })
+    const link = (await analytics.getAnalytics("keep", AT))?.scopes[0]
+    expect(link).toMatchObject({
+      aliasId: LINK_SCOPE,
+      totalClicks: 4,
+      uniqueToday: 2,
+      countries: [{ countryCode: "IT", clicks: 4 }],
+      referrers: [{ value: "example.org", clicks: 4 }],
+    })
   })
 })

@@ -9,6 +9,7 @@ import {
 } from "./analytics-service"
 import type { AnalyticsResult } from "./schemas"
 import { resetDatabase } from "./test-postgres"
+import { UrlService } from "./url-service"
 
 /** Find a scope by its alias_id, failing loudly if it's missing. */
 function scopeOf(result: AnalyticsResult | null, aliasId: number) {
@@ -341,6 +342,45 @@ describe("AnalyticsService.recordClick", () => {
        WHERE sequencename LIKE 'click%' OR sequencename LIKE 'daily%'`
     )
     expect(sequences.rows).toEqual([])
+  })
+
+  it("stores no time finer than the bucket, also after a merge", async () => {
+    const urls = new UrlService({ pool: ctx.pool })
+    const other = await urls.createShortUrl("https://example.com", "other")
+    const click = { ip: RAW_IP, userAgent: RAW_UA, country: "US" }
+    // Without `at`, so every time comes from the real clock.
+    for (const urlId of [ctx.urlId, ctx.urlId, other.id])
+      await ctx.service.recordClick({
+        ...click,
+        urlId,
+        aliasId: PRIMARY_SCOPE,
+        source: "bio",
+      })
+    await urls.addAlias(ctx.urlId, "other")
+
+    const { rows: columns } = await ctx.pool.query<{
+      table_name: string
+      column_name: string
+    }>(
+      `SELECT table_name, column_name FROM information_schema.columns
+       WHERE table_schema = 'public' AND data_type LIKE 'time%'
+         AND (table_name LIKE 'click%' OR table_name LIKE 'daily%')`
+    )
+    expect(columns).toContainEqual({
+      table_name: "click_analytics_buckets",
+      column_name: "bucket_start",
+    })
+    for (const { table_name, column_name } of columns) {
+      const finer = await ctx.pool.query(
+        `SELECT ${column_name} FROM ${table_name}
+         WHERE ${column_name} <> date_trunc('hour', ${column_name})`
+      )
+      expect([table_name, column_name, finer.rows]).toEqual([
+        table_name,
+        column_name,
+        [],
+      ])
+    }
   })
 
   it("never persists the raw IP or User-Agent in any analytics table", async () => {
