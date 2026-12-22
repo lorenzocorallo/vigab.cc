@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { getCountryFromHeaders, UNKNOWN_COUNTRY } from "./geo"
+
+const env = vi.hoisted(() => ({
+  GEO_COUNTRY_HEADER: undefined as string | undefined,
+}))
+vi.mock("@/env", () => ({ env }))
+beforeEach(() => {
+  env.GEO_COUNTRY_HEADER = undefined
+})
 
 function headers(map: Record<string, string>) {
   return { get: (name: string) => map[name.toLowerCase()] ?? null }
@@ -14,6 +22,16 @@ describe("getCountryFromHeaders", () => {
     expect(
       getCountryFromHeaders(headers({ "x-vercel-ip-country": "fr" }))
     ).toBe("FR")
+  })
+
+  it("prefers Cloudflare over Vercel unless a header is configured", () => {
+    const both = headers({ "cf-ipcountry": "IT", "x-vercel-ip-country": "FR" })
+    expect(getCountryFromHeaders(both)).toBe("IT")
+    env.GEO_COUNTRY_HEADER = "x-vercel-ip-country"
+    expect(getCountryFromHeaders(both)).toBe("FR")
+    expect(getCountryFromHeaders(headers({ "cf-ipcountry": "IT" }))).toBe(
+      UNKNOWN_COUNTRY
+    )
   })
 
   it("returns Unknown when no geo header is present", () => {

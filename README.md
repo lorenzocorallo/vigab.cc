@@ -283,6 +283,19 @@ initialized database and never run schema changes. To prepare a separate
 preview database, run `pnpm db:migrate` with its environment loaded.
 Docker and local development still initialize the database at startup.
 
+Tell the app which proxy faces your visitors, because it cannot find out by
+itself (see [Behind a proxy](#behind-a-proxy)):
+
+| Setup | `GEO_COUNTRY_HEADER` | `CLIENT_IP_HEADER` |
+| --- | --- | --- |
+| Vercel alone, or Cloudflare as DNS only | `x-vercel-ip-country` | leave unset |
+| Cloudflare proxy in front of Vercel | `cf-ipcountry` | `cf-connecting-ip` |
+
+In the second setup, visitors who reach the deployment without Cloudflare, for
+example at its `*.vercel.app` address, can write both headers themselves. Close
+that way in, for example with a Vercel Firewall rule that accepts only
+Cloudflare's addresses.
+
 The redirect handler uses the Next.js Data Cache for successful lookups.
 Changes made through the app invalidate the affected codes. GET requests
 schedule counters and analytics after the response. HEAD requests return
@@ -292,11 +305,39 @@ the same redirect without recording a visit.
 
 ```bash
 pnpm docker:build
-docker run --env-file .env.local -p 6111:6111 tmsu-cc
+docker run --env-file .env.local -p 127.0.0.1:6111:6111 tmsu-cc
 ```
 
 Keep `DOMAIN`, the OIDC callback URL (`/auth/openiddict`), and the public
 deployment URL aligned.
+
+### Behind a proxy
+
+**Run the container behind a reverse proxy that overwrites or appends
+`X-Forwarded-For`, and make the proxy the only way to reach it.** The command
+above publishes the port on the local machine only; a proxy that runs in another
+container needs a shared Docker network instead. The app uses the visitor's
+address to limit password attempts and to estimate unique visitors. A container
+exposed directly cannot tell visitors apart, because each of them can write any
+address in `X-Forwarded-For`, and no setting can fix that.
+
+| Setup | What to set |
+| --- | --- |
+| One reverse proxy (Caddy, nginx, Traefik) | Nothing: the app uses the last `X-Forwarded-For` entry, the one your proxy wrote. nginx writes it only with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. |
+| A CDN or load balancer, then a reverse proxy | `CLIENT_IP_HEADER` with the header in which the first one writes the visitor's address. Without it, the last entry is the address of the CDN, and its visitors share one limit. |
+| Cloudflare proxy or Tunnel, with or without a reverse proxy | `CLIENT_IP_HEADER=cf-connecting-ip` and `GEO_COUNTRY_HEADER=cf-ipcountry`. Accept connections only from Cloudflare. |
+
+- When `CLIENT_IP_HEADER` is set, the app reads nothing else, and takes the first
+  value if the header holds a list. Name only a header that your proxy always
+  overwrites, not one it appends to.
+- If that header is missing from the requests, for example because of a typing
+  mistake, all visitors count as one address: five wrong passwords from anyone
+  block a protected link for everybody until the 15-minute window ends, and
+  unique visitors are told apart only by their browser.
+- Without `GEO_COUNTRY_HEADER`, the app reads `CF-IPCountry` and then
+  `X-Vercel-IP-Country`. If neither platform is in front, a visitor can send
+  them and choose their own country: make the reverse proxy remove both, or set
+  `GEO_COUNTRY_HEADER` to a header that it writes.
 
 ## Security and privacy notes
 
