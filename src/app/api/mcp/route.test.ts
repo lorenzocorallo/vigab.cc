@@ -11,6 +11,7 @@ const { poolHolder, env, idp } = vi.hoisted(() => ({
     OIDC_URL: "https://auth.example.org" as string | undefined,
     OIDC_CLIENT_ID: "client",
     ALLOWED_EMAILS: "me@example.org,viewer@example.org",
+    ALLOWED_SUBS: undefined as string | undefined,
     ROLE_ADMIN: "admins",
     ROLE_VIEWER: "viewers",
   },
@@ -102,6 +103,7 @@ async function ok(name: string, args: object = {}) {
 beforeEach(async () => {
   poolHolder.current = await resetDatabase()
   env.OIDC_URL = "https://auth.example.org"
+  env.ALLOWED_SUBS = undefined
   idp.user = { sub: "user-1", email: "me@example.org", groups: ["admins"] }
   vi.spyOn(console, "warn").mockImplementation(() => {})
 })
@@ -141,6 +143,13 @@ describe("MCP endpoint", () => {
     const denied = await call("create_link", { url: "https://example.org" })
     expect(denied.isError).toBe(true)
     expect(denied.text).toContain("Insufficient permissions")
+  })
+
+  it("applies ALLOWED_SUBS", async () => {
+    env.ALLOWED_SUBS = "user-2"
+    expect((await rpc("tools/list", {})).status).toBe(403)
+    env.ALLOWED_SUBS = "user-2,user-1"
+    await ok("create_link", { url: "https://example.org", shortCode: "mine" })
   })
 
   it("does not let an MCP token open the REST API", async () => {
@@ -191,6 +200,10 @@ describe("MCP endpoint", () => {
       bio: "Hello",
       style: { share: true, corners: "sharp" },
     })
+    // Clients may fill in an optional slug with "": still the main page.
+    const main = await ok("update_bio_page", { page: "", bio: "Hi" })
+    expect(main).toMatchObject({ slug: null, bio: "Hi" })
+
     const block = await ok("add_bio_block", {
       block_type: "link",
       direct_url: "https://example.org",

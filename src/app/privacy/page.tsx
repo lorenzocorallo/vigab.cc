@@ -26,9 +26,9 @@ export default function PrivacyPage() {
       <div className="space-y-2">
         <h1 className="text-3xl font-bold">Privacy & Analytics</h1>
         <p className="text-muted-foreground">
-          {env.NEXT_PUBLIC_DOMAIN} collects the minimum necessary to give link
-          owners basic, anonymous click statistics. This page explains exactly
-          what is and isn&apos;t collected.
+          {env.DOMAIN} collects the minimum necessary to give link owners basic,
+          anonymous click statistics. This page explains exactly what is and
+          isn&apos;t collected.
         </p>
         <p className="text-sm text-muted-foreground">
           Data controller: <strong>Gabriele Viganò</strong>, an individual

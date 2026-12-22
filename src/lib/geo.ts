@@ -17,12 +17,16 @@ import { env } from "@/env"
 /** Value stored when the country cannot be determined. */
 export const UNKNOWN_COUNTRY = "Unknown"
 
-// Country headers written by the trusted edge/CDN in front of the app. These
-// are set (and generic client-supplied copies overwritten) by the platform, so
-// they can't be spoofed by the visitor. Deliberately NOT including generic,
-// client-settable names like `x-geo-country`/`x-country-code`. If you run behind
-// a different trusted proxy, name its header via GEO_COUNTRY_HEADER.
-const TRUSTED_EDGE_HEADERS = [
+// Country headers read when GEO_COUNTRY_HEADER is not set; the first one wins.
+// Each can be trusted only when every request passes through the platform that
+// writes it. Anywhere else a visitor can send it and choose their own country:
+//  - `cf-ipcountry`: only when Cloudflare proxies the domain. With DNS-only
+//    records, on Vercel too, it is whatever the visitor sent.
+//  - `x-vercel-ip-country`: only on Vercel. When Cloudflare proxies in front of
+//    Vercel, it is the country of Cloudflare's server, not of the visitor.
+// The app cannot tell these setups apart, so the operator should set
+// GEO_COUNTRY_HEADER to the header of the proxy that faces the visitor.
+const EDGE_HEADERS = [
   "cf-ipcountry", // Cloudflare
   "x-vercel-ip-country", // Vercel
 ]
@@ -43,7 +47,7 @@ export function getCountryFromHeaders(headers: HeaderGetter): string {
   // to other headers that this deployment's edge may not control.
   const candidates = env.GEO_COUNTRY_HEADER
     ? [env.GEO_COUNTRY_HEADER]
-    : TRUSTED_EDGE_HEADERS
+    : EDGE_HEADERS
 
   for (const name of candidates) {
     const raw = headers.get(name)
