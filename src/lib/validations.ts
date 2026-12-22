@@ -60,7 +60,8 @@ export function isSafeHttpUrl(raw: string): boolean {
   }
 }
 
-const tagValidator = z.string().min(1).max(50).trim()
+// Trim first, or a tag of only spaces passes and is saved as "".
+const tagValidator = z.string().trim().min(1).max(50)
 
 export const destinationSchema = z
   .string()
