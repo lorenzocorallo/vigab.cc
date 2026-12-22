@@ -359,4 +359,45 @@ describe("restricted links", () => {
     expect(checkPassword).toHaveBeenLastCalledWith(42, "yes", "visitor")
     expect(after).toHaveBeenCalledTimes(1)
   })
+
+  it.each(["pässwörd→🔑 +&=%", "→".repeat(128)])(
+    "reads the password %s from a form without a declared length",
+    async (password) => {
+      target({ protected: true })
+      checkPassword.mockResolvedValueOnce("ok")
+      const form = new URLSearchParams({ password }).toString()
+      expect((await call("POST", browser, form)).status).toBe(303)
+      expect(checkPassword).toHaveBeenLastCalledWith(42, password, "visitor")
+    }
+  )
+
+  it("stops reading a password form that is too big", async () => {
+    target({ protected: true })
+    const chunk = new TextEncoder().encode("password=".padEnd(1024, "a"))
+    const cancel = vi.fn()
+    let sent = 0
+    const request = new Request("https://example.org/code", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new ReadableStream({
+        pull(controller) {
+          if (sent >= 1024 * 1024) return controller.close()
+          sent += chunk.byteLength
+          controller.enqueue(chunk)
+        },
+        cancel,
+      }),
+      duplex: "half",
+    } as RequestInit)
+    expect(request.headers.get("content-length")).toBeNull()
+    const page = await POST(request, {
+      params: Promise.resolve({ shortCode: "code" }),
+    })
+    expect(page.status).toBe(403)
+    expect(await page.text()).toContain("Wrong password")
+    // The stream may prepare one more chunk than was read.
+    expect(sent).toBeLessThanOrEqual(6 * 1024)
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(checkPassword).not.toHaveBeenCalled()
+  })
 })

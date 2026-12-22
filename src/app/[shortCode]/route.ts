@@ -172,11 +172,34 @@ export async function GET(request: Request, { params }: Props) {
 
 export const HEAD = GET
 
+const MAX_FORM_BYTES = 4096
+
+/** The posted password, or "" when the form is too big: anyone can send one. */
 async function readPassword(request: Request) {
-  if (Number(request.headers.get("content-length") ?? 0) > 4096) return ""
-  const form = await request.formData().catch(() => null)
-  const password = form?.get("password")
-  return typeof password === "string" ? password.slice(0, 128) : ""
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_FORM_BYTES)
+    return ""
+  const reader = request.body?.getReader()
+  if (!reader) return ""
+  // The declared length can be missing, so count what arrives.
+  const decoder = new TextDecoder()
+  let form = ""
+  let size = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > MAX_FORM_BYTES) {
+        await reader.cancel()
+        return ""
+      }
+      form += decoder.decode(value, { stream: true })
+    }
+  } catch {
+    return ""
+  }
+  const password = new URLSearchParams(form + decoder.decode()).get("password")
+  return password?.slice(0, 128) ?? ""
 }
 
 /** Submits of the password page and of the limited clicks page. */
