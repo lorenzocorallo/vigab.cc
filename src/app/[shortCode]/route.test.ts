@@ -5,6 +5,7 @@ import {
   LINK_SCOPE,
   PRIMARY_SCOPE,
 } from "@/lib/analytics-service"
+import { hashPassword } from "@/lib/password"
 import { resetDatabase, storedClicks } from "@/lib/test-postgres"
 import { PASSWORD_ATTEMPTS, UrlService } from "@/lib/url-service"
 import { GET, HEAD, POST } from "./route"
@@ -361,6 +362,66 @@ describe("restricted links", () => {
     expect(opened.headers.get("location")).toBe("https://example.org/secret")
     expect(checkPassword).toHaveBeenLastCalledWith(42, "yes", "visitor")
     expect(after).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(["pässwörd→🔑 +&=%", "→".repeat(128)])(
+    "reads the password %s from a form without a declared length",
+    async (password) => {
+      target({ protected: true })
+      checkPassword.mockResolvedValueOnce("ok")
+      const form = new URLSearchParams({ password }).toString()
+      expect((await call("POST", browser, form)).status).toBe(303)
+      expect(checkPassword).toHaveBeenLastCalledWith(42, password, "visitor")
+    }
+  )
+
+  it("still opens an older link with a 4-character password", async () => {
+    const pool = await resetDatabase()
+    const urls = new UrlService({ pool })
+    await pool.query(
+      `INSERT INTO urls (short_code, original_url, password_hash)
+       VALUES ('code', 'https://example.org/secret', $1)`,
+      [await hashPassword("4821")]
+    )
+    await urls.patchUrl("code", { max_clicks: 5 })
+    lookup.mockResolvedValue(await urls.resolveClickTarget("code"))
+    checkPassword.mockImplementation(urls.checkPassword.bind(urls))
+    consumeLimitedClick.mockResolvedValue(true)
+
+    expect((await call("POST", browser, "password=4822")).status).toBe(403)
+    const opened = await call("POST", browser, "password=4821")
+    expect(opened.status).toBe(303)
+    expect(opened.headers.get("location")).toBe("https://example.org/secret")
+  })
+
+  it("stops reading a password form that is too big", async () => {
+    target({ protected: true })
+    const chunk = new TextEncoder().encode("password=".padEnd(1024, "a"))
+    const cancel = vi.fn()
+    let sent = 0
+    const request = new Request("https://example.org/code", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new ReadableStream({
+        pull(controller) {
+          if (sent >= 1024 * 1024) return controller.close()
+          sent += chunk.byteLength
+          controller.enqueue(chunk)
+        },
+        cancel,
+      }),
+      duplex: "half",
+    } as RequestInit)
+    expect(request.headers.get("content-length")).toBeNull()
+    const page = await POST(request, {
+      params: Promise.resolve({ shortCode: "code" }),
+    })
+    expect(page.status).toBe(403)
+    expect(await page.text()).toContain("Wrong password")
+    // The stream may prepare one more chunk than was read.
+    expect(sent).toBeLessThanOrEqual(6 * 1024)
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(checkPassword).not.toHaveBeenCalled()
   })
 
   it("limits password attempts whatever the client writes in X-Forwarded-For", async () => {

@@ -199,7 +199,7 @@ it("shows the custom card to crawlers only, and never a hidden destination", asy
     undefined,
     undefined,
     false,
-    { ...card, password: "pass" }
+    { ...card, password: "password" }
   )
   const crawler = { "user-agent": "facebookexternalhit/1.1" }
   const html = await (await visit("open", crawler)).text()
