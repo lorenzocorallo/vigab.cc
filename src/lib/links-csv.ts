@@ -89,12 +89,18 @@ export type ImportRow = { line: number } & (
   | { error: string }
 )
 
-/** Validate every row. Unknown columns are ignored; an export can be imported. */
+/**
+ * Validate every row. Unknown columns are ignored; an export can be imported.
+ * Links whose protection the export cannot carry are errors, never open links.
+ */
 export function parseLinksCsv(csv: string): ImportRow[] {
   const [header, ...rows] = parseCsv(csv)
-  const fields = (header?.cells ?? []).map(
-    (name) => COLUMNS[name.toLowerCase().replace(/[\s_-]/g, "")]
+  const names = (header?.cells ?? []).map((name) =>
+    name.toLowerCase().replace(/[\s_-]/g, "")
   )
+  const fields = names.map((name) => COLUMNS[name])
+  const hasPassword = names.indexOf("haspassword")
+  const limitedClicks = names.indexOf("limitedclicks")
   if (!fields.includes("url"))
     throw new Error('The first row must name the columns, with at least "url".')
   if (rows.length > MAX_IMPORT_ROWS)
@@ -114,8 +120,27 @@ export function parseLinksCsv(csv: string): ImportRow[] {
       else input[field] = field === "max_clicks" ? Number(value) : value
     }
     const parsed = createUrlSchema.safeParse(input)
-    if (parsed.success) return { line, input: parsed.data }
-    const [issue] = parsed.error.issues
-    return { line, error: `${issue.path[0] ?? "row"}: ${issue.message}` }
+    if (!parsed.success) {
+      const [issue] = parsed.error.issues
+      return { line, error: `${issue.path[0] ?? "row"}: ${issue.message}` }
+    }
+    const { password, max_clicks } = parsed.data
+    // Excel translates "true", so only a known "no" means no password.
+    if (
+      !password &&
+      !/^(false|falso|no|0)?$/i.test(cells[hasPassword]?.trim() ?? "")
+    )
+      return {
+        line,
+        error:
+          "This link had a password. Fill in a password column, or clear has_password to import it without one.",
+      }
+    if (max_clicks && Number(cells[limitedClicks]) >= max_clicks)
+      return {
+        line,
+        error:
+          "This link has used up its clicks. Raise max_clicks, or clear limited_clicks to start again.",
+      }
+    return { line, input: parsed.data }
   })
 }

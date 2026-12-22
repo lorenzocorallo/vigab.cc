@@ -77,7 +77,9 @@ export function ImportLinksDialog({
             <code>password</code>, <code>og_title</code>,{" "}
             <code>og_description</code>, <code>og_image</code> and{" "}
             <code>targets</code> are optional. Separate several aliases or tags
-            with <code>|</code>. Up to 500 links.
+            with <code>|</code>. Up to 500 links. Exports do not contain
+            passwords: links that had one need the <code>password</code> column,
+            and links with no clicks left are skipped.
           </DialogDescription>
         </DialogHeader>
 
