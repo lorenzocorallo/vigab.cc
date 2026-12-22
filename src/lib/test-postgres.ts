@@ -22,3 +22,21 @@ export async function resetDatabase() {
   }
   return { ...client, connect: async () => client } as unknown as Pool
 }
+
+/** The click counters stored on a link and its aliases. */
+export async function storedClicks(pool: Pool, urlId: number) {
+  const url = await pool.query("SELECT * FROM urls WHERE id = $1", [urlId])
+  const aliases = await pool.query(
+    "SELECT * FROM url_aliases WHERE url_id = $1 ORDER BY created_at, id",
+    [urlId]
+  )
+  return {
+    urlClickCount: url.rows[0].click_count as number,
+    urlLastClickedAt: url.rows[0].last_clicked_at as Date | null,
+    aliases: aliases.rows as {
+      alias_code: string
+      click_count: number
+      last_clicked_at: Date | null
+    }[],
+  }
+}

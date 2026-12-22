@@ -634,9 +634,6 @@ describe("API and Server Actions authorization enforcement", () => {
     expect(await actions.editUrlAction(1, { addTags: ["news"] })).toEqual({
       error: "Authentication required",
     })
-    await expect(actions.getAliasStatsDirect(1)).rejects.toThrow(
-      "Authentication required"
-    )
 
     // Viewer -> rejected on mutations
     resetMockSession({

@@ -2,19 +2,25 @@
 
 import {
   ChartColumn,
+  Copy,
   Download,
   Globe,
   Link2,
   MonitorSmartphone,
   Pointer,
+  QrCode,
   Users,
 } from "lucide-react"
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { useAnalytics } from "@/hooks/urls"
-import type { AnalyticsScope, UrlRecord } from "@/lib/schemas"
+import { copyToClipboard } from "@/lib/clipboard"
+import type { AnalyticsScope } from "@/lib/schemas"
+import { cn, makeAliasUrl } from "@/lib/utils"
 import { BarChart, countryName, Sparkline } from "./analytics-chart"
+import { IconButton } from "./icon-button"
+import { Badge } from "./ui/badge"
 import { Button } from "./ui/button"
 import {
   Dialog,
@@ -24,19 +30,106 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "./ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs"
 
 interface AnalyticsDialogProps {
   open: boolean
-  url?: UrlRecord
+  shortCode?: string
   onClose: () => void
+  /** Both are left out where there is nothing to open them in. */
+  onQrCode?: (aliasCode?: string) => void
+  onEdit?: () => void
+}
+
+/** Every address with its clicks; choosing one filters the charts below. */
+function Addresses({
+  scopes,
+  selected,
+  select,
+  onQrCode,
+}: {
+  scopes: AnalyticsScope[]
+  selected: string
+  select: (key: string) => void
+  onQrCode?: (aliasCode?: string) => void
+}) {
+  const total = Math.max(1, scopes[0].lifetimeClicks)
+  const row = (scope: AnalyticsScope) => {
+    const isAddress = scope.aliasId >= 0
+    const code = scope.label.slice(1)
+    const current = scope.key === selected
+    return (
+      <li key={scope.key} className="flex items-center gap-1 pr-1">
+        <button
+          type="button"
+          aria-pressed={current}
+          onClick={() => select(scope.key)}
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-3 rounded-md px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            current && "bg-accent"
+          )}
+        >
+          <span className="flex min-w-0 flex-1 items-center gap-2">
+            <span className={cn("truncate", isAddress && "font-mono")}>
+              {scope.label}
+            </span>
+            {scope.key === "primary" && (
+              <Badge variant="secondary">Primary</Badge>
+            )}
+          </span>
+          <span
+            aria-hidden="true"
+            className="h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-muted max-sm:hidden"
+          >
+            <span
+              className="block h-full bg-blue-500/80"
+              style={{ width: `${(scope.lifetimeClicks / total) * 100}%` }}
+            />
+          </span>
+          <span className="w-10 shrink-0 text-right font-medium tabular-nums">
+            {scope.lifetimeClicks}
+          </span>
+        </button>
+        {/* Rows without buttons keep their place, so the numbers line up. */}
+        <span className="flex w-17 shrink-0 gap-1">
+          {isAddress && (
+            <>
+              <IconButton
+                label={`Copy /${code}`}
+                onClick={() => copyToClipboard(makeAliasUrl(code))}
+              >
+                <Copy />
+              </IconButton>
+              {onQrCode && (
+                <IconButton
+                  label={`QR code for /${code}`}
+                  onClick={() =>
+                    onQrCode(scope.key === "primary" ? undefined : code)
+                  }
+                >
+                  <QrCode />
+                </IconButton>
+              )}
+            </>
+          )}
+        </span>
+      </li>
+    )
+  }
+  const sources = scopes.filter((scope) => scope.key.startsWith("source:"))
+  return (
+    <section aria-label="Clicks by address" className="rounded-md border p-1">
+      <ul>{scopes.filter((scope) => !sources.includes(scope)).map(row)}</ul>
+      {sources.length > 0 && (
+        <>
+          <p className="mt-1 border-t px-3 pt-2 pb-1 text-xs text-muted-foreground">
+            Of these clicks, how many came from
+          </p>
+          <ul>{sources.map(row)}</ul>
+        </>
+      )}
+    </section>
+  )
 }
 
 function SummaryTile({
@@ -105,8 +198,14 @@ function Breakdown({
   )
 }
 
-export function AnalyticsDialog({ open, url, onClose }: AnalyticsDialogProps) {
-  const { analytics, loading, error } = useAnalytics(url?.short_code, open)
+export function AnalyticsDialog({
+  open,
+  shortCode,
+  onClose,
+  onQrCode,
+  onEdit,
+}: AnalyticsDialogProps) {
+  const { analytics, loading, error } = useAnalytics(shortCode, open)
   const [scopeKey, setScopeKey] = useState("link")
 
   // Reset the scope selector each time a different URL's dialog opens.
@@ -118,7 +217,7 @@ export function AnalyticsDialog({ open, url, onClose }: AnalyticsDialogProps) {
     if (error) toast.error("Failed to load analytics")
   }, [error])
 
-  if (!url) return null
+  if (!shortCode) return null
 
   const scopes = analytics?.scopes ?? []
   const scope = scopes.find((s) => s.key === scopeKey) ?? scopes[0]
@@ -130,7 +229,7 @@ export function AnalyticsDialog({ open, url, onClose }: AnalyticsDialogProps) {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 font-mono">
             <ChartColumn className="h-4 w-4 shrink-0 text-muted-foreground" />/
-            {url.short_code}
+            {shortCode}
           </DialogTitle>
           <DialogDescription className="text-xs">
             Anonymous, aggregated click analytics. No cookies, no
@@ -151,35 +250,19 @@ export function AnalyticsDialog({ open, url, onClose }: AnalyticsDialogProps) {
           </p>
         ) : (
           <div className="flex flex-col gap-4">
-            {/* Scope selector: whole link, primary route, an alias, or the bio source */}
-            {scopes.length > 1 && (
-              <Select value={scope.key} onValueChange={setScopeKey}>
-                <SelectTrigger className="w-full sm:w-64">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {scopes.map((s) => (
-                    <SelectItem key={s.key} value={s.key}>
-                      {s.label}
-                      {s.key === "link"
-                        ? " · whole link"
-                        : s.key === "primary"
-                          ? " · primary"
-                          : s.key.startsWith("source:")
-                            ? ""
-                            : " · alias"}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
+            <Addresses
+              scopes={scopes}
+              selected={scope.key}
+              select={setScopeKey}
+              onQrCode={onQrCode}
+            />
 
             {/* Compact summary */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <SummaryTile
                 icon={<Pointer className="h-3 w-3" />}
                 label="Total clicks"
-                value={scope.totalClicks}
+                value={scope.lifetimeClicks}
               />
               <SummaryTile
                 icon={<Users className="h-3 w-3" />}
@@ -208,6 +291,14 @@ export function AnalyticsDialog({ open, url, onClose }: AnalyticsDialogProps) {
                 }
               />
             </div>
+
+            {scope.lifetimeClicks > scope.totalClicks && (
+              <p className="text-xs text-muted-foreground">
+                The charts cover {scope.totalClicks} of these{" "}
+                {scope.lifetimeClicks} clicks: older ones were counted without a
+                date.
+              </p>
+            )}
 
             {/* Recent trend */}
             <div className="flex items-center justify-between rounded-md border px-3 py-2">
@@ -271,9 +362,14 @@ export function AnalyticsDialog({ open, url, onClose }: AnalyticsDialogProps) {
         )}
 
         <DialogFooter>
+          {onEdit && (
+            <Button variant="outline" className="sm:mr-auto" onClick={onEdit}>
+              Edit link and aliases
+            </Button>
+          )}
           <Button asChild variant="outline">
             <a
-              href={`/api/export/analytics?shortCode=${url.short_code}`}
+              href={`/api/export/analytics?shortCode=${encodeURIComponent(shortCode)}`}
               download
             >
               <Download />

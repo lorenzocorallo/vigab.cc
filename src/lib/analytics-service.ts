@@ -546,9 +546,9 @@ export class AnalyticsService {
     const now = at ?? new Date()
 
     const urlRes = await this.pool.query(
-      `SELECT id, short_code FROM urls WHERE short_code = $1
+      `SELECT id, short_code, click_count FROM urls WHERE short_code = $1
        UNION ALL
-       SELECT u.id, u.short_code FROM url_aliases a
+       SELECT u.id, u.short_code, u.click_count FROM url_aliases a
        INNER JOIN urls u ON u.id = a.url_id
        WHERE a.alias_code = $1
        LIMIT 1`,
@@ -564,7 +564,7 @@ export class AnalyticsService {
 
     const [aliasRes, bucketRes, countryRes, dimensionRes] = await Promise.all([
       this.pool.query(
-        "SELECT id, alias_code FROM url_aliases WHERE url_id = $1 ORDER BY created_at",
+        "SELECT id, alias_code, click_count FROM url_aliases WHERE url_id = $1 ORDER BY created_at",
         [urlId]
       ),
       this.pool.query(
@@ -592,13 +592,34 @@ export class AnalyticsService {
     const countries = countryRes.rows as CountryRow[]
     const dimensions = dimensionRes.rows as DimensionRow[]
 
-    const scopeDefs: { key: string; aliasId: number; label: string }[] = [
-      { key: "link", aliasId: LINK_SCOPE, label: "All routes" },
-      { key: "primary", aliasId: PRIMARY_SCOPE, label: `/${primaryCode}` },
-      ...aliasRes.rows.map((r: { id: number; alias_code: string }) => ({
+    const aliases: { id: number; alias_code: string; click_count: number }[] =
+      aliasRes.rows
+    const linkClicks: number = urlRes.rows[0].click_count
+    const scopeDefs: {
+      key: string
+      aliasId: number
+      label: string
+      /** Known only for the link and its codes, not for the sources. */
+      lifetime?: number
+    }[] = [
+      {
+        key: "link",
+        aliasId: LINK_SCOPE,
+        label: "All addresses",
+        lifetime: linkClicks,
+      },
+      {
+        key: "primary",
+        aliasId: PRIMARY_SCOPE,
+        label: `/${primaryCode}`,
+        // Clicks of deleted aliases stay with the primary code.
+        lifetime: aliases.reduce((rest, a) => rest - a.click_count, linkClicks),
+      },
+      ...aliases.map((r) => ({
         key: r.alias_code,
         aliasId: r.id,
         label: `/${r.alias_code}`,
+        lifetime: r.click_count,
       })),
     ]
     for (const [source, scope] of Object.entries(SOURCE_SCOPES)) {
@@ -639,6 +660,7 @@ export class AnalyticsService {
         aliasId: def.aliasId,
         label: def.label,
         totalClicks,
+        lifetimeClicks: Math.max(totalClicks, def.lifetime ?? 0),
         uniqueToday,
         hourly: series("hour", hourFloor),
         daily: series("day", dayFloor),

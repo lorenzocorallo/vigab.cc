@@ -90,9 +90,3 @@ export async function editUrlAction(
     }
   }
 }
-
-export async function getAliasStatsDirect(urlId: number) {
-  await assertCanReadUrls()
-  const id = z.number().int().positive().parse(urlId)
-  return urlService.getAliasStats(id)
-}

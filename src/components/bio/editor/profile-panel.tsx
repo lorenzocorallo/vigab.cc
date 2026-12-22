@@ -51,7 +51,7 @@ export function ProfilePanel({
   close,
   addIcon,
   ...icons
-}: Omit<React.ComponentProps<typeof Order>, "counts"> & {
+}: Omit<React.ComponentProps<typeof Order>, "counts" | "id"> & {
   page: BioPagePutInput
   update: (change: Partial<BioPagePutInput>, tag?: string) => void
   close: () => void
@@ -170,7 +170,7 @@ export function ProfilePanel({
         </Group>
       )}
       <Group title="Icons under your name">
-        {icons.blocks.length > 0 && <Order {...icons} />}
+        {icons.blocks.length > 0 && <Order id="bio-icons" {...icons} />}
         <Button
           type="button"
           variant="outline"

@@ -42,6 +42,10 @@ export const URLRecord = z.object({
   og_image: z.string().nullable().default(null),
   /** Other destinations by country and device; the first match wins. */
   targets: z.array(linkTargetSchema).default([]),
+  /** Bio blocks that use this link. `page` is null for the main page. */
+  bio: z
+    .array(z.object({ page: z.string().nullable(), visible: z.boolean() }))
+    .default([]),
 })
 export const URLRecords = z.array(URLRecord)
 
@@ -52,19 +56,6 @@ export const AliasRecord = z.object({
   created_at: z.coerce.date(),
 })
 export const AliasRecords = z.array(AliasRecord)
-
-export const AliasStatsRow = z.object({
-  alias_code: z.string().max(25),
-  click_count: z.number().int().nonnegative(),
-  last_clicked_at: z.coerce.date().nullable(),
-  created_at: z.coerce.date(),
-})
-
-export const AliasStatsResult = z.object({
-  urlClickCount: z.number().int().nonnegative(),
-  urlLastClickedAt: z.coerce.date().nullable(),
-  aliases: z.array(AliasStatsRow),
-})
 
 export const ApiTokenRecord = z.object({
   id: z.number().int(),
@@ -82,8 +73,6 @@ export type UrlRecord = z.infer<typeof URLRecord>
 export type UrlRecords = z.infer<typeof URLRecords>
 export type AliasRecord = z.infer<typeof AliasRecord>
 export type AliasRecords = z.infer<typeof AliasRecords>
-export type AliasStatsRow = z.infer<typeof AliasStatsRow>
-export type AliasStatsResult = z.infer<typeof AliasStatsResult>
 
 // ── Analytics (privacy-preserving, aggregated) ───────────────────────────────
 
@@ -110,7 +99,10 @@ export const AnalyticsScope = z.object({
   // -3 = QR source, -2 = bio source, -1 = link, 0 = primary short_code, >0 = url_aliases.id
   aliasId: z.number().int(),
   label: z.string(),
+  /** Clicks in the charts and breakdowns below. */
   totalClicks: z.number().int().nonnegative(),
+  /** Every click ever, also from before the detailed counts existed. */
+  lifetimeClicks: z.number().int().nonnegative(),
   uniqueToday: z.number().int().nonnegative(),
   hourly: z.array(AnalyticsBucketPoint),
   daily: z.array(AnalyticsBucketPoint),
@@ -170,7 +162,8 @@ export const GetUrlsQueryParams = z.object({
   tag: z.string().optional(),
   // only links whose destination failed the last daily checks
   brokenOnly: queryFlag,
-  bio: z.enum(["included", "excluded"]).optional(),
+  // "included" is any use; "visible" and "hidden" tell whether visitors see it
+  bio: z.enum(["included", "excluded", "visible", "hidden"]).optional(),
 })
 
 export type PaginatedUrlsResponse = z.infer<typeof PaginatedUrlsResponse>

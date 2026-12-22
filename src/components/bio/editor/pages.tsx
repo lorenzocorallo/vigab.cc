@@ -1,8 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Loader2, Pencil, Plus, Trash2 } from "lucide-react"
+import { Loader2 } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
-import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -27,22 +26,23 @@ import { Field } from "./fields"
 
 const MAIN = "/"
 const pagesKey = ["bio-pages"]
-type Step = "create" | "rename" | "delete"
+export type PageStep = "create" | "rename" | "delete"
 
-/** Pick which page to edit, and add, rename or delete the others. */
+/** Picks which page to edit. The toolbar menu adds, renames and deletes. */
 export function Pages({
   slug,
   dirty,
-  writeBio,
+  step,
+  setStep,
   go,
 }: {
   slug: string | null
   /** Leaving now would lose changes. */
   dirty: boolean
-  writeBio: boolean
+  step: PageStep | null
+  setStep: (step: PageStep | null) => void
   go: (slug: string | null) => void
 }) {
-  const [step, setStep] = useState<Step | null>(null)
   const { data: pages } = useQuery({
     queryKey: pagesKey,
     queryFn: async () =>
@@ -52,7 +52,7 @@ export function Pages({
 
   return (
     <div
-      className="flex min-w-0 items-center gap-2 max-sm:w-full"
+      className="min-w-0 max-sm:flex-1"
       title={dirty ? "Save or undo your changes first" : undefined}
     >
       <Select
@@ -60,7 +60,7 @@ export function Pages({
         value={slug ?? MAIN}
         onValueChange={(value) => go(value === MAIN ? null : value)}
       >
-        <SelectTrigger aria-label="Page to edit" className="w-44 max-sm:flex-1">
+        <SelectTrigger aria-label="Page to edit" className="w-44 max-sm:w-full">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -75,38 +75,6 @@ export function Pages({
           ))}
         </SelectContent>
       </Select>
-      {writeBio && (
-        <>
-          <IconButton
-            variant="outline"
-            size="icon"
-            label="New page"
-            disabled={dirty || !pages?.length}
-            onClick={() => setStep("create")}
-          >
-            <Plus />
-          </IconButton>
-          {/* The main page has neither; they stay so that nothing moves. */}
-          <IconButton
-            variant="outline"
-            size="icon"
-            label="Change the address of this page"
-            disabled={dirty || !slug}
-            onClick={() => setStep("rename")}
-          >
-            <Pencil />
-          </IconButton>
-          <IconButton
-            variant="outline"
-            size="icon"
-            label="Delete this page"
-            disabled={!slug}
-            onClick={() => setStep("delete")}
-          >
-            <Trash2 />
-          </IconButton>
-        </>
-      )}
       <Dialog open={step !== null} onOpenChange={() => setStep(null)}>
         <DialogContent className="sm:max-w-md">
           {step && (
@@ -144,7 +112,7 @@ function PageForm({
   slug,
   done,
 }: {
-  step: Step
+  step: PageStep
   slug: string | null
   done: (slug: string | null) => void
 }) {

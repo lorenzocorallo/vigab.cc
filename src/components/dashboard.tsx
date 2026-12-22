@@ -65,10 +65,9 @@ import { useAllTags, useUrls } from "@/hooks/urls"
 import type { Role } from "@/lib/auth"
 import type { UrlRecord, UrlsQueryParams } from "@/lib/schemas"
 import { cn, getTagColor } from "@/lib/utils"
-import { AliasStatsDialog } from "./alias-stats-dialog"
 import { AnalyticsDialog } from "./analytics-dialog"
 import { ApiTokensDialog } from "./api-tokens-dialog"
-import { BioEditor, bioQuery } from "./bio/editor"
+import { BioEditor, type BioTarget, bioQuery } from "./bio/editor"
 import { CreateUrlDialog } from "./create-url-dialog"
 import { DeleteUrlDialog } from "./delete-url-dialog"
 import { EditUrlDialog } from "./edit-url-dialog"
@@ -94,11 +93,23 @@ export interface DashboardProps {
 export function Dashboard(props: DashboardProps) {
   const [bio, setBio] = useState(!props.readUrls)
   const [bioOpened, setBioOpened] = useState(!props.readUrls)
+  const [bioTarget, setBioTarget] = useState<BioTarget>()
   const [creating, setCreating] = useState(false)
   const client = useQueryClient()
   useEffect(() => {
     if (props.readBio) void client.prefetchQuery(bioQuery(props.readUrls))
   }, [client, props.readBio, props.readUrls])
+  const show = (next: boolean) => {
+    if (next) setBioOpened(true)
+    // The links stay mounted, so nothing else refreshes old data.
+    else if (bio)
+      for (const key of ["urls", "tags"])
+        void client.refetchQueries(
+          { queryKey: [key], type: "active", stale: true },
+          { cancelRefetch: false }
+        )
+    setBio(next)
+  }
   // Both sections stay mounted, so filters and drafts survive the switch.
   return (
     <div
@@ -108,27 +119,31 @@ export function Dashboard(props: DashboardProps) {
       <DashboardHeader
         {...props}
         bio={bio}
-        show={(next) => {
-          if (next) setBioOpened(true)
-          // The links stay mounted, so nothing else refreshes old data.
-          else if (bio)
-            for (const key of ["urls", "tags"])
-              void client.refetchQueries(
-                { queryKey: [key], type: "active", stale: true },
-                { cancelRefetch: false }
-              )
-          setBio(next)
-        }}
+        show={show}
         create={() => setCreating(true)}
       />
       {props.readUrls && (
         <div hidden={bio}>
-          <ShortLinks {...props} />
+          <ShortLinks
+            {...props}
+            openBio={
+              props.readBio
+                ? (url) => {
+                    setBioTarget({ urlId: url.id, page: url.bio[0].page })
+                    show(true)
+                  }
+                : undefined
+            }
+          />
         </div>
       )}
       {props.readBio && bioOpened && (
         <div hidden={!bio}>
-          <BioEditor {...props} />
+          <BioEditor
+            {...props}
+            target={bioTarget}
+            targetDone={() => setBioTarget(undefined)}
+          />
         </div>
       )}
       <CreateUrlDialog
@@ -313,7 +328,10 @@ function DashboardHeader({
   )
 }
 
-function ShortLinks({ writeUrls: canWrite }: DashboardProps) {
+function ShortLinks({
+  writeUrls: canWrite,
+  openBio,
+}: DashboardProps & { openBio?: (url: UrlRecord) => void }) {
   const [desktop, setDesktop] = useState(false)
   useEffect(() => {
     const media = window.matchMedia("(min-width: 64rem)")
@@ -359,10 +377,6 @@ function ShortLinks({ writeUrls: canWrite }: DashboardProps) {
   const [importOpen, setImportOpen] = useState(false)
   const [editing, setEditing] = useState<UrlRecord>()
   const [deleting, setDeleting] = useState<UrlRecord>()
-  const [aliasStatsDialog, setAliasStatsDialog] = useState<{
-    open: boolean
-    url?: UrlRecord
-  }>({ open: false })
   const [analyticsDialog, setAnalyticsDialog] = useState<{
     open: boolean
     url?: UrlRecord
@@ -450,7 +464,7 @@ function ShortLinks({ writeUrls: canWrite }: DashboardProps) {
     onEdit: setEditing,
     onQrCode: (url: UrlRecord) => setQrDialog({ open: true, url }),
     onToggleStar: handleToggleStar,
-    onAliases: (url: UrlRecord) => setAliasStatsDialog({ open: true, url }),
+    onBio: openBio,
     onAnalytics: (url: UrlRecord) => setAnalyticsDialog({ open: true, url }),
     onTag: handleTagFilter,
   }
@@ -483,20 +497,21 @@ function ShortLinks({ writeUrls: canWrite }: DashboardProps) {
             ...prev,
             page: 1,
             bio:
-              value === "included" || value === "excluded" ? value : undefined,
+              value === "all" ? undefined : (value as UrlsQueryParams["bio"]),
           }))
         }
       >
         <SelectTrigger
           aria-label="Filter by Bio usage"
-          className="w-full xl:w-32"
+          className="w-full xl:w-38"
         >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">All links</SelectItem>
-          <SelectItem value="included">In Bio</SelectItem>
-          <SelectItem value="excluded">Not in Bio</SelectItem>
+          <SelectItem value="visible">On your bio</SelectItem>
+          <SelectItem value="hidden">Hidden in bio</SelectItem>
+          <SelectItem value="excluded">Not in bio</SelectItem>
         </SelectContent>
       </Select>
       <div className="relative min-w-0 xl:w-44">
@@ -777,25 +792,22 @@ function ShortLinks({ writeUrls: canWrite }: DashboardProps) {
         }}
       />
 
-      <AliasStatsDialog
-        open={aliasStatsDialog.open}
-        url={aliasStatsDialog.url}
-        canWrite={canWrite}
-        onClose={() => setAliasStatsDialog({ open: false })}
-        onManageAliases={(url) => {
-          setAliasStatsDialog({ open: false })
-          setEditing(url)
-        }}
-        onQrCode={(url, aliasCode) => {
-          setAliasStatsDialog({ open: false })
-          setQrDialog({ open: true, url, aliasCode })
-        }}
-      />
-
       <AnalyticsDialog
         open={analyticsDialog.open}
-        url={analyticsDialog.url}
-        onClose={() => setAnalyticsDialog({ open: false })}
+        shortCode={analyticsDialog.url?.short_code}
+        onClose={() => setAnalyticsDialog((prev) => ({ ...prev, open: false }))}
+        onQrCode={(aliasCode) => {
+          setAnalyticsDialog({ open: false })
+          setQrDialog({ open: true, url: analyticsDialog.url, aliasCode })
+        }}
+        onEdit={
+          canWrite
+            ? () => {
+                setAnalyticsDialog({ open: false })
+                setEditing(analyticsDialog.url)
+              }
+            : undefined
+        }
       />
 
       <QrCodeDialog
