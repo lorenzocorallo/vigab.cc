@@ -353,9 +353,25 @@ const handler = createNextHandler(
 )
 
 /**
+ * `SameSite` cookies are also sent from other hosts of the same domain, so
+ * writes need their own check. Browsers without `Sec-Fetch-Site` (old ones, or
+ * plain HTTP) are held to the rule Next.js applies to Server Actions.
+ */
+function isOwnOrigin({ headers }: NextRequest): boolean {
+  const site = headers.get("sec-fetch-site")
+  if (site) return site === "same-origin" || site === "none"
+  const origin = headers.get("origin")
+  if (!origin) return true
+  const host =
+    headers.get("x-forwarded-host")?.split(",")[0].trim() || headers.get("host")
+  return URL.canParse(origin) && new URL(origin).host === host
+}
+
+/**
  * ts-rest parses and validates the request body before invoking any route
  * handler. Reject unauthenticated callers up front so anonymous requests
- * cannot trigger body parsing on mutating methods.
+ * cannot trigger body parsing on mutating methods. Callers identified by the
+ * session cookie (or the local admin bypass) must also come from this site.
  */
 async function guardedHandler(request: NextRequest): Promise<Response> {
   const ctx = await getAuthContext()
@@ -363,6 +379,12 @@ async function guardedHandler(request: NextRequest): Promise<Response> {
     return Response.json(UNAUTHENTICATED_RESPONSE.body, {
       status: UNAUTHENTICATED_RESPONSE.status,
     })
+  }
+  if (!verifiedCaller.getStore() && !isOwnOrigin(request)) {
+    return Response.json(
+      { error: "Cross-origin requests are not allowed" },
+      { status: 403 }
+    )
   }
   return handler(request)
 }
@@ -386,10 +408,4 @@ function withToken(next: (request: NextRequest) => Promise<Response>) {
 
 const mutate = withToken(guardedHandler)
 export const GET = withToken(handler)
-export {
-  mutate as DELETE,
-  handler as OPTIONS,
-  mutate as PATCH,
-  mutate as POST,
-  mutate as PUT,
-}
+export { mutate as DELETE, mutate as PATCH, mutate as POST, mutate as PUT }

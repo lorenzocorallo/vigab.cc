@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbopack -p 6111",
+    "dev": "next dev --turbopack -H 127.0.0.1 -p 6111",
     "build": "next build --turbopack",
     "build:analyze": "ANALYZE=true SKIP_ENV_VALIDATION=true next build",
     "start": "next start",
@@ -34,7 +34,6 @@
     "@radix-ui/react-tabs": "^1.1.13",
     "@radix-ui/react-toggle": "^1.1.10",
     "@radix-ui/react-tooltip": "^1.2.8",
-    "@scalar/nextjs-api-reference": "^0.8.23",
     "@t3-oss/env-nextjs": "^0.13.8",
     "@tanstack/react-query": "^5.90.5",
     "@ts-rest/core": "3.52.1",

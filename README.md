@@ -63,7 +63,10 @@ That makes the codebase easy to inspect, change, and operate.
 - **Broken links** — A daily job finds destinations that stopped answering and
   marks them in the dashboard.
 - **CSV** — Export links and daily statistics, and import up to 500 links at a
-  time.
+  time. Exports do not contain passwords, so the import skips links that had one
+  until you fill in a `password` column, and links with no clicks left. Text cells that start like a
+  spreadsheet formula (`=`, `+`, `-`, `@`) are exported with a leading
+  apostrophe, which the import removes.
 - **API-first design** — Browse and try the REST API at `/api`; consume its
   generated OpenAPI document at `/openapi.json`.
 
@@ -111,12 +114,14 @@ OIDC_URL=https://auth.vigab.cc
 OIDC_CLIENT_ID=...
 # Optional: omit for public PKCE clients, set for confidential clients
 OIDC_CLIENT_SECRET=...
-SESSION_SECRET=replace-with-at-least-32-random-characters
+# Required for sign-in. Generate each secret with: openssl rand -base64 48
+SESSION_SECRET=
 SESSION_TTL_DAYS=1
-ANALYTICS_HASH_SECRET=replace-with-a-different-long-random-secret
+# Optional: a different secret for the visitor hashes of the analytics
+ANALYTICS_HASH_SECRET=
 
 # Daily check of broken links, sent by Vercel Cron as a bearer token
-CRON_SECRET=replace-with-at-least-16-random-characters
+CRON_SECRET=
 
 # Optional: a token without scopes, for more GitHub requests (stars on the bio)
 # GITHUB_TOKEN=
@@ -128,8 +133,10 @@ Then start the development server:
 pnpm dev
 ```
 
-Open `http://localhost:6111`. With a valid database configuration, the
-application creates and updates its required tables on startup.
+Open `http://localhost:6111`. The development server listens only on this
+machine; to reach it from the local network, run `pnpm dev -H 0.0.0.0`. With a
+valid database configuration, the application creates and updates its required
+tables on startup.
 
 `DATABASE_URL` can be used instead of `DB_URL`; component-based PostgreSQL
 variables (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, and `DB_NAME`) are also
@@ -151,12 +158,25 @@ The `/admin` dashboard, Server Actions, and `/api` routes authenticate via OpenI
 Connect (`openid-client` with PKCE `S256` and `iron-session` encrypted cookies).
 Callback URLs default to `https://<DOMAIN>/auth/openiddict` (or
 `http://localhost:6111/auth/openiddict` locally). Access is granted only by
-an explicit policy: `ALLOWED_EMAILS` (comma-separated; these accounts receive
-`admin` when no `ROLE_*` variables are set) and/or `ROLE_*` variables
-(`ROLE_ADMIN`, `ROLE_URLS`, `ROLE_BIO`, `ROLE_VIEWER` read from `ROLES_CLAIM`,
-default `groups`). With neither, signed-in users receive no role. Roles are
-resolved at sign-in, so a role removed in the IdP stops working when the
-session expires (`SESSION_TTL_DAYS`, default 1).
+an explicit policy: `ALLOWED_EMAILS` and/or `ALLOWED_SUBS` (comma-separated;
+these accounts receive `admin` when no `ROLE_*` variables are set) and/or
+`ROLE_*` variables (`ROLE_ADMIN`, `ROLE_URLS`, `ROLE_BIO`, `ROLE_VIEWER` read
+from `ROLES_CLAIM`, default `groups`). An account must be on every allowlist that
+is set and, with `ROLE_*`, also in a matching group. With no policy at all,
+signed-in users receive no role.
+
+`ALLOWED_SUBS` holds OIDC `sub` values. Use it when you share the IdP with other
+people: the email claim is not a stable identifier, because it can change or be
+unverified, while `sub` always means the same account. Read your own `sub` at
+`/session` while signed in.
+
+Roles are resolved at sign-in, so a role removed in the IdP stops working when
+the session expires (`SESSION_TTL_DAYS`, default 1). An account removed from
+`ALLOWED_EMAILS` or `ALLOWED_SUBS` loses access as soon as the new value is
+deployed. To end all sessions at once, change `SESSION_SECRET`.
+
+Example secrets (values starting with `replace-with`) count as not configured:
+sign-in stays closed until you set a real `SESSION_SECRET`.
 
 For local dashboard work without an IdP, set both `NODE_ENV=development` and
 `ALLOW_ANONYMOUS_LOCAL_ADMIN=true`. This development-only opt-in bypasses the
@@ -253,7 +273,7 @@ npx -y mcp-remote@0.19.0 https://vigab.cc/api/mcp 3334 \
 ## Commands
 
 ```bash
-pnpm dev                 # Start development server on port 6111
+pnpm dev                 # Start development server on 127.0.0.1:6111
 pnpm build               # Create a production build
 pnpm start               # Serve the production build
 pnpm check               # Run Biome checks
@@ -275,6 +295,19 @@ initialized database and never run schema changes. To prepare a separate
 preview database, run `pnpm db:migrate` with its environment loaded.
 Docker and local development still initialize the database at startup.
 
+Tell the app which proxy faces your visitors, because it cannot find out by
+itself (see [Behind a proxy](#behind-a-proxy)):
+
+| Setup | `GEO_COUNTRY_HEADER` | `CLIENT_IP_HEADER` |
+| --- | --- | --- |
+| Vercel alone, or Cloudflare as DNS only | `x-vercel-ip-country` | leave unset |
+| Cloudflare proxy in front of Vercel | `cf-ipcountry` | `cf-connecting-ip` |
+
+In the second setup, visitors who reach the deployment without Cloudflare, for
+example at its `*.vercel.app` address, can write both headers themselves. Close
+that way in, for example with a Vercel Firewall rule that accepts only
+Cloudflare's addresses.
+
 The redirect handler uses the Next.js Data Cache for successful lookups.
 Changes made through the app invalidate the affected codes. GET requests
 schedule counters and analytics after the response. HEAD requests return
@@ -284,11 +317,39 @@ the same redirect without recording a visit.
 
 ```bash
 pnpm docker:build
-docker run --env-file .env.local -p 6111:6111 tmsu-cc
+docker run --env-file .env.local -p 127.0.0.1:6111:6111 tmsu-cc
 ```
 
 Keep `DOMAIN`, the OIDC callback URL (`/auth/openiddict`), and the public
 deployment URL aligned.
+
+### Behind a proxy
+
+**Run the container behind a reverse proxy that overwrites or appends
+`X-Forwarded-For`, and make the proxy the only way to reach it.** The command
+above publishes the port on the local machine only; a proxy that runs in another
+container needs a shared Docker network instead. The app uses the visitor's
+address to limit password attempts and to estimate unique visitors. A container
+exposed directly cannot tell visitors apart, because each of them can write any
+address in `X-Forwarded-For`, and no setting can fix that.
+
+| Setup | What to set |
+| --- | --- |
+| One reverse proxy (Caddy, nginx, Traefik) | Nothing: the app uses the last `X-Forwarded-For` entry, the one your proxy wrote. nginx writes it only with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. |
+| A CDN or load balancer, then a reverse proxy | `CLIENT_IP_HEADER` with the header in which the first one writes the visitor's address. Without it, the last entry is the address of the CDN, and its visitors share one limit. |
+| Cloudflare proxy or Tunnel, with or without a reverse proxy | `CLIENT_IP_HEADER=cf-connecting-ip` and `GEO_COUNTRY_HEADER=cf-ipcountry`. Accept connections only from Cloudflare. |
+
+- When `CLIENT_IP_HEADER` is set, the app reads nothing else, and takes the first
+  value if the header holds a list. Name only a header that your proxy always
+  overwrites, not one it appends to.
+- If that header is missing from the requests, for example because of a typing
+  mistake, all visitors count as one address: five wrong passwords from anyone
+  block a protected link for everybody until the 15-minute window ends, and
+  unique visitors are told apart only by their browser.
+- Without `GEO_COUNTRY_HEADER`, the app reads `CF-IPCountry` and then
+  `X-Vercel-IP-Country`. If neither platform is in front, a visitor can send
+  them and choose their own country: make the reverse proxy remove both, or set
+  `GEO_COUNTRY_HEADER` to a header that it writes.
 
 ## Security and privacy notes
 
