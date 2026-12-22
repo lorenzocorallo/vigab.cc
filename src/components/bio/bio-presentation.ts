@@ -277,7 +277,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
     surface: "#ffffff",
     border: "#cfdae6",
     text: "#071226",
-    muted: "#44546a",
+    muted: "#35445a",
     look: {
       header: "classic",
       background: "orbs",
@@ -311,7 +311,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
     surface: "#141c26",
     border: "#33404e",
     text: "#f5fbfd",
-    muted: "#c4d1da",
+    muted: "#dbe6ec",
     look: {
       header: "classic",
       background: "spheres",
@@ -336,6 +336,23 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       corners: "round",
       font: "display",
       depth: "tilt",
+    },
+  },
+  ticket: {
+    label: "Ticket",
+    accent: "#d02a1c",
+    background: "#ffcb1f",
+    surface: "#fffaec",
+    border: "#d9c48b",
+    text: "#1b1408",
+    muted: "#54430f",
+    look: {
+      header: "poster",
+      background: "plain",
+      cards: "ticket",
+      corners: "soft",
+      font: "condensed",
+      depth: "flat",
     },
   },
 }
@@ -460,7 +477,7 @@ export const BIO_OTHER_PALETTES: Record<ThemeName, Palette> = {
     surface: "#0b4468",
     border: "#3a6a90",
     text: "#f8fafc",
-    muted: "#c3d3e4",
+    muted: "#dae6f1",
   },
   bento: {
     accent: "#f4f4f5",
@@ -485,6 +502,14 @@ export const BIO_OTHER_PALETTES: Record<ThemeName, Palette> = {
     border: "#4b3a30",
     text: "#fff4ec",
     muted: "#d8c1b3",
+  },
+  ticket: {
+    accent: "#ffcb1f",
+    background: "#14110a",
+    surface: "#2b2516",
+    border: "#4d4228",
+    text: "#fff5d6",
+    muted: "#d3c49a",
   },
 }
 

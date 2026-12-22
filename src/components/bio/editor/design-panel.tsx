@@ -42,6 +42,7 @@ const lookOptions = {
     ["glass", "Glass"],
     ["liquid", "Liquid glass"],
     ["slab", "3D slab"],
+    ["ticket", "Ticket"],
     ["neon", "Neon"],
     ["pop", "Pop"],
   ],
