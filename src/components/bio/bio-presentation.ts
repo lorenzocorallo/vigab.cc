@@ -25,8 +25,16 @@ type Palette = {
   text: string
   muted: string
 }
+/** How the editor sorts the themes. */
+export const THEME_GROUPS = {
+  calm: "Calm",
+  bold: "Bold",
+  depth: "Glass and 3D",
+} as const
+export type ThemeGroup = keyof typeof THEME_GROUPS
 type Theme = Palette & {
   label: string
+  group: ThemeGroup
   /** What each "auto" style option means in this theme. */
   look: { [K in BioLookKey]: Exclude<BioStyle[K], "auto"> }
 }
@@ -34,6 +42,7 @@ type Theme = Palette & {
 export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   "minimal-dark": {
     label: "Midnight",
+    group: "calm",
     accent: "#b8e3d3",
     background: "#101113",
     surface: "#1b1c20",
@@ -51,6 +60,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   "clean-light": {
     label: "Daylight",
+    group: "calm",
     accent: "#2f5bea",
     background: "#f6f7f9",
     surface: "#ffffff",
@@ -68,6 +78,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   "warm-editorial": {
     label: "Editorial",
+    group: "calm",
     accent: "#176b5d",
     background: "#f5f1e8",
     surface: "#fffaf0",
@@ -85,6 +96,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   "frosted-glass": {
     label: "Frosted",
+    group: "depth",
     accent: "#9dbcff",
     background: "#0d1530",
     surface: "#39436b",
@@ -102,6 +114,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   "neo-brutal": {
     label: "Brutal",
+    group: "bold",
     accent: "#ff6b4a",
     background: "#fff1cf",
     surface: "#ffffff",
@@ -119,6 +132,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   terminal: {
     label: "Terminal",
+    group: "bold",
     accent: "#5dff8f",
     background: "#080c09",
     surface: "#0f1611",
@@ -136,6 +150,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   synthwave: {
     label: "Synthwave",
+    group: "bold",
     accent: "#ff6fb1",
     background: "#150a2c",
     surface: "#241447",
@@ -153,6 +168,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   forest: {
     label: "Forest",
+    group: "calm",
     accent: "#e5bd5b",
     background: "#0f1f19",
     surface: "#183027",
@@ -170,6 +186,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   ember: {
     label: "Ember",
+    group: "bold",
     accent: "#ff3b5c",
     background: "#4a0412",
     surface: "#64091c",
@@ -187,6 +204,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   liquid: {
     label: "Liquid",
+    group: "depth",
     accent: "#8b7bff",
     background: "#0b0a1f",
     surface: "#262350",
@@ -204,6 +222,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   horizon: {
     label: "Horizon",
+    group: "bold",
     accent: "#ff8a4c",
     background: "#12071f",
     surface: "#1f0f33",
@@ -221,6 +240,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   headline: {
     label: "Headline",
+    group: "bold",
     accent: "#ff4a1c",
     background: "#f1eee6",
     surface: "#fbf9f4",
@@ -238,6 +258,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   pearl: {
     label: "Pearl",
+    group: "depth",
     accent: "#e2569b",
     background: "#fbf4f8",
     surface: "#ffffff",
@@ -255,6 +276,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   ambient: {
     label: "Ambient",
+    group: "calm",
     accent: "#f0e6d8",
     background: "#0f0f12",
     surface: "#26262b",
@@ -272,6 +294,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   polinetwork: {
     label: "PoliNetwork",
+    group: "depth",
     accent: "#1a66d6",
     background: "#eff4f9",
     surface: "#ffffff",
@@ -289,6 +312,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   bento: {
     label: "Bento",
+    group: "calm",
     accent: "#18181b",
     background: "#ffffff",
     surface: "#ffffff",
@@ -306,6 +330,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   "liquid-glass": {
     label: "Liquid glass",
+    group: "depth",
     accent: "#5eead4",
     background: "#05090f",
     surface: "#141c26",
@@ -323,6 +348,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   spatial: {
     label: "3D",
+    group: "depth",
     accent: "#241009",
     background: "#ff7a3d",
     surface: "#fff3ea",
@@ -340,6 +366,7 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   ticket: {
     label: "Ticket",
+    group: "bold",
     accent: "#d02a1c",
     background: "#ffcb1f",
     surface: "#fffaec",

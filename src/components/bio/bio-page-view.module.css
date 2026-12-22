@@ -2709,7 +2709,12 @@
     background:
       linear-gradient(
         color-mix(in srgb, var(--bio-text) 88%, var(--bio-accent)) 12%,
-        color-mix(in srgb, var(--bio-text) 45%, var(--bio-accent)) 52%,
+        color-mix(
+            in srgb,
+            var(--bio-text) calc(45% + var(--light) * 25%),
+            var(--bio-accent)
+          )
+          52%,
         var(--bio-text) 54%,
         color-mix(in srgb, var(--bio-text) 62%, var(--bio-accent)) 92%
       )

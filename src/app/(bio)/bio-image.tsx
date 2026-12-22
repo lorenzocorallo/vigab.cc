@@ -8,6 +8,7 @@ import { getBioPageCached } from "@/lib/bio-cache"
 import { localizeBio, pickLanguage } from "@/lib/bio-language"
 import { bioPath, PREVIEW_SIZE } from "@/lib/bio-seo"
 import { bioService } from "@/lib/bio-service"
+import { ImageScene, imageBackground } from "./bio-image-art"
 
 const PHOTO = 300
 const RADIUS = { circle: PHOTO / 2, squircle: 76, square: 0 }
@@ -55,6 +56,7 @@ export async function bioImage(slug: string | null, lang: string | null) {
     style: { ...page.style, scheme: "theme" },
   })
   const colors = look.vars as Record<string, string>
+  const background = look.attributes["data-background"]
   // A custom background derives its secondary color with color-mix(), which the
   // renderer does not understand.
   const muted = page.style.base_color
@@ -77,12 +79,22 @@ export async function bioImage(slug: string | null, lang: string | null) {
         width: "100%",
         height: "100%",
         padding: "0 80px",
-        background: colors["--bio-background"],
+        backgroundColor: colors["--bio-background"],
+        ...imageBackground(
+          background,
+          colors["--bio-accent"],
+          colors["--bio-text"]
+        ),
         color: colors["--bio-text"],
         borderBottom: `20px solid ${colors["--bio-accent"]}`,
         fontFamily: "Noto Sans",
       }}
     >
+      <ImageScene
+        background={background}
+        accent={colors["--bio-accent"]}
+        base={colors["--bio-background"]}
+      />
       <div
         style={{
           display: "flex",
