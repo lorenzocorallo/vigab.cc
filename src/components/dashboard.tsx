@@ -73,6 +73,7 @@ import { DeleteUrlDialog } from "./delete-url-dialog"
 import { EditUrlDialog } from "./edit-url-dialog"
 import { IconButton } from "./icon-button"
 import { ImportLinksDialog } from "./import-links-dialog"
+import { LINK_QUERIES } from "./link-status"
 import { PaginationControls } from "./pagination"
 import { QrCodeDialog } from "./qr-code-dialog"
 import { Badge } from "./ui/badge"
@@ -156,7 +157,7 @@ export function Dashboard(props: DashboardProps) {
 }
 
 function refreshLinks(client: QueryClient) {
-  for (const key of ["urls", "tags", "analytics"])
+  for (const key of LINK_QUERIES)
     void client.invalidateQueries({ queryKey: [key] })
 }
 
