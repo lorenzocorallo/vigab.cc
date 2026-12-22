@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 pnpm install                 # install dependencies (pnpm@10.18.1 required)
-pnpm dev                     # Next dev/Turbopack on port 6111
+pnpm dev                     # Next dev/Turbopack on 127.0.0.1:6111 (LAN: pnpm dev -H 0.0.0.0)
 pnpm build                   # production build
 pnpm check                   # Biome lint/format check
 pnpm check:fix               # apply Biome fixes
@@ -47,6 +47,8 @@ src/app/(bio)/p/[slug]/page.tsx      other bio pages; /<slug> redirects here
 src/app/(bio)/public-page.tsx        what every public bio page shares
 src/app/sitemap.ts, robots.ts        published bio pages only
 ```
+
+The script of the `/api` docs page is pinned to an exact version with Subresource Integrity: to update it, change `SCALAR_VERSION` and `SCALAR_INTEGRITY` in `route.tsx` together, as its comment explains.
 
 ### Library
 
@@ -109,7 +111,9 @@ Schema changes go in `DATABASE_BOOTSTRAP_SQL` in `db-schema.ts` as idempotent SQ
 
 ## Authentication and authorization
 
-OIDC with PKCE `S256` (`openid-client` v6) and encrypted cookies (`iron-session` v9, default TTL 1 day via `SESSION_TTL_DAYS`) in `src/lib/auth.ts`. Supports both public and confidential clients (`OIDC_CLIENT_SECRET` optional), and maps `ROLES_CLAIM` (default `groups`) onto `admin`, `urls`, `bio`, and `viewer` roles. `ALLOWED_EMAILS` restricts which accounts can receive any role (and grants `admin` when no `ROLE_*` variables are set); with neither configured nobody receives a role. Roles are stored in the session at sign-in, so the TTL bounds how long a role revoked in the IdP keeps working.
+OIDC with PKCE `S256` (`openid-client` v6) and encrypted cookies (`iron-session` v9, default TTL 1 day via `SESSION_TTL_DAYS`) in `src/lib/auth.ts`. Supports both public and confidential clients (`OIDC_CLIENT_SECRET` optional), and maps `ROLES_CLAIM` (default `groups`) onto `admin`, `urls`, `bio`, and `viewer` roles. `ALLOWED_EMAILS` restricts which accounts can receive any role (and grants `admin` when no `ROLE_*` variables are set); `ALLOWED_SUBS` is the same gate on the OIDC `sub`, and both must match when both are set. With no policy configured nobody receives a role. Roles are stored in the session at sign-in, so the TTL bounds how long a role revoked in the IdP keeps working; the two allowlists are checked again on every request (`getSessionRoles()`). There is no server-side session list: changing `SESSION_SECRET` ends all sessions.
+
+`isPlaceholderSecret()` makes published example secrets count as not configured, where they are used and not in `env.ts`, so redirects keep working. Mutating `/api/*` requests identified by the session cookie must come from this site (`isOwnOrigin()` in the REST route); API tokens and MCP calls are exempt.
 
 For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` while `NODE_ENV=development`. Both conditions are required; in production `/admin`, Server Actions (`src/lib/actions.ts`), and `/api/*` (`src/app/api/[...ts-rest]/route.ts`) always require an authenticated session with the appropriate `urls:read` / `urls:write` permissions and fail closed if OIDC is unconfigured.
 
@@ -137,7 +141,7 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 
 ## Analytics
 
-`AnalyticsService` (singleton `analyticsService`) is the only path for recording and querying clicks. It uses HMAC-SHA256 keyed with `ANALYTICS_HASH_SECRET` (falls back to `SESSION_SECRET`) to produce a daily rotating visitor hash — no cookies, no fingerprinting. `geo.ts` extracts the country from `CF-IPCountry` (or similar headers).
+`AnalyticsService` (singleton `analyticsService`) is the only path for recording and querying clicks. It uses HMAC-SHA256 keyed with `ANALYTICS_HASH_SECRET` (falls back to `SESSION_SECRET`) to produce a daily rotating visitor hash — no cookies, no fingerprinting. `geo.ts` reads the country from `GEO_COUNTRY_HEADER`, else `CF-IPCountry`, then `X-Vercel-IP-Country`; each is trustworthy only behind the platform that writes it. Get the visitor's address only through `extractIp()` in `request-ip.ts`.
 
 `lifetimeClicks` of a scope comes from the counters on `urls`/`url_aliases` and includes clicks older than the buckets; `totalClicks` is what the charts cover. `AnalyticsDialog` is the only place for the clicks of a link, its aliases and its sources.
 
@@ -159,10 +163,10 @@ Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `r
 
 - Required for dashboard/API access (unless local anonymous dev bypass is active): `OIDC_URL`, `OIDC_CLIENT_ID`, `SESSION_SECRET` (min 32 chars). They are optional in the `env.ts` schema so builds and public redirects work without them; `/admin`, `/api`, and Server Actions fail closed at runtime when any is missing.
 - Optional OIDC/roles: `OIDC_CLIENT_SECRET`, `OIDC_SCOPE` (default `openid profile email`), `OIDC_REDIRECT_URI`, `SESSION_TTL_DAYS` (default `1`), `ROLES_CLAIM` (default `groups`), `ROLE_ADMIN`, `ROLE_URLS`, `ROLE_BIO`, `ROLE_VIEWER`.
-- Access policy (at least one required to sign in): `ALLOWED_EMAILS` (comma-separated), `ROLE_*`.
+- Access policy (at least one required to sign in): `ALLOWED_EMAILS` (comma-separated), `ALLOWED_SUBS` (comma-separated OIDC `sub` values), `ROLE_*`. Operators read their own `sub` at `/session` while signed in. Recommend `ALLOWED_SUBS` when the IdP is shared with other people, because the email claim is not a stable identifier.
 - Domain/port: `DOMAIN` (default `vigab.cc`), `PORT` (default `6111`).
 - Database: `DB_URL` or `DATABASE_URL`; or component vars (default `DB_PORT=5432`).
-- Optional: `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `CRON_SECRET` (min 16 chars; `/api/cron/*` answers 401 without it), `GITHUB_TOKEN` (raises the rate limit for stars on repository cards), `GEO_COUNTRY_HEADER`.
+- Optional: `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `CRON_SECRET` (min 16 chars; `/api/cron/*` answers 401 without it), `GITHUB_TOKEN` (raises the rate limit for stars on repository cards), `CLIENT_IP_HEADER` (header with the visitor's address, used exclusively; unset means `X-Forwarded-For`, its last entry outside Vercel), `GEO_COUNTRY_HEADER` (header of the proxy that faces the visitor, used exclusively).
 
 ## Conventions
 

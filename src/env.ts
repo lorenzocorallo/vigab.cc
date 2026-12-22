@@ -50,11 +50,14 @@ export const env = createEnv({
     OIDC_SCOPE: z.string().default("openid profile email"),
     OIDC_REDIRECT_URI: z.string().url().optional(),
 
-    // Access policy. At least one of ALLOWED_EMAILS or ROLE_* must be set,
+    // Access policy. At least one of these or ROLE_* must be set,
     // otherwise signed-in users receive no role (fail closed).
     // ALLOWED_EMAILS: comma-separated, case-insensitive. When set, only these
     // emails can receive a role; without ROLE_* they receive `admin`.
     ALLOWED_EMAILS: z.string().min(1).optional(),
+    // ALLOWED_SUBS: comma-separated OIDC `sub` values. An extra gate that works
+    // the same way; when both are set, both must match.
+    ALLOWED_SUBS: z.string().min(1).optional(),
     // Optional OIDC claim -> role mapping (ready for URLs + Bio Pages).
     ROLES_CLAIM: z.string().min(1).default("groups"),
     ROLE_ADMIN: z.string().min(1).optional(),
@@ -73,11 +76,18 @@ export const env = createEnv({
     // Optional: raises GitHub's limit of 60 requests an hour per address, for
     // the stars on repository cards. A token without any scope is enough.
     GITHUB_TOKEN: z.string().min(1).optional(),
+    // Optional: the request header in which a trusted proxy/CDN writes the
+    // visitor's IP address (e.g. "cf-connecting-ip"). When set it is used
+    // EXCLUSIVELY, so visitors without it all count as one address for the
+    // password limit. Name only a header the proxy always overwrites. Unset:
+    // X-Forwarded-For (its last entry outside Vercel), else X-Real-IP.
+    CLIENT_IP_HEADER: z.string().optional(),
     // Optional override for the request header a trusted proxy/CDN uses to
     // expose the visitor's country (e.g. "cf-ipcountry"). When set it is used
-    // EXCLUSIVELY (no fallback to other, client-settable headers). Leave unset
-    // to trust the built-in edge headers (Cloudflare/Vercel). Country-level
-    // only — never city/GPS.
+    // EXCLUSIVELY (no fallback to other, client-settable headers). Set it to
+    // the header of the proxy that faces the visitor: when unset, a visitor
+    // can send "cf-ipcountry" unless Cloudflare proxies the domain.
+    // Country-level only — never city/GPS.
     GEO_COUNTRY_HEADER: z.string().optional(),
   },
 
@@ -101,6 +111,7 @@ export const env = createEnv({
     OIDC_SCOPE: process.env.OIDC_SCOPE,
     OIDC_REDIRECT_URI: process.env.OIDC_REDIRECT_URI,
     ALLOWED_EMAILS: process.env.ALLOWED_EMAILS,
+    ALLOWED_SUBS: process.env.ALLOWED_SUBS,
     ROLES_CLAIM: process.env.ROLES_CLAIM,
     ROLE_ADMIN: process.env.ROLE_ADMIN,
     ROLE_URLS: process.env.ROLE_URLS,
@@ -109,6 +120,7 @@ export const env = createEnv({
     ANALYTICS_HASH_SECRET: process.env.ANALYTICS_HASH_SECRET,
     CRON_SECRET: process.env.CRON_SECRET,
     GITHUB_TOKEN: process.env.GITHUB_TOKEN,
+    CLIENT_IP_HEADER: process.env.CLIENT_IP_HEADER,
     GEO_COUNTRY_HEADER: process.env.GEO_COUNTRY_HEADER,
   },
 

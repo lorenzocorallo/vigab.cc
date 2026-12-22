@@ -22,7 +22,7 @@ documentation.
 
 ```bash
 pnpm install                 # install dependencies
-pnpm dev                     # Next dev/Turbopack on port 6111
+pnpm dev                     # Next dev/Turbopack on 127.0.0.1:6111 (LAN: pnpm dev -H 0.0.0.0)
 pnpm build                   # production build/Turbopack
 pnpm start                   # serve the production build
 pnpm check                   # Biome check (the package script has no path)
@@ -117,9 +117,11 @@ Role mapping from `ROLES_CLAIM` (default `groups`) supports `admin`, `urls`,
 `bio`, and `viewer` via `ROLE_ADMIN`, `ROLE_URLS`, `ROLE_BIO`, and
 `ROLE_VIEWER`. `ALLOWED_EMAILS` (comma-separated, case-insensitive) restricts
 which accounts can receive any role; without `ROLE_*` variables those accounts
-receive `admin`. With neither configured, signed-in users receive no role
-(fail closed). Roles are stored in the session at sign-in, so the session TTL
-bounds how long a role revoked in the IdP keeps working.
+receive `admin`. `ALLOWED_SUBS` is the same gate on the OIDC `sub`; both must
+match when both are set. With no policy configured, signed-in users receive no
+role (fail closed). Roles are stored in the session at sign-in, so the session
+TTL bounds how long a role revoked in the IdP keeps working; the two allowlists
+are checked again on every request. Changing `SESSION_SECRET` ends all sessions.
 
 In production, `/admin`, all Server Actions in `src/lib/actions.ts`, and all
 `/api/*` handlers in `src/app/api/[...ts-rest]/route.ts` fail closed if OIDC or
@@ -173,13 +175,13 @@ configuration. `src/env.ts` verifies the actual names and defaults:
   `1`), `ROLES_CLAIM` (default `groups`), `ROLE_ADMIN`, `ROLE_URLS`,
   `ROLE_BIO`, `ROLE_VIEWER`.
 - Access policy (at least one required to sign in): `ALLOWED_EMAILS`,
-  `ROLE_*`.
+  `ALLOWED_SUBS`, `ROLE_*`.
 - Domain/port: `DOMAIN` (default `vigab.cc`), `PORT` (default `6111`),
   `NODE_ENV` (`development` or `production`).
 - Database: `DB_URL` or `DATABASE_URL`; alternatively the optional component
   variables above (`DB_PORT` defaults to `5432`).
 - Analytics / geo: `ANALYTICS_HASH_SECRET` (falls back to `SESSION_SECRET`),
-  `GEO_COUNTRY_HEADER`.
+  `CLIENT_IP_HEADER`, `GEO_COUNTRY_HEADER`.
 
 Never commit `.env`, `.env.local`, credentials, OAuth secrets, or database URLs.
 
