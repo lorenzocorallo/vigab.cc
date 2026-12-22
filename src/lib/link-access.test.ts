@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { linkState, resolveLinkWindow, windowState } from "./link-access"
-import { accessChanges, accessDraft } from "./link-access-draft"
+import { accessChanges, accessDraft, accessProblem } from "./link-access-draft"
 import { resetDatabase } from "./test-postgres"
 import { PASSWORD_ATTEMPTS, UrlService } from "./url-service"
 
@@ -50,13 +50,43 @@ describe("online window", () => {
     const saved = accessDraft()
     expect(accessChanges(saved, saved)).toEqual({})
     expect(
-      accessChanges({ ...saved, onlineFor: 60, maxClicks: "1" }, saved)
-    ).toEqual({ expires_in_minutes: 60, max_clicks: 1 })
+      accessChanges(
+        {
+          ...saved,
+          availability: { from: null, until: later(60) },
+          maxClicks: "1",
+        },
+        saved
+      )
+    ).toEqual({ expires_at: later(60).toISOString(), max_clicks: 1 })
+    // Turning off leaves the time to the server, whatever the dates say.
+    expect(
+      accessChanges(
+        { ...saved, off: true, availability: { from: null, until: now } },
+        saved
+      )
+    ).toEqual({ expires_in_minutes: 0 })
     const limited = { ...saved, maxClicks: "5", fallbackUrl: "https://a.b" }
     expect(accessChanges(saved, limited)).toEqual({
       max_clicks: null,
       fallback_url: null,
     })
+  })
+})
+
+describe("settings that cannot be saved", () => {
+  const draft = accessDraft()
+  it("explains the problem before sending anything", () => {
+    expect(accessProblem(draft)).toBeNull()
+    expect(
+      accessProblem({
+        ...draft,
+        availability: { from: later(60), until: later(30) },
+      })
+    ).toMatch(/after the start/)
+    expect(accessProblem({ ...draft, maxClicks: "0" })).toMatch(/click limit/)
+    expect(accessProblem({ ...draft, maxClicks: "1.5" })).toMatch(/whole/)
+    expect(accessProblem({ ...draft, fallbackUrl: "nope" })).toMatch(/fallback/)
   })
 })
 
