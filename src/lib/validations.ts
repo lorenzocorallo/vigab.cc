@@ -170,11 +170,20 @@ export const createTokenSchema = z
   .strict()
 export type CreateTokenInput = z.infer<typeof createTokenSchema>
 
+/** Per request. The dashboard adds them one at a time, so this is ample. */
+export const MAX_LINK_ITEMS = 100
+const newAliases = z
+  .array(newShortCodeValidator)
+  .max(MAX_LINK_ITEMS, `Add at most ${MAX_LINK_ITEMS} aliases at a time`)
+const newTags = z
+  .array(tagValidator)
+  .max(MAX_LINK_ITEMS, `Add at most ${MAX_LINK_ITEMS} tags at a time`)
+
 export const createUrlSchema = linkSettingsSchema.extend({
   url: destinationSchema,
   shortCode: newShortCodeValidator.optional(),
-  aliases: z.array(newShortCodeValidator).optional(),
-  tags: z.array(tagValidator).optional(),
+  aliases: newAliases.optional(),
+  tags: newTags.optional(),
 })
 
 export type CreateUrlInput = z.infer<typeof createUrlSchema>
@@ -188,10 +197,10 @@ export const editUrlSchema = z.object({
   is_starred: z.boolean().optional(),
   /** New primary code: a new code, or one of the link's aliases. */
   shortCode: shortCodeValidator.optional(),
-  addAliases: z.array(newShortCodeValidator).optional(),
+  addAliases: newAliases.optional(),
   /** Codes that stop working; may include the primary code being replaced. */
   removeCodes: z.array(z.string()).optional(),
-  addTags: z.array(tagValidator).optional(),
+  addTags: newTags.optional(),
   removeTags: z.array(z.string()).optional(),
   settings: linkSettingsSchema.optional(),
 })
