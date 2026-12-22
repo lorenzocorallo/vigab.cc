@@ -141,6 +141,8 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 
 `AnalyticsService` (singleton `analyticsService`) is the only path for recording and querying clicks. It uses HMAC-SHA256 keyed with `ANALYTICS_HASH_SECRET` (falls back to `SESSION_SECRET`) to produce a daily rotating visitor hash — no cookies, no fingerprinting. `geo.ts` extracts the country from `CF-IPCountry` (or similar headers).
 
+The visitor hash includes the client-chosen User-Agent, so at most `MAX_DAILY_VISITORS` (10,000) hashes are stored per link scope or bio page and day. Past that clicks and views still count, but unique counts stay at the limit. The check reads the unique count of the day inside the recording statement: keep that count at least as high as the number of stored hashes.
+
 `lifetimeClicks` of a scope comes from the counters on `urls`/`url_aliases` and includes clicks older than the buckets; `totalClicks` is what the charts cover. `AnalyticsDialog` is the only place for the clicks of a link, its aliases and its sources.
 
 Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `resetDatabase()` in `src/lib/test-postgres.ts`, which loads the real `DATABASE_BOOTSTRAP_SQL`.

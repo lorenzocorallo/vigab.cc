@@ -44,6 +44,12 @@ const PURGE_PROBABILITY = 0.02
 // Referer header, so the rest is added up as "Other".
 export const MAX_REFERRERS = 50
 
+// Visitor hashes kept per link scope (or bio page) and day. The hash includes
+// the User-Agent, which anyone can change, so the rows need a limit. Past it
+// clicks still count, but nobody new is recognized: the unique count stays at
+// the limit. Requests that arrive together can exceed it by a few rows.
+export const MAX_DAILY_VISITORS = 10_000
+
 // ── Pure, side-effect-free helpers (unit-testable without a database) ─────────
 
 /** UTC calendar date as `YYYY-MM-DD`. The dedup hash rotates on this value. */
@@ -239,7 +245,13 @@ export class AnalyticsService {
        ), fresh AS (
          INSERT INTO daily_unique_click_dedup
            (url_id, alias_id, bucket_date, daily_visitor_hash)
-         SELECT $1, alias_id, $4, visitor_hash FROM scopes
+         SELECT $1, alias_id, $4, visitor_hash FROM scopes s
+         -- The unique count of the day is never lower than its number of hashes.
+         WHERE COALESCE((
+           SELECT unique_estimated_count FROM click_analytics_buckets
+           WHERE url_id = $1 AND alias_id = s.alias_id
+             AND bucket_type = $8::text AND bucket_start = $9::timestamptz
+         ), 0) < ${MAX_DAILY_VISITORS}
          ON CONFLICT DO NOTHING RETURNING alias_id
        ), countries AS (
          INSERT INTO click_country_analytics
@@ -335,7 +347,12 @@ export class AnalyticsService {
       })
       await this.pool.query(
         `WITH fresh AS (
-           INSERT INTO bio_page_view_dedup VALUES ($1, $2, $3)
+           INSERT INTO bio_page_view_dedup
+           SELECT $1::int, $2::date, $3
+           WHERE COALESCE((
+             SELECT unique_estimated_count FROM bio_page_views
+             WHERE page_id = $1 AND bucket_date = $2
+           ), 0) < ${MAX_DAILY_VISITORS}
            ON CONFLICT DO NOTHING RETURNING 1
          ), dimensions AS (
            INSERT INTO bio_view_dimensions

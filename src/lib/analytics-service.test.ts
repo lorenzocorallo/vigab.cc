@@ -5,6 +5,7 @@ import {
   BIO_SCOPE,
   computeDailyVisitorHash,
   LINK_SCOPE,
+  MAX_DAILY_VISITORS,
   PRIMARY_SCOPE,
 } from "./analytics-service"
 import type { AnalyticsResult } from "./schemas"
@@ -342,6 +343,54 @@ describe("AnalyticsService.recordClick", () => {
        WHERE sequencename LIKE 'click%' OR sequencename LIKE 'daily%'`
     )
     expect(sequences.rows).toEqual([])
+  })
+
+  it("stops storing visitor hashes at the daily limit of a scope", async () => {
+    const click = (userAgent: string, aliasId = PRIMARY_SCOPE, at = D1) =>
+      ctx.service.recordClick({
+        urlId: ctx.urlId,
+        aliasId,
+        ip: RAW_IP,
+        userAgent,
+        country: "US",
+        at,
+      })
+    const hashes = async (aliasId: number, day = "2026-07-18") => {
+      const { rows } = await ctx.pool.query(
+        `SELECT COUNT(*)::int AS n FROM daily_unique_click_dedup
+         WHERE url_id = $1 AND alias_id = $2 AND bucket_date = $3`,
+        [ctx.urlId, aliasId, day]
+      )
+      return rows[0].n
+    }
+    await click("first")
+    // One place left for the primary code and for the whole link.
+    await ctx.pool.query(
+      `UPDATE click_analytics_buckets SET unique_estimated_count = $1
+       WHERE bucket_type = 'day'`,
+      [MAX_DAILY_VISITORS - 1]
+    )
+    for (const userAgent of ["second", "third", "fourth"])
+      await click(userAgent)
+
+    let result = await ctx.service.getAnalytics("abc", D1)
+    for (const id of [PRIMARY_SCOPE, LINK_SCOPE]) {
+      expect(scopeOf(result, id)).toMatchObject({
+        totalClicks: 4,
+        uniqueToday: MAX_DAILY_VISITORS,
+        countries: [{ countryCode: "US", clicks: 4 }],
+      })
+      expect(await hashes(id)).toBe(2)
+    }
+
+    // The limit is per scope and day: an alias and tomorrow start from zero.
+    await click("fifth", ctx.aliasId)
+    await click("sixth", PRIMARY_SCOPE, D2)
+    result = await ctx.service.getAnalytics("abc", D1)
+    expect(scopeOf(result, ctx.aliasId).uniqueToday).toBe(1)
+    expect(await hashes(ctx.aliasId)).toBe(1)
+    expect(await hashes(LINK_SCOPE)).toBe(2)
+    expect(await hashes(LINK_SCOPE, "2026-07-19")).toBe(1)
   })
 
   it("stores no time finer than the bucket, also after a merge", async () => {
