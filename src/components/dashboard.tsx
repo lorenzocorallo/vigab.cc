@@ -158,56 +158,40 @@ function DashboardHeader({
   ]
   return (
     <header className="flex items-center justify-between gap-4 max-md:flex-col">
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-4">
         <Image
           src={logo}
           alt="PoliNetwork Logo"
-          className="h-16 w-16 rounded-md bg-white p-2"
+          className="size-10 rounded-md bg-white p-1.5 sm:size-12"
         />
-        <div className="flex flex-col gap-1">
-          <h1 className="text-3xl font-bold">{env.NEXT_PUBLIC_DOMAIN}</h1>
-          <nav
-            aria-label="Dashboard"
-            className="flex w-fit items-center gap-1 rounded-lg bg-muted p-1"
-          >
-            {sections.map(({ value, label }) => {
-              const current = (value === "bio") === bio
-              return (
-                <Button
-                  key={value}
-                  size="sm"
-                  aria-pressed={current}
-                  variant={current ? "default" : "ghost"}
-                  onClick={() => show(value === "bio")}
-                >
-                  {label}
-                </Button>
-              )
-            })}
-          </nav>
-        </div>
+        <h1 className="text-2xl font-bold leading-none sm:text-3xl">
+          {env.NEXT_PUBLIC_DOMAIN}
+        </h1>
+        <nav
+          aria-label="Dashboard"
+          className="flex w-fit items-center gap-1 rounded-lg bg-muted p-1"
+        >
+          {sections.map(({ value, label }) => {
+            const current = (value === "bio") === bio
+            return (
+              <Button
+                key={value}
+                size="sm"
+                aria-pressed={current}
+                variant={current ? "default" : "ghost"}
+                onClick={() => show(value === "bio")}
+              >
+                {label}
+              </Button>
+            )
+          })}
+        </nav>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {!writeUrls && !writeBio && (
           <Badge variant="secondary" className="text-xs uppercase">
             {userRole} · Read-only
           </Badge>
-        )}
-        {authEnabled && (
-          <IconButton
-            asChild
-            size="icon-lg"
-            variant="outline"
-            label={
-              user
-                ? `Logout (${user.email || user.name} · ${userRole})`
-                : "Logout"
-            }
-          >
-            <a href="/auth/logout">
-              <LogOut />
-            </a>
-          </IconButton>
         )}
         <IconButton
           asChild
@@ -243,6 +227,22 @@ function DashboardHeader({
             <Plus />
             <span>New short link</span>
           </Button>
+        )}
+        {authEnabled && (
+          <IconButton
+            asChild
+            size="icon-lg"
+            variant="outline"
+            label={
+              user
+                ? `Logout (${user.email || user.name} · ${userRole})`
+                : "Logout"
+            }
+          >
+            <a href="/auth/logout">
+              <LogOut />
+            </a>
+          </IconButton>
         )}
       </div>
       <ApiTokensDialog open={tokensOpen} onOpenChange={setTokensOpen} />
