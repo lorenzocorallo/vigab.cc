@@ -144,6 +144,20 @@ describe("UrlService (PostgreSQL)", () => {
     expect(byAlias.al1.last_clicked_at).toBeInstanceOf(Date)
     expect(byAlias.al2.click_count).toBe(0)
     expect(byAlias.al2.last_clicked_at).toBeNull()
+
+    // An alias of another link, or the wrong code, credits nothing.
+    const other = await ctx.service.createShortUrl("https://b.test", "other")
+    const { aliasId } = aliasTarget
+    for (const [code, target] of [
+      ["al1", { urlId: other.id, aliasId }],
+      ["al1", { urlId: 9999, aliasId }],
+      ["al2", { urlId: created.id, aliasId }],
+    ] as const)
+      expect(await ctx.service.incrementClickCountByTarget(code, target)).toBe(
+        false
+      )
+    expect(await storedClicks(ctx.pool, created.id)).toEqual(stats)
+    expect((await storedClicks(ctx.pool, other.id)).urlClickCount).toBe(0)
   })
 
   it("supports getAllUrls pagination, search, starred, tag filters, and sorting", async () => {

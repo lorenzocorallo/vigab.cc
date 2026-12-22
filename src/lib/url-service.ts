@@ -1,8 +1,14 @@
 import { nanoid } from "nanoid"
 import type { Pool, PoolClient } from "pg"
+import { ZodError } from "zod"
 import { toBioError } from "./bio-service"
 import { getPool } from "./db"
-import { BROKEN_AFTER, type LinkAccess, resolveLinkWindow } from "./link-access"
+import {
+  BROKEN_AFTER,
+  type LinkAccess,
+  LinkWindowError,
+  resolveLinkWindow,
+} from "./link-access"
 import type { LinkPreview } from "./link-pages"
 import { hashPassword, verifyPassword } from "./password"
 import {
@@ -56,12 +62,28 @@ export const PASSWORD_ATTEMPTS = { perVisitor: 5, perLink: 100 }
 /** Attempts at drawing an unused generated code before giving up. */
 const GENERATED_CODE_ATTEMPTS = 5
 
+/** A link cannot be saved as asked. The message is written for the caller. */
 export class LinkEditError extends Error {}
 
 export class BioLinkMergeForbiddenError extends LinkEditError {
   constructor() {
     super("You need permission to edit Bio blocks to merge this short link.")
   }
+}
+
+/**
+ * The message to show when saving a link failed because of what was asked, or
+ * null when the failure is ours. Never show the message of any other error: it
+ * can come from the database or its driver.
+ */
+export function expectedLinkError(error: unknown): string | null {
+  if (error instanceof ZodError) return error.issues[0].message
+  if (error instanceof LinkEditError || error instanceof LinkWindowError)
+    return error.message
+  // unique_violation: another request took the code after we checked it.
+  if ((error as { code?: unknown } | null)?.code === "23505")
+    return "That code has just been taken. Choose another one."
+  return null
 }
 
 export class UrlService {
@@ -86,7 +108,7 @@ export class UrlService {
     if (customShortCode) {
       shortCode = newShortCodeValidator.parse(customShortCode)
       if (await this.codeExists(shortCode)) {
-        throw new Error(
+        throw new LinkEditError(
           "Short code already exists. Please choose a different one."
         )
       }
@@ -140,7 +162,9 @@ export class UrlService {
       const code = this.generateCode()
       if (!(await this.codeExists(code))) return code
     }
-    throw new Error("Could not generate a unique short code. Please retry.")
+    throw new LinkEditError(
+      "Could not generate a unique short code. Please retry."
+    )
   }
 
   /** Existence check across primary codes, aliases and bio page addresses. */
@@ -168,7 +192,7 @@ export class UrlService {
          WHERE a.alias_code = $1
          LIMIT 1
        )
-       SELECT m.*, t.tags, a.aliases
+       SELECT m.*, t.tags, a.aliases, ${bioUses("m.id")}
        FROM matched m
        LEFT JOIN (
          SELECT url_id, array_agg(tag_name ORDER BY tag_name) AS tags
@@ -545,11 +569,14 @@ export class UrlService {
       return (result.rowCount ?? 0) > 0
     }
 
+    // Lock the link before its alias, like every write that changes both;
+    // the opposite order can deadlock with a promotion, merge or delete.
     const result = await this.pool.query(
-      `WITH alias_hit AS (
+      `WITH link AS (SELECT id FROM urls WHERE id = $1 FOR UPDATE),
+       alias_hit AS (
          UPDATE url_aliases
          SET click_count = click_count + 1, last_clicked_at = CURRENT_TIMESTAMP
-         WHERE id = $2 AND url_id = $1 AND alias_code = $3
+         WHERE id = $2 AND url_id = (SELECT id FROM link) AND alias_code = $3
          RETURNING url_id
        )
        UPDATE urls SET click_count = click_count + 1, last_clicked_at = CURRENT_TIMESTAMP
@@ -592,18 +619,17 @@ export class UrlService {
   // ── Tag methods ────────────────────────────────────────────────────────────
 
   async addTag(urlId: number, tagName: string): Promise<void> {
-    await this.pool.query(
-      "INSERT INTO url_tags (url_id, tag_name) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    await this.changeAndTouch(
+      "INSERT INTO url_tags (url_id, tag_name) SELECT id, $2 FROM link ON CONFLICT DO NOTHING",
       [urlId, tagName.trim()]
     )
   }
 
   async removeTag(urlId: number, tagName: string): Promise<boolean> {
-    const result = await this.pool.query(
-      "DELETE FROM url_tags WHERE url_id = $1 AND tag_name = $2",
+    return this.changeAndTouch(
+      "DELETE FROM url_tags WHERE url_id = (SELECT id FROM link) AND tag_name = $2",
       [urlId, tagName]
     )
-    return (result.rowCount ?? 0) > 0
   }
 
   async getTagsForUrl(urlId: number): Promise<string[]> {
@@ -634,6 +660,10 @@ export class UrlService {
         urlId,
         aliasCode,
         allowBioLinkMerge
+      )
+      await client.query(
+        "UPDATE urls SET updated_at = CURRENT_TIMESTAMP WHERE id = $1",
+        [urlId]
       )
       await client.query("COMMIT")
       return affectedCodes
@@ -950,11 +980,10 @@ export class UrlService {
   }
 
   async removeAlias(urlId: number, aliasCode: string): Promise<boolean> {
-    const result = await this.pool.query(
-      "DELETE FROM url_aliases WHERE url_id = $1 AND alias_code = $2",
+    return this.changeAndTouch(
+      "DELETE FROM url_aliases WHERE url_id = (SELECT id FROM link) AND alias_code = $2",
       [urlId, aliasCode]
     )
-    return (result.rowCount ?? 0) > 0
   }
 
   async getAliasesForUrl(urlId: number): Promise<string[]> {
@@ -1208,6 +1237,25 @@ export class UrlService {
     } finally {
       client.release()
     }
+  }
+
+  /**
+   * Run one `change` to a tag or alias of the link `$1`, and mark the link as
+   * updated if a row changed. `change` must take the id from `link`, so that
+   * the link is locked first, like in every other write.
+   */
+  private async changeAndTouch(
+    change: string,
+    params: [urlId: number, value: string]
+  ): Promise<boolean> {
+    const result = await this.pool.query(
+      `WITH link AS (SELECT id FROM urls WHERE id = $1 FOR UPDATE),
+       changed AS (${change} RETURNING url_id)
+       UPDATE urls SET updated_at = CURRENT_TIMESTAMP
+       WHERE id IN (SELECT url_id FROM changed)`,
+      params
+    )
+    return (result.rowCount ?? 0) > 0
   }
 
   /**
