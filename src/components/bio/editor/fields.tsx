@@ -1,13 +1,9 @@
-import {
-  ChevronDown,
-  ImagePlus,
-  Loader2,
-  RotateCcw,
-  Trash2,
-} from "lucide-react"
+import { ArrowLeft, ImagePlus, Loader2, RotateCcw, Trash2 } from "lucide-react"
 import Image from "next/image"
 import { type ReactNode, useId, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { ColorPicker } from "@/components/ui/color-picker"
+import { Disclosure } from "@/components/ui/disclosure"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { BIO_ICON_KEYS, type BioIconKey } from "@/lib/bio-icon-keys"
@@ -15,6 +11,33 @@ import { BIO_ICONS } from "@/lib/bio-icons"
 import { cn } from "@/lib/utils"
 import { isAllowedImageUrl } from "@/lib/validations"
 import { uploadImage } from "./api"
+
+/** Top of a panel: back on the left, title in the middle, actions right. */
+export function PanelHeader({
+  title,
+  close,
+  children,
+}: {
+  title: string
+  close: () => void
+  children?: ReactNode
+}) {
+  return (
+    <div className="grid h-9 grid-cols-[1fr_auto_1fr] items-center gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="justify-self-start"
+        onClick={close}
+      >
+        <ArrowLeft /> Back
+      </Button>
+      <h2 className="truncate text-sm font-semibold">{title}</h2>
+      <div className="flex gap-1 justify-self-end">{children}</div>
+    </div>
+  )
+}
 
 export function Group({
   title,
@@ -24,34 +47,23 @@ export function Group({
   children: ReactNode
 }) {
   return (
-    <section className="space-y-4 border-t pt-5 first:border-0 first:pt-0">
+    <section className="space-y-4 border-t pt-5 first-of-type:border-0 first-of-type:pt-0">
       <h3 className="text-sm font-semibold">{title}</h3>
       {children}
     </section>
   )
 }
 
-/** Settings most people never need, one click away. */
-export function More({
-  title,
-  summary,
-  children,
-}: {
+/** A `Disclosure` that continues the list of groups. */
+export function More(props: {
   title: string
   summary?: ReactNode
   children: ReactNode
 }) {
   return (
-    <details className="group border-t pt-1">
-      <summary className="-mx-2 flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-2 text-sm font-semibold outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
-        {title}
-        <span className="ml-auto flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
-          {summary}
-        </span>
-        <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
-      </summary>
-      <div className="space-y-4 pt-3 pb-1">{children}</div>
-    </details>
+    <div className="border-t pt-2">
+      <Disclosure className="space-y-4 pt-3" {...props} />
+    </div>
   )
 }
 
@@ -68,7 +80,7 @@ export function Field({
 }) {
   const id = useId()
   return (
-    <div className="space-y-1.5">
+    <div className="min-w-0 space-y-1.5">
       <div className="flex items-baseline justify-between gap-2">
         <label htmlFor={id} className="text-sm text-muted-foreground">
           {label}
@@ -98,7 +110,7 @@ export function SwitchField({
 }) {
   const id = useId()
   return (
-    <div className="flex items-center justify-between gap-4">
+    <div className="flex min-h-9 items-center justify-between gap-4">
       <label htmlFor={id} className="min-w-0 text-sm">
         {label}
         {hint && (
@@ -129,13 +141,13 @@ export function Choice<T extends string>({
     <fieldset className="min-w-0 space-y-1.5">
       <legend className="text-sm text-muted-foreground">{label}</legend>
       <div
-        className="grid gap-1.5"
+        className="grid gap-2"
         style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
       >
         {options.map((option) => (
           <label
             key={option.value}
-            className="flex min-h-10 min-w-0 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border px-1.5 py-1.5 text-center text-xs transition-colors hover:bg-accent has-checked:border-primary has-checked:bg-primary/15 has-checked:ring-1 has-checked:ring-primary has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:cursor-not-allowed"
+            className="flex min-h-9 min-w-0 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-md border bg-input/10 p-1.5 text-center text-xs font-medium transition-colors hover:bg-accent has-checked:border-primary has-checked:bg-primary/20 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:cursor-not-allowed"
           >
             <input
               type="radio"
@@ -189,12 +201,10 @@ export function ColorField({
       {(id) => (
         <div className="space-y-2">
           <div className="flex items-center gap-2">
-            <input
-              type="color"
-              aria-label={`${label} picker`}
-              className="h-9 w-11 shrink-0 cursor-pointer rounded-md border bg-transparent p-1"
+            <ColorPicker
+              label={label}
               value={value ?? fallback}
-              onChange={(e) => onChange(e.target.value)}
+              onChange={onChange}
             />
             <Input
               id={id}
@@ -213,7 +223,7 @@ export function ColorField({
             />
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="icon"
               aria-label={resetLabel}
               title={resetLabel}
@@ -223,7 +233,7 @@ export function ColorField({
               <RotateCcw />
             </Button>
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex justify-between px-0.5">
             {swatches.map((color) => (
               <button
                 key={color}
@@ -274,8 +284,8 @@ export function ImageField({
 
   return (
     <div className="space-y-1.5">
-      <span className="text-sm text-muted-foreground">{label}</span>
-      <div className="flex items-center gap-2">
+      <span className="block text-sm text-muted-foreground">{label}</span>
+      <div className="relative">
         <label
           htmlFor={id}
           onDragOver={(e) => {
@@ -289,7 +299,7 @@ export function ImageField({
             upload(e.dataTransfer.files[0])
           }}
           className={cn(
-            "flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border border-dashed p-3 transition-colors hover:bg-accent has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50",
+            "flex min-w-0 cursor-pointer items-center gap-3 rounded-lg border border-dashed p-3 transition-colors hover:bg-accent has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50",
             over && "border-primary bg-primary/15"
           )}
         >
@@ -336,6 +346,7 @@ export function ImageField({
             type="button"
             variant="ghost"
             size="icon"
+            className="absolute top-1/2 right-3 -translate-y-1/2"
             aria-label={`Remove ${label.toLowerCase()}`}
             onClick={() => onChange(null)}
           >

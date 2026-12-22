@@ -1,7 +1,7 @@
 "use client"
 
 import { SiGithub as Github } from "@icons-pack/react-simple-icons"
-import { useQueryClient } from "@tanstack/react-query"
+import { type QueryClient, useQueryClient } from "@tanstack/react-query"
 import {
   Download,
   FileCodeCorner,
@@ -57,10 +57,10 @@ import { BioEditor, bioQuery } from "./bio/editor"
 import { CreateUrlDialog } from "./create-url-dialog"
 import { DeleteUrlDialog } from "./delete-url-dialog"
 import { EditUrlDialog } from "./edit-url-dialog"
+import { IconButton } from "./icon-button"
 import { ImportLinksDialog } from "./import-links-dialog"
 import { PaginationControls } from "./pagination"
 import { QrCodeDialog } from "./qr-code-dialog"
-import { TagChip } from "./tag-chip"
 import { Badge } from "./ui/badge"
 import { Toggle } from "./ui/toggle"
 import { MobileRow, UrlRecordRow } from "./url-record-row"
@@ -79,68 +79,178 @@ export interface DashboardProps {
 export function Dashboard(props: DashboardProps) {
   const [bio, setBio] = useState(!props.readUrls)
   const [bioOpened, setBioOpened] = useState(!props.readUrls)
+  const [creating, setCreating] = useState(false)
   const client = useQueryClient()
   useEffect(() => {
     if (props.readBio) void client.prefetchQuery(bioQuery(props.readUrls))
   }, [client, props.readBio, props.readUrls])
-  const navigation = (
-    <nav
-      aria-label="Dashboard"
-      className="flex w-fit items-center gap-1 rounded-lg bg-muted p-1"
-    >
-      {props.readUrls && (
-        <Button
-          size="sm"
-          aria-pressed={!bio}
-          variant={bio ? "ghost" : "default"}
-          onClick={() => setBio(false)}
-        >
-          Short Links
-        </Button>
-      )}
-      {props.readBio && (
-        <Button
-          size="sm"
-          aria-pressed={bio}
-          variant={bio ? "default" : "ghost"}
-          onClick={() => {
-            setBioOpened(true)
-            setBio(true)
-          }}
-        >
-          Bio
-        </Button>
-      )}
-      {bio && props.authEnabled && (
-        <Button asChild variant="ghost" className="ml-auto">
-          <a href="/auth/logout">Logout</a>
-        </Button>
-      )}
-    </nav>
-  )
+  // Both sections stay mounted, so filters and drafts survive the switch.
   return (
-    <>
-      {bio && <div className="container mx-auto px-6 pt-5">{navigation}</div>}
+    <div
+      data-dashboard
+      className="container mx-auto flex flex-col gap-6 p-3 sm:p-6"
+    >
+      <DashboardHeader
+        {...props}
+        bio={bio}
+        show={(next) => {
+          if (next) setBioOpened(true)
+          // The links stay mounted, so nothing else refreshes old data.
+          else if (bio)
+            for (const key of ["urls", "tags"])
+              void client.refetchQueries(
+                { queryKey: [key], type: "active", stale: true },
+                { cancelRefetch: false }
+              )
+          setBio(next)
+        }}
+        create={() => setCreating(true)}
+      />
+      {props.readUrls && (
+        <div hidden={bio}>
+          <ShortLinks {...props} />
+        </div>
+      )}
       {props.readBio && bioOpened && (
         <div hidden={!bio}>
           <BioEditor {...props} />
         </div>
       )}
-      {!bio && props.readUrls && (
-        <ShortLinks navigation={navigation} {...props} />
-      )}
-    </>
+      <CreateUrlDialog
+        open={creating}
+        onOpenChange={setCreating}
+        onSuccess={() => {
+          refreshLinks(client)
+          setCreating(false)
+        }}
+      />
+    </div>
   )
 }
 
-function ShortLinks({
-  navigation,
+function refreshLinks(client: QueryClient) {
+  for (const key of ["urls", "tags", "analytics"])
+    void client.invalidateQueries({ queryKey: [key] })
+}
+
+/** The same in every section, so nothing at the top moves between them. */
+function DashboardHeader({
+  bio,
+  show,
+  create,
+  readUrls,
+  readBio,
+  writeUrls,
+  writeBio,
   user,
   userRole = "admin",
-  writeUrls: canWrite,
   manageTokens,
   authEnabled = true,
-}: DashboardProps & { navigation: React.ReactNode }) {
+}: DashboardProps & {
+  bio: boolean
+  show: (bio: boolean) => void
+  create: () => void
+}) {
+  const [tokensOpen, setTokensOpen] = useState(false)
+  const sections = [
+    ...(readUrls ? [{ value: "links", label: "Short Links" }] : []),
+    ...(readBio ? [{ value: "bio", label: "Bio" }] : []),
+  ]
+  return (
+    <header className="flex items-center justify-between gap-4 max-md:flex-col">
+      <div className="flex items-center gap-4">
+        <Image
+          src={logo}
+          alt="PoliNetwork Logo"
+          className="h-16 w-16 rounded-md bg-white p-2"
+        />
+        <div className="flex flex-col gap-1">
+          <h1 className="text-3xl font-bold">{env.NEXT_PUBLIC_DOMAIN}</h1>
+          <nav
+            aria-label="Dashboard"
+            className="flex w-fit items-center gap-1 rounded-lg bg-muted p-1"
+          >
+            {sections.map(({ value, label }) => {
+              const current = (value === "bio") === bio
+              return (
+                <Button
+                  key={value}
+                  size="sm"
+                  aria-pressed={current}
+                  variant={current ? "default" : "ghost"}
+                  onClick={() => show(value === "bio")}
+                >
+                  {label}
+                </Button>
+              )
+            })}
+          </nav>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {!writeUrls && !writeBio && (
+          <Badge variant="secondary" className="text-xs uppercase">
+            {userRole} · Read-only
+          </Badge>
+        )}
+        {authEnabled && (
+          <IconButton
+            asChild
+            size="icon-lg"
+            variant="outline"
+            label={
+              user
+                ? `Logout (${user.email || user.name} · ${userRole})`
+                : "Logout"
+            }
+          >
+            <a href="/auth/logout">
+              <LogOut />
+            </a>
+          </IconButton>
+        )}
+        <IconButton
+          asChild
+          size="icon-lg"
+          variant="outline"
+          label="Source code on GitHub"
+        >
+          <a
+            href="https://github.com/viganogabriele/vigab.cc"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Github />
+          </a>
+        </IconButton>
+        <IconButton asChild variant="outline" size="icon-lg" label="API docs">
+          <Link href="/api" target="_blank" rel="noopener noreferrer">
+            <FileCodeCorner />
+          </Link>
+        </IconButton>
+        {manageTokens && (
+          <IconButton
+            size="icon-lg"
+            variant="outline"
+            label="API tokens"
+            onClick={() => setTokensOpen(true)}
+          >
+            <KeyRound />
+          </IconButton>
+        )}
+        {writeUrls && (
+          <Button size="lg" onClick={create}>
+            <Plus />
+            <span>New short link</span>
+          </Button>
+        )}
+      </div>
+      <ApiTokensDialog open={tokensOpen} onOpenChange={setTokensOpen} />
+    </header>
+  )
+}
+
+function ShortLinks({ writeUrls: canWrite }: DashboardProps) {
   const [desktop, setDesktop] = useState(false)
   useEffect(() => {
     const media = window.matchMedia("(min-width: 64rem)")
@@ -172,10 +282,7 @@ function ShortLinks({
   )
   const { tags: allTags } = useAllTags()
   const client = useQueryClient()
-  const refresh = () => {
-    for (const key of ["urls", "tags", "analytics"])
-      void client.invalidateQueries({ queryKey: [key] })
-  }
+  const refresh = () => refreshLinks(client)
 
   // Deleting the last row of the last page leaves it empty: step back.
   const lastPage = Math.max(1, pagination?.totalPages ?? 1)
@@ -186,8 +293,6 @@ function ShortLinks({
     )
   }, [pagination, updating, lastPage])
 
-  const [createDialogOpen, setCreateDialogOpen] = useState(false)
-  const [tokensOpen, setTokensOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [editing, setEditing] = useState<UrlRecord>()
   const [deleting, setDeleting] = useState<UrlRecord>()
@@ -285,82 +390,7 @@ function ShortLinks({
   }
 
   return (
-    <div className="container mx-auto p-3 sm:p-6 space-y-6">
-      <div className="flex justify-between gap-4 items-center max-md:flex-col">
-        <div className="flex items-center gap-4">
-          <Image
-            src={logo}
-            alt="PoliNetwork Logo"
-            className="h-16 w-16 bg-white rounded-md p-2"
-          />
-          <div className="flex flex-col gap-1">
-            <h1 className="text-3xl font-bold">{env.NEXT_PUBLIC_DOMAIN}</h1>
-            {navigation}
-          </div>
-        </div>
-        <div className="flex justify-end gap-2 flex-wrap items-center">
-          {!canWrite && (
-            <Badge variant="secondary" className="uppercase text-xs">
-              {userRole} · Read-only
-            </Badge>
-          )}
-          {authEnabled && (
-            <Button
-              asChild
-              size="icon-lg"
-              variant="outline"
-              title={
-                user
-                  ? `Logout (${user.email || user.name} · ${userRole})`
-                  : "Logout"
-              }
-            >
-              <a href="/auth/logout" aria-label="Logout">
-                <LogOut />
-              </a>
-            </Button>
-          )}
-          <Button asChild size="icon-lg" variant="outline">
-            <a
-              href="https://github.com/viganogabriele/vigab.cc"
-              title="https://github.com/viganogabriele/vigab.cc"
-              aria-label="vigab.cc github repository by Gabriele Viganò"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <Github />
-            </a>
-          </Button>
-          <Button asChild variant="outline" size="icon-lg" title="API Docs">
-            <Link
-              href="/api"
-              aria-label="API Docs"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <FileCodeCorner />
-            </Link>
-          </Button>
-          {manageTokens && (
-            <Button
-              size="icon-lg"
-              variant="outline"
-              title="API tokens"
-              aria-label="API tokens"
-              onClick={() => setTokensOpen(true)}
-            >
-              <KeyRound />
-            </Button>
-          )}
-          {canWrite && (
-            <Button size="lg" onClick={() => setCreateDialogOpen(true)}>
-              <Plus />
-              <span>New short link</span>
-            </Button>
-          )}
-        </div>
-      </div>
-
+    <>
       <Card>
         <CardHeader className="max-md:flex max-md:flex-col max-sm:px-3">
           <CardTitle>Your links</CardTitle>
@@ -396,7 +426,7 @@ function ShortLinks({
         <CardContent className="space-y-4 max-sm:px-3">
           {/* Filters */}
           <div className="flex gap-2 items-center max-xl:flex-col">
-            <div className="relative flex-1 max-xl:w-full max-md:order-2">
+            <div className="relative flex-1 max-xl:w-full">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 type="search"
@@ -410,11 +440,13 @@ function ShortLinks({
                 className="pl-9"
               />
             </div>
-            <div className="flex gap-2 items-center justify-between max-xl:w-full max-md:order-3 flex-wrap">
+            {/* Every control has room for its longest option, so choosing
+                one never moves the others. */}
+            <div className="grid grid-cols-2 gap-2 max-xl:w-full sm:max-xl:grid-cols-6 xl:flex">
               <Select value={currentSort} onValueChange={handleSortChange}>
                 <SelectTrigger
                   aria-label="Sort links"
-                  className="w-[170px] flex-100"
+                  className="w-full max-sm:col-span-2 sm:max-xl:col-span-2 xl:w-44"
                 >
                   <SelectValue placeholder="Sort by" />
                 </SelectTrigger>
@@ -432,7 +464,6 @@ function ShortLinks({
                   </SelectItem>
                 </SelectContent>
               </Select>
-
               <Select
                 value={qp.bio ?? "all"}
                 onValueChange={(value) =>
@@ -446,7 +477,10 @@ function ShortLinks({
                   }))
                 }
               >
-                <SelectTrigger aria-label="Filter by Bio usage">
+                <SelectTrigger
+                  aria-label="Filter by Bio usage"
+                  className="w-full sm:max-xl:col-span-2 xl:w-32"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -455,64 +489,54 @@ function ShortLinks({
                   <SelectItem value="excluded">Not in Bio</SelectItem>
                 </SelectContent>
               </Select>
-              {/* Tag filter */}
-              {allTags.length > 0 && (
-                <div className="flex items-center gap-1">
-                  <Select
-                    value={activeTag ?? "__all__"}
-                    onValueChange={handleTagFilter}
+              <div className="relative sm:max-xl:col-span-2 xl:w-44">
+                <Select
+                  value={activeTag ?? "__all__"}
+                  onValueChange={handleTagFilter}
+                  disabled={!allTags.length && !activeTag}
+                >
+                  <SelectTrigger
+                    aria-label="Filter by tag"
+                    className={cn(
+                      "w-full",
+                      // The clear button takes the place of the arrow.
+                      activeTag && "[&>svg:last-child]:invisible"
+                    )}
                   >
-                    <SelectTrigger
-                      aria-label="Filter by tag"
-                      className="w-[160px] flex items-center gap-2"
-                    >
-                      <Tag className="h-4 w-4 text-muted-foreground shrink-0" />
-                      {activeTag ? (
-                        <TagChip tag={activeTag} />
-                      ) : (
-                        <SelectValue placeholder="All tags" />
-                      )}
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__all__">All tags</SelectItem>
-                      {allTags.map((tag) => {
-                        const color = getTagColor(tag)
-                        return (
-                          <SelectItem key={tag} value={tag}>
-                            <span className="flex items-center gap-2">
-                              <span
-                                className="inline-block w-2 h-2 rounded-full"
-                                style={{ backgroundColor: color.border }}
-                              />
-                              {tag}
-                            </span>
-                          </SelectItem>
-                        )
-                      })}
-                    </SelectContent>
-                  </Select>
-                  {activeTag && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      onClick={() => handleTagFilter("__all__")}
-                      aria-label="Clear tag filter"
-                      title="Clear tag filter"
-                    >
-                      <X className="h-3 w-3" />
-                    </Button>
-                  )}
-                </div>
-              )}
-
+                    <Tag className="size-4" />
+                    <SelectValue placeholder="All tags" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">All tags</SelectItem>
+                    {allTags.map((tag) => (
+                      <SelectItem key={tag} value={tag}>
+                        <span
+                          className="mr-2 inline-block size-2 rounded-full"
+                          style={{ backgroundColor: getTagColor(tag).border }}
+                        />
+                        {tag}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {activeTag && (
+                  <button
+                    type="button"
+                    className="absolute top-1/2 right-2 grid size-6 -translate-y-1/2 place-items-center rounded-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    onClick={() => handleTagFilter("__all__")}
+                    aria-label="Clear tag filter"
+                  >
+                    <X className="size-4" />
+                  </button>
+                )}
+              </div>
               <Toggle
                 pressed={qp.customOnly ?? false}
                 onPressedChange={handleStarredToggle}
                 variant="outline"
-                className="data-[state=on]:*:[svg]:fill-yellow-300 data-[state=on]:*:[svg]:stroke-yellow-300 flex-[1_0_auto]"
+                className="data-[state=on]:*:[svg]:fill-yellow-300 data-[state=on]:*:[svg]:stroke-yellow-300 sm:max-xl:col-span-3"
               >
-                <Star className="h-4 w-4" />
+                <Star className="size-4" />
                 Starred only
               </Toggle>
               <Toggle
@@ -521,9 +545,9 @@ function ShortLinks({
                   setQueryParams((prev) => ({ ...prev, brokenOnly, page: 1 }))
                 }
                 variant="outline"
-                className="flex-[1_0_auto]"
+                className="sm:max-xl:col-span-3"
               >
-                <Unlink className="h-4 w-4" />
+                <Unlink className="size-4" />
                 Broken only
               </Toggle>
             </div>
@@ -531,7 +555,15 @@ function ShortLinks({
 
           {/* Table */}
           {loading ? (
-            <div className="text-center py-6">Loading...</div>
+            <div aria-busy="true" className="animate-pulse divide-y">
+              <output className="sr-only">Loading…</output>
+              {Array.from({ length: qp.limit ?? 10 }, (_, row) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: identical placeholders
+                <div key={row} aria-hidden className="flex h-12 items-center">
+                  <div className="h-4 w-full rounded-md bg-muted" />
+                </div>
+              ))}
+            </div>
           ) : error && urls.length === 0 ? (
             <div className="flex flex-col items-center gap-3 py-6 text-muted-foreground">
               Your links could not be loaded.
@@ -604,21 +636,10 @@ function ShortLinks({
         </CardContent>
       </Card>
 
-      <ApiTokensDialog open={tokensOpen} onOpenChange={setTokensOpen} />
-
       <ImportLinksDialog
         open={importOpen}
         onOpenChange={setImportOpen}
         onImported={refresh}
-      />
-
-      <CreateUrlDialog
-        open={createDialogOpen}
-        onOpenChange={setCreateDialogOpen}
-        onSuccess={() => {
-          refresh()
-          setCreateDialogOpen(false)
-        }}
       />
 
       <EditUrlDialog
@@ -672,6 +693,6 @@ function ShortLinks({
           }))
         }
       />
-    </div>
+    </>
   )
 }

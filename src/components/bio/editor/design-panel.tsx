@@ -1,6 +1,7 @@
 import { ImagePlus, RotateCcw, Shuffle } from "lucide-react"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
+import { Segmented } from "@/components/ui/segmented"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { BioPagePutInput } from "@/lib/bio-contract"
 import { BIO_THEMES, type BioStyle, bioStyleSchema } from "@/lib/validations"
@@ -197,12 +198,12 @@ export function DesignPanel({
 
   return (
     <Tabs defaultValue="theme" className="gap-4">
-      <TabsList className="h-auto w-full justify-start gap-1 overflow-x-auto rounded-none border-b bg-transparent p-0 pb-2">
+      <TabsList className="w-full justify-between gap-0 rounded-none border-b bg-transparent p-0">
         {sections.map(([value, label]) => (
           <TabsTrigger
             key={value}
             value={value}
-            className="h-8 rounded-full px-3 data-[state=active]:bg-muted dark:data-[state=active]:bg-muted"
+            className="-mb-px flex-none rounded-none border-b-2 border-transparent px-1.5 max-[359px]:px-1 max-[359px]:text-xs data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
           >
             {label}
           </TabsTrigger>
@@ -210,19 +211,16 @@ export function DesignPanel({
       </TabsList>
 
       <TabsContent value="theme" className="space-y-4">
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
-          {[false, true].map((value) => (
-            <button
-              key={String(value)}
-              type="button"
-              aria-pressed={showcase === value}
-              className="rounded-md py-1.5 text-sm text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-background aria-pressed:text-foreground"
-              onClick={() => setShowcase(value)}
-            >
-              {value ? "Showcase" : "Standard"}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Kind of theme"
+          className="w-full"
+          value={showcase ? "showcase" : "standard"}
+          options={[
+            { value: "standard", label: "Standard" },
+            { value: "showcase", label: "Showcase" },
+          ]}
+          onChange={(value) => setShowcase(value === "showcase")}
+        />
         <fieldset disabled={disabled} className="min-w-0 space-y-5">
           {needsPhoto}
           <Choice
@@ -259,14 +257,13 @@ export function DesignPanel({
               })
             }
           />
-          <div className="flex gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={shuffle}>
+          <div className="grid grid-cols-2 gap-2">
+            <Button type="button" variant="outline" onClick={shuffle}>
               <Shuffle /> Surprise me
             </Button>
             <Button
               type="button"
-              variant="ghost"
-              size="sm"
+              variant="outline"
               disabled={!customized}
               onClick={() =>
                 update({

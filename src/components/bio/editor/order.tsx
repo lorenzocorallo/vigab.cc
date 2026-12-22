@@ -109,10 +109,10 @@ function Row({
         transition,
       }}
       className={cn(
-        "relative flex items-center gap-1 rounded-xl border bg-card p-1.5",
+        "relative flex h-14 items-center gap-1 rounded-lg border bg-input/10 pr-2 pl-1",
         // Headings read as headings, so the list looks like the page.
-        isHeading && "mt-5 border-transparent bg-transparent first:mt-0",
-        isDragging && "z-10 border-primary shadow-lg"
+        isHeading && "border-dashed bg-transparent",
+        isDragging && "z-10 border-primary bg-card shadow-lg"
       )}
     >
       <Button
@@ -129,15 +129,14 @@ function Row({
       </Button>
       <button
         type="button"
-        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md p-1 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-md p-1 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         disabled={disabled}
         onClick={() => edit(b)}
       >
         <span
           className={cn(
             "grid size-9 shrink-0 place-items-center rounded-md bg-muted",
-            !b.is_active && "opacity-50",
-            isHeading && "hidden"
+            !b.is_active && "opacity-50"
           )}
           style={
             b.color ? { boxShadow: `inset 0 0 0 2px ${b.color}` } : undefined
@@ -153,7 +152,7 @@ function Row({
           <span
             className={cn(
               "flex items-center gap-1.5 text-sm font-medium",
-              isHeading && "text-base font-semibold"
+              isHeading && "font-semibold"
             )}
           >
             <span className="truncate">{name}</span>
@@ -166,7 +165,8 @@ function Row({
           </span>
           {problem ? (
             <span className="flex items-center gap-1 text-xs text-amber-300">
-              <TriangleAlert className="size-3" /> {problem}
+              <TriangleAlert className="size-3 shrink-0" />
+              <span className="truncate">{problem}</span>
             </span>
           ) : (
             <span className="block truncate text-xs text-muted-foreground">

@@ -1,4 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { bioContract } from "@/lib/bio-contract"
 import { request } from "./api"
 
@@ -18,16 +23,34 @@ export function Stats() {
       ? `${Math.round((clicks / data.views) * 100)}%`
       : null
 
+  const figures = [
+    [data.views, "views"],
+    [data.unique_views, "unique"],
+    clicks !== null
+      ? [clicks, "clicks"]
+      : [data.direct_clicks, "clicks outside short links"],
+    ...(ctr ? [[ctr, "CTR"]] : []),
+  ]
   return (
-    <span
-      className="text-xs text-muted-foreground tabular-nums max-md:hidden"
-      title="All pages, last 30 days. CTR is clicks per view."
-    >
-      30 days: {data.views} views · {data.unique_views} unique
-      {clicks !== null
-        ? ` · ${clicks} clicks`
-        : ` · ${data.direct_clicks} clicks outside short links`}
-      {ctr && ` · ${ctr} CTR`}
-    </span>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <div className="flex h-9 items-center gap-4 text-xs text-muted-foreground tabular-nums max-xl:hidden">
+          <span>
+            <span className="sr-only">All pages, last </span>30 days
+          </span>
+          <dl className="flex items-center gap-4">
+            {figures.map(([value, label]) => (
+              <div key={label} className="flex flex-row-reverse gap-1">
+                <dt>{label}</dt>
+                <dd className="font-medium text-foreground">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </TooltipTrigger>
+      <TooltipContent>
+        All pages, last 30 days{ctr && ". CTR is clicks per view"}
+      </TooltipContent>
+    </Tooltip>
   )
 }

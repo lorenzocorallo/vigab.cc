@@ -1,5 +1,12 @@
 import { Monitor, Smartphone } from "lucide-react"
-import { type CSSProperties, useEffect, useRef, useState } from "react"
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
+import { Segmented } from "@/components/ui/segmented"
 import { env } from "@/env"
 import { parseEmbed } from "@/lib/bio-embeds"
 import { localizeBio } from "@/lib/bio-language"
@@ -53,7 +60,10 @@ export function Preview({
   doc,
   selected,
   select,
+  children,
 }: {
+  /** Shown at the end of the toolbar. */
+  children?: ReactNode
   doc: Doc
   /** A block key, or "profile". */
   selected: string | null
@@ -129,31 +139,32 @@ export function Preview({
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      <fieldset className="mx-auto flex gap-1 rounded-lg bg-muted p-1">
-        <legend className="sr-only">Preview size</legend>
-        {devices.map((item) => (
-          <button
-            key={item.label}
-            type="button"
-            aria-pressed={device === item}
-            className="flex items-center gap-1.5 rounded-md px-3 py-1 text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-background aria-pressed:text-foreground"
-            onClick={() => setDevice(item)}
-          >
-            <item.Icon className="size-3.5" /> {item.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented
+          label="Preview size"
+          value={device.label}
+          options={devices.map(({ label, Icon }) => ({
+            value: label,
+            label,
+            icon: <Icon />,
+          }))}
+          onChange={(label) =>
+            setDevice(devices.find((d) => d.label === label) ?? devices[0])
+          }
+        />
         {translation && (
-          <button
-            type="button"
-            aria-pressed={translated}
-            title="Show the second language"
-            className="rounded-md px-3 py-1 text-xs text-muted-foreground uppercase transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-background aria-pressed:text-foreground"
-            onClick={() => setTranslated(!translated)}
-          >
-            {translation.lang}
-          </button>
+          <Segmented
+            label="Preview language"
+            value={translated ? "second" : "first"}
+            options={[
+              { value: "first", label: lang.toUpperCase() },
+              { value: "second", label: translation.lang.toUpperCase() },
+            ]}
+            onChange={(value) => setTranslated(value === "second")}
+          />
         )}
-      </fieldset>
+        <div className="ml-auto">{children}</div>
+      </div>
       <div
         ref={canvasRef}
         className="grid min-h-0 flex-1 content-start justify-center"
@@ -186,9 +197,7 @@ export function Preview({
             data-bio-preview
             className={cn(
               "cursor-pointer overflow-x-hidden overflow-y-auto",
-              isPhone
-                ? "rounded-[2.3rem] [scrollbar-width:none]"
-                : "[scrollbar-width:thin]"
+              isPhone && "rounded-[2.3rem] [scrollbar-width:none]"
             )}
             style={{ width: device.width * scale, height }}
             onPointerMove={(e) => setHovered(blockAt(e.clientX, e.clientY))}

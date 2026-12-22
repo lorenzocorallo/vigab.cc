@@ -35,10 +35,10 @@ export function ContentPanel({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border bg-card">
+      <div className="rounded-lg border bg-input/10">
         <button
           type="button"
-          className="flex w-full items-center gap-3 rounded-xl p-3 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="flex w-full items-center gap-3 rounded-lg p-3 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
           onClick={editProfile}
         >
           <span className="relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-full bg-muted">
@@ -64,7 +64,7 @@ export function ContentPanel({
           </span>
           <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
         </button>
-        <div className="flex flex-wrap items-center gap-1.5 px-3 pb-3">
+        <div className="flex flex-wrap items-center gap-2 border-t p-3">
           {icons.map((b) => (
             <button
               key={b.key}
@@ -79,7 +79,7 @@ export function ContentPanel({
                 .filter(Boolean)
                 .join(" · ")}
               className={cn(
-                "grid size-9 place-items-center rounded-full bg-muted outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                "grid size-9 place-items-center rounded-md bg-muted outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
                 !b.is_active && "opacity-40",
                 blockProblem(b) && "ring-1 ring-amber-300"
               )}
@@ -95,8 +95,8 @@ export function ContentPanel({
           <Button
             type="button"
             variant="outline"
-            size={icons.length ? "icon" : "sm"}
-            className="rounded-full border-dashed"
+            size={icons.length ? "icon" : "default"}
+            className="border-dashed"
             aria-label="Add an icon under your name"
             onClick={() => add("social")}
           >
@@ -105,21 +105,16 @@ export function ContentPanel({
         </div>
       </div>
 
-      <Button
-        type="button"
-        size="lg"
-        className="w-full rounded-full"
-        onClick={() => add("link")}
-      >
-        <Plus /> Add
+      <Button type="button" className="w-full" onClick={() => add("link")}>
+        <Plus /> Add to your page
       </Button>
 
       {cards.length ? (
         <Order {...order} blocks={cards} counts={clicks.data} />
       ) : (
-        <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-          Your page has no cards yet. Press Add and paste your first link: the
-          icon and the title are filled in for you.
+        <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+          Your page has no cards yet. Press the button above and paste your
+          first link: the icon and the title are filled in for you.
         </p>
       )}
       {clicks.error && (

@@ -9,6 +9,7 @@ import {
 import {
   Copy,
   ExternalLink,
+  Globe,
   Loader2,
   Palette,
   Redo2,
@@ -19,7 +20,9 @@ import { useEffect, useReducer, useRef, useState } from "react"
 import { toast } from "sonner"
 import { bioFontVariables } from "@/app/bio-fonts"
 import type { DashboardProps } from "@/components/dashboard"
+import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
+import { Segmented } from "@/components/ui/segmented"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
@@ -53,7 +56,7 @@ import {
 import { Pages } from "./pages"
 import { Preview } from "./preview"
 import { ProfilePanel } from "./profile-panel"
-import { BioEditorSkeleton } from "./skeleton"
+import { BioEditorSkeleton, editorColumns, editorFrame } from "./skeleton"
 import { Stats } from "./stats"
 
 type Saved = { doc: Doc; revision: string | null }
@@ -97,7 +100,7 @@ export function BioEditor(props: DashboardProps) {
   if (query.data === undefined) {
     if (!query.error) return <BioEditorSkeleton />
     return (
-      <p role="alert" className="container mx-auto p-6 text-sm">
+      <p role="alert" className={cn(editorFrame, "block text-sm")}>
         The bio could not be loaded: {query.error.message}{" "}
         <Button
           variant="outline"
@@ -242,6 +245,8 @@ function Editor({
       client.setQueryData(bioQuery(readUrls, slug).queryKey, result)
       void client.invalidateQueries({ queryKey: ["bio-pages"] })
       void client.invalidateQueries({ queryKey: ["bio-block-clicks"] })
+      // The short links can be filtered by whether the bio uses them.
+      void client.invalidateQueries({ queryKey: ["urls"] })
       toast.success(
         doc.page.is_published ? "Saved. Your page is updated." : "Draft saved."
       )
@@ -267,6 +272,7 @@ function Editor({
     dispatch({ type: "reset", doc: initial.doc })
   }, [initial, saved.revision, dirty, saving.isPending])
 
+  const online = saved.doc.page.is_published
   const save = () => {
     if (!writeBio || !dirty || saving.isPending) return
     const pageError = pageProblem(page)
@@ -309,51 +315,64 @@ function Editor({
   }, [dirty])
 
   return (
-    <div
-      ref={root}
-      className={cn(
-        "container mx-auto flex flex-col gap-4 px-3 pt-4 pb-4 sm:px-6 lg:h-[calc(100dvh-4rem)]",
-        bioFontVariables
-      )}
-    >
-      <div className="sticky top-0 z-20 -mx-3 flex flex-wrap items-center gap-2 border-b bg-background px-3 py-2 sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:px-0 lg:pt-0">
+    <div ref={root} className={cn(editorFrame, bioFontVariables)}>
+      <div className="relative flex flex-wrap items-center gap-2 max-sm:gap-x-1.5">
+        <Pages slug={slug} dirty={dirty} writeBio={writeBio} go={go} />
         {writeBio ? (
           <>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Undo"
-              title="Undo (Ctrl/⌘ Z)"
-              disabled={!history.past.length}
-              onClick={() => dispatch({ type: "undo" })}
-            >
-              <Undo2 />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Redo"
-              title="Redo (Ctrl/⌘ Shift Z)"
-              disabled={!history.future.length}
-              onClick={() => dispatch({ type: "redo" })}
-            >
-              <Redo2 />
-            </Button>
-            <output className="text-xs text-muted-foreground max-sm:hidden">
+            <span
+              aria-hidden="true"
+              className="mx-1 h-5 w-px bg-border max-sm:hidden"
+            />
+            <div className="flex gap-2 max-sm:gap-1.5">
+              <IconButton
+                variant="outline"
+                size="icon"
+                label="Undo (Ctrl/⌘ Z)"
+                disabled={!history.past.length}
+                onClick={() => dispatch({ type: "undo" })}
+              >
+                <Undo2 />
+              </IconButton>
+              <IconButton
+                variant="outline"
+                size="icon"
+                label="Redo (Ctrl/⌘ Shift Z)"
+                disabled={!history.future.length}
+                onClick={() => dispatch({ type: "redo" })}
+              >
+                <Redo2 />
+              </IconButton>
+            </div>
+            <output className="ml-1 flex items-center gap-2 text-xs text-muted-foreground max-xl:sr-only">
+              <span
+                className={cn(
+                  "size-1.5 rounded-full",
+                  dirty ? "bg-amber-400" : "bg-emerald-500"
+                )}
+              />
               {dirty ? "Unsaved changes" : "All changes saved"}
             </output>
           </>
         ) : (
           <span className="text-xs text-muted-foreground">Read-only</span>
         )}
-        <Pages slug={slug} dirty={dirty} writeBio={writeBio} go={go} />
-        <Stats />
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2 max-sm:gap-1.5">
           <label
             htmlFor="bio-published"
-            className="flex items-center gap-2 text-sm"
+            className="flex h-9 items-center gap-2 rounded-md border bg-input/30 px-3 text-sm font-medium max-sm:px-2"
           >
-            {page.is_published ? "Public" : "Draft"}
+            {/* Small screens have no room for the word. */}
+            <Globe
+              aria-hidden="true"
+              className={cn(
+                "size-4 sm:hidden",
+                !page.is_published && "opacity-40"
+              )}
+            />
+            <span className="w-11 max-sm:sr-only">
+              {page.is_published ? "Public" : "Draft"}
+            </span>
             <Switch
               id="bio-published"
               aria-label="Public"
@@ -362,55 +381,60 @@ function Editor({
               onCheckedChange={(is_published) => updatePage({ is_published })}
             />
           </label>
-          {saved.doc.page.is_published && (
-            <>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() =>
-                  copyToClipboard(`${window.location.origin}/${slug ?? ""}`)
-                }
-              >
-                <Copy />
-                <span className="max-sm:sr-only">Copy link</span>
-              </Button>
-              <Button asChild variant="ghost" size="sm">
-                <a href={bioPath(slug)} target="_blank" rel="noopener">
-                  <ExternalLink />
-                  <span className="max-sm:sr-only">View page</span>
-                </a>
-              </Button>
-            </>
+          <IconButton
+            variant="outline"
+            size="icon"
+            label="Copy link"
+            disabled={!online}
+            onClick={() =>
+              copyToClipboard(`${window.location.origin}/${slug ?? ""}`)
+            }
+          >
+            <Copy />
+          </IconButton>
+          {online ? (
+            <IconButton asChild variant="outline" size="icon" label="View page">
+              <a href={bioPath(slug)} target="_blank" rel="noopener">
+                <ExternalLink />
+              </a>
+            </IconButton>
+          ) : (
+            <IconButton
+              variant="outline"
+              size="icon"
+              label="View page"
+              disabled
+            >
+              <ExternalLink />
+            </IconButton>
           )}
           {writeBio && (
             <Button
-              size="sm"
+              className="w-20 max-sm:w-14"
+              aria-label="Save"
+              aria-busy={saving.isPending}
               title="Save (Ctrl/⌘ S)"
               disabled={!dirty || saving.isPending}
               onClick={save}
             >
-              {saving.isPending && <Loader2 className="animate-spin" />}
-              Save
+              {saving.isPending ? <Loader2 className="animate-spin" /> : "Save"}
             </Button>
           )}
         </div>
       </div>
 
-      <div className="flex gap-1 rounded-lg bg-muted p-1 lg:hidden">
-        {[false, true].map((preview) => (
-          <button
-            key={String(preview)}
-            type="button"
-            aria-pressed={showPreview === preview}
-            className="flex-1 rounded-md py-1.5 text-sm text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground"
-            onClick={() => setShowPreview(preview)}
-          >
-            {preview ? "Preview" : "Edit"}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        label="Edit or preview"
+        className="w-full lg:hidden"
+        value={showPreview ? "preview" : "edit"}
+        options={[
+          { value: "edit", label: "Edit" },
+          { value: "preview", label: "Preview" },
+        ]}
+        onChange={(value) => setShowPreview(value === "preview")}
+      />
 
-      <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(340px,420px)_minmax(0,1fr)]">
+      <div className={editorColumns}>
         <Tabs
           value={tab}
           onValueChange={(value) => setTab(value as Tab)}
@@ -427,7 +451,9 @@ function Editor({
               <Palette /> Design
             </TabsTrigger>
           </TabsList>
-          <div className="min-h-0 min-w-0 flex-1 lg:overflow-y-auto lg:[scrollbar-width:thin] lg:-mx-1 lg:px-1 lg:pr-3">
+          {/* The scrollbar has its own lane, so the fields end exactly where
+              the tabs above do. The lane on the left is for focus rings. */}
+          <div className="relative min-h-0 min-w-0 flex-1 lg:-mr-4 lg:-ml-1 lg:overflow-y-auto lg:pr-1.5 lg:pb-1 lg:pl-1 lg:[scrollbar-gutter:stable]">
             <TabsContent value="content">
               <fieldset disabled={!writeBio} className="min-w-0">
                 {block ? (
@@ -484,7 +510,7 @@ function Editor({
         <section
           aria-label="Preview"
           className={cn(
-            "min-h-0 min-w-0 max-lg:h-[calc(100dvh-13rem)]",
+            "min-h-0 min-w-0 max-lg:h-[calc(100dvh-6rem)] lg:border-l lg:pl-6",
             !showPreview && "max-lg:hidden"
           )}
         >
@@ -492,7 +518,9 @@ function Editor({
             doc={history.present}
             selected={tab === "content" ? selected : null}
             select={(key) => open(key)}
-          />
+          >
+            <Stats />
+          </Preview>
         </section>
       </div>
       <AddDialog

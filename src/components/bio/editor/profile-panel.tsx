@@ -1,4 +1,4 @@
-import { ArrowLeft, Plus } from "lucide-react"
+import { Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -14,7 +14,14 @@ import {
   type BioPageTranslation,
   bioPageTranslationSchema,
 } from "@/lib/validations"
-import { Field, Group, ImageField, More, SwitchField } from "./fields"
+import {
+  Field,
+  Group,
+  ImageField,
+  More,
+  PanelHeader,
+  SwitchField,
+} from "./fields"
 import { Order } from "./order"
 
 const emptyVcard = { email: "", phone: "", organization: "", title: "" }
@@ -58,15 +65,7 @@ export function ProfilePanel({
     translation && update({ translation: { ...translation, ...words } }, tag)
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-1">
-        <Button type="button" variant="ghost" size="sm" onClick={close}>
-          <ArrowLeft /> Back
-        </Button>
-        {/* As wide as the button, so the title sits in the middle. */}
-        <h2 className="flex-1 pr-20 text-center text-sm font-semibold">
-          Profile
-        </h2>
-      </div>
+      <PanelHeader title="Profile" close={close} />
       <Group title="About you">
         <ImageField
           label="Photo"
@@ -172,7 +171,12 @@ export function ProfilePanel({
       )}
       <Group title="Icons under your name">
         {icons.blocks.length > 0 && <Order {...icons} />}
-        <Button type="button" variant="outline" size="sm" onClick={addIcon}>
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full"
+          onClick={addIcon}
+        >
           <Plus /> Add an icon
         </Button>
       </Group>

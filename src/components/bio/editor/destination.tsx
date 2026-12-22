@@ -98,7 +98,7 @@ export function Destination({
     return (
       <div className="space-y-1.5">
         <span className="text-sm text-muted-foreground">Destination</span>
-        <div className="flex items-center gap-2 rounded-md border p-2 pl-3 text-sm">
+        <div className="flex items-center h-9 gap-2 rounded-md border bg-input/10 pr-0.5 pl-3 text-sm">
           <Link2 className="size-4 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate">
             {block.opaque ? "Private short link" : `/${block.short_code}`}

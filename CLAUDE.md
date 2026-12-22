@@ -163,6 +163,8 @@ Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `r
 
 - `@/` imports for `src/`, strict TypeScript, 2-space / no-semicolon / Biome formatting, ES5 trailing commas.
 - `cn()` for conditional Tailwind class composition; reuse shadcn primitives from `src/components/ui/`.
+- Dashboard controls never come from the browser: use `Select`, `Checkbox`, `DateTimePicker`, `ColorPicker`, `Disclosure`, `Segmented` and `Popover` from `src/components/ui/`. Scrollbars are styled once in `globals.css`; do not set `scrollbar-width` on elements, it switches that style off.
+- Choosing an option must not move or resize its neighbours: give controls a fixed width and disable them instead of removing them. `DashboardHeader` is shared by Short Links and Bio.
 - Biome explicitly excludes `src/app/globals.css` and `src/components/ui/*` — edit intentionally, expect no auto-formatting.
 - Client-only code must be in `"use client"` components. The dashboard fetches `/api/...` directly; there is no generated API client.
 - Do not edit `.next/`, `next-env.d.ts`, or `tsconfig.tsbuildinfo`.
