@@ -80,6 +80,11 @@ type Slug = string | null | undefined
 // "IS NOT DISTINCT FROM" cannot use the index, but there are few pages.
 const BY_SLUG = "slug IS NOT DISTINCT FROM"
 const notFound = () => new BioError(404, "Bio page not found")
+const stale = () =>
+  new BioError(
+    409,
+    "The bio was changed somewhere else. Reload it before saving."
+  )
 
 /** Pages, short codes and aliases share one namespace: /<code>. */
 async function assertFreeSlug(db: Db, slug: string) {
@@ -129,7 +134,13 @@ function assertTwoLanguages({
     )
 }
 
-async function upsertPage(db: Db, input: BioPageInput, slug?: Slug) {
+/** With `isNew`, a main page that appeared meanwhile is not replaced. */
+async function upsertPage(
+  db: Db,
+  input: BioPageInput,
+  slug?: Slug,
+  isNew = false
+) {
   const page = bioPageSchema.parse(input)
   assertTwoLanguages(page)
   const c = columns(page)
@@ -144,9 +155,12 @@ async function upsertPage(db: Db, input: BioPageInput, slug?: Slug) {
   }
   const { rows } = await db.query(
     `INSERT INTO bio_pages(is_root,${c.names}) VALUES(TRUE,${c.params})
- ON CONFLICT (is_root) WHERE is_root DO UPDATE SET ${c.updates}, updated_at=clock_timestamp() RETURNING *`,
+ ON CONFLICT (is_root) WHERE is_root DO ${
+   isNew ? "NOTHING" : `UPDATE SET ${c.updates}, updated_at=clock_timestamp()`
+ } RETURNING *`,
     c.values
   )
+  if (!rows.length) throw stale()
   return BioPageRecord.parse(rows[0])
 }
 
@@ -367,13 +381,9 @@ export class BioService {
       if (slug != null && !rows.length) throw notFound()
       const current = rows.length ? +new Date(rows[0].updated_at) : null
       const expected = input.revision ? +new Date(input.revision) : null
-      if (current !== expected)
-        throw new BioError(
-          409,
-          "The bio was changed somewhere else. Reload it before saving."
-        )
+      if (current !== expected) throw stale()
 
-      const page = await upsertPage(client, input.page, slug)
+      const page = await upsertPage(client, input.page, slug, !rows.length)
       const keep = input.blocks.flatMap(({ id }) => (id ? [id] : []))
       if (new Set(keep).size !== keep.length)
         throw new BioError(400, "Include each block at most once")

@@ -864,6 +864,31 @@ describe("PUT /bio/document", () => {
     expect(root?.blocks).toHaveLength(2)
   })
 
+  it("answers 409 to the second of two first saves", async () => {
+    const pool = await resetDatabase()
+    poolHolder.current = pool
+    setCaller(["admin"])
+    // The first save commits right after the second one found no page.
+    const client = await pool.connect()
+    const run = client.query.bind(client)
+    const query = vi.spyOn(client, "query")
+    query.mockImplementation((async (sql: string, params?: unknown[]) => {
+      const result = await run(sql, params)
+      if (/FOR UPDATE$/.test(sql))
+        await run(
+          "INSERT INTO bio_pages(is_root,display_name) VALUES(TRUE,'First')"
+        )
+      return result
+    }) as never)
+    const second = await callApi("PUT", "/bio/document", {
+      revision: null,
+      page: FULL_PAGE,
+      blocks: [],
+    })
+    query.mockRestore()
+    expect(second.status).toBe(409)
+  })
+
   it("reads the blocks once, and refuses a block of another page", async () => {
     const pool = await resetDatabase()
     poolHolder.current = pool
