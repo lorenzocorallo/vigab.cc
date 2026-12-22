@@ -6,8 +6,8 @@ import type { BioBlock, BioPage } from "./schemas"
 export const bioPath = (slug: string | null) => (slug ? `/p/${slug}` : "/")
 
 export const PREVIEW_SIZE = { width: 1200, height: 630 }
-/** Raise it when the drawing changes, so chats load the image again. */
-const PREVIEW_VERSION = 1
+/** Raise it when the drawing changes: it is then drawn and loaded again. */
+export const PREVIEW_VERSION = 1
 
 /** Tags for chats, social networks and search engines. */
 export function bioMetadata(
