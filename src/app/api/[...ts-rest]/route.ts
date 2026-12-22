@@ -19,7 +19,23 @@ import { verifiedCaller } from "@/lib/internal-caller"
 import { type ImportRow, linksToCsv, parseLinksCsv } from "@/lib/links-csv"
 import { tokenService } from "@/lib/token-service"
 import { revalidateUrlCodes } from "@/lib/url-cache"
-import { BioLinkMergeForbiddenError, urlService } from "@/lib/url-service"
+import {
+  BioLinkMergeForbiddenError,
+  expectedLinkError,
+  urlService,
+} from "@/lib/url-service"
+
+/** 400 for what the caller can correct. Anything else is logged and hidden. */
+function linkFailure(error: unknown) {
+  const expected = expectedLinkError(error)
+  if (expected !== null)
+    return { status: 400 as const, body: { error: expected } }
+  console.error("Failed to change a link:", error)
+  return {
+    status: 500 as const,
+    body: { error: "Something went wrong on the server. Try again later." },
+  }
+}
 
 const handler = createNextHandler(
   contract,
@@ -52,13 +68,7 @@ const handler = createNextHandler(
       } catch (error) {
         if (error instanceof BioLinkMergeForbiddenError)
           return { status: 403, body: { error: error.message } }
-        return {
-          status: 400,
-          body: {
-            error:
-              error instanceof Error ? error.message : "Failed to create URL",
-          },
-        }
+        return linkFailure(error)
       }
     },
 
@@ -88,13 +98,7 @@ const handler = createNextHandler(
         revalidateUrlCodes([urlRecord.short_code, ...urlRecord.aliases])
         return { status: 200, body: urlRecord }
       } catch (error) {
-        return {
-          status: 400,
-          body: {
-            error:
-              error instanceof Error ? error.message : "Failed to update URL",
-          },
-        }
+        return linkFailure(error)
       }
     },
 
@@ -134,12 +138,7 @@ const handler = createNextHandler(
         await urlService.addTag(urlRecord.id, body.tagName)
         return { status: 201, body: undefined }
       } catch (error) {
-        return {
-          status: 400,
-          body: {
-            error: error instanceof Error ? error.message : "Failed to add tag",
-          },
-        }
+        return linkFailure(error)
       }
     },
 
@@ -181,13 +180,7 @@ const handler = createNextHandler(
       } catch (error) {
         if (error instanceof BioLinkMergeForbiddenError)
           return { status: 403, body: { error: error.message } }
-        return {
-          status: 400,
-          body: {
-            error:
-              error instanceof Error ? error.message : "Failed to add alias",
-          },
-        }
+        return linkFailure(error)
       }
     },
 
@@ -220,15 +213,7 @@ const handler = createNextHandler(
         revalidateBio()
         return { status: 200, body: updated }
       } catch (error) {
-        return {
-          status: 400,
-          body: {
-            error:
-              error instanceof Error
-                ? error.message
-                : "Failed to promote alias",
-          },
-        }
+        return linkFailure(error)
       }
     },
 
@@ -289,18 +274,23 @@ const handler = createNextHandler(
     importLinks: async ({ body }) => {
       const auth = await authorizeApi(canWriteUrls)
       if (!auth.ok) return auth.response
-      const message = (error: unknown) =>
-        error instanceof Error ? error.message : "Failed to import"
       let rows: ImportRow[]
       try {
         rows = parseLinksCsv(body.csv)
       } catch (error) {
-        return { status: 400, body: { error: message(error) } }
+        // Only reads the text of the request, so every failure is about it.
+        return {
+          status: 400,
+          body: {
+            error: error instanceof Error ? error.message : "Invalid CSV",
+          },
+        }
       }
       // Each link stands alone: one bad row must not undo the others.
       const created: string[] = []
       const errors: { line: number; error: string }[] = []
       const changed: string[] = []
+      let failure: string | undefined
       for (const row of rows) {
         if ("error" in row) {
           errors.push(row)
@@ -319,11 +309,18 @@ const handler = createNextHandler(
           created.push(link.short_code)
           changed.push(link.short_code, ...link.aliases)
         } catch (error) {
-          errors.push({ line: row.line, error: message(error) })
+          const expected = expectedLinkError(error)
+          if (expected === null) {
+            console.error("Failed to import links:", error)
+            failure = `The import stopped at line ${row.line} because of a server error. Links already created: ${created.length}.`
+            break
+          }
+          errors.push({ line: row.line, error: expected })
         }
       }
       revalidateUrlCodes(changed)
       if (created.length) revalidateBio()
+      if (failure) return { status: 500, body: { error: failure } }
       return { status: 200, body: { created, errors } }
     },
 

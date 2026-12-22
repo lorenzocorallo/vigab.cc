@@ -1,8 +1,14 @@
 import { nanoid } from "nanoid"
 import type { Pool, PoolClient } from "pg"
+import { ZodError } from "zod"
 import { toBioError } from "./bio-service"
 import { getPool } from "./db"
-import { BROKEN_AFTER, type LinkAccess, resolveLinkWindow } from "./link-access"
+import {
+  BROKEN_AFTER,
+  type LinkAccess,
+  LinkWindowError,
+  resolveLinkWindow,
+} from "./link-access"
 import type { LinkPreview } from "./link-pages"
 import { hashPassword, verifyPassword } from "./password"
 import {
@@ -56,12 +62,28 @@ export const PASSWORD_ATTEMPTS = { perVisitor: 5, perLink: 100 }
 /** Attempts at drawing an unused generated code before giving up. */
 const GENERATED_CODE_ATTEMPTS = 5
 
+/** A link cannot be saved as asked. The message is written for the caller. */
 export class LinkEditError extends Error {}
 
 export class BioLinkMergeForbiddenError extends LinkEditError {
   constructor() {
     super("You need permission to edit Bio blocks to merge this short link.")
   }
+}
+
+/**
+ * The message to show when saving a link failed because of what was asked, or
+ * null when the failure is ours. Never show the message of any other error: it
+ * can come from the database or its driver.
+ */
+export function expectedLinkError(error: unknown): string | null {
+  if (error instanceof ZodError) return error.issues[0].message
+  if (error instanceof LinkEditError || error instanceof LinkWindowError)
+    return error.message
+  // unique_violation: another request took the code after we checked it.
+  if ((error as { code?: unknown } | null)?.code === "23505")
+    return "That code has just been taken. Choose another one."
+  return null
 }
 
 export class UrlService {
@@ -86,7 +108,7 @@ export class UrlService {
     if (customShortCode) {
       shortCode = newShortCodeValidator.parse(customShortCode)
       if (await this.codeExists(shortCode)) {
-        throw new Error(
+        throw new LinkEditError(
           "Short code already exists. Please choose a different one."
         )
       }
@@ -140,7 +162,9 @@ export class UrlService {
       const code = this.generateCode()
       if (!(await this.codeExists(code))) return code
     }
-    throw new Error("Could not generate a unique short code. Please retry.")
+    throw new LinkEditError(
+      "Could not generate a unique short code. Please retry."
+    )
   }
 
   /** Existence check across primary codes, aliases and bio page addresses. */

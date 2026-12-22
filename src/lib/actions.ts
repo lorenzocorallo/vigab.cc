@@ -10,9 +10,8 @@ import {
 } from "./auth"
 import { revalidateBio } from "./bio-cache"
 import { BioError } from "./bio-service"
-import { LinkWindowError } from "./link-access"
 import { revalidateUrlCodes } from "./url-cache"
-import { LinkEditError, urlService } from "./url-service"
+import { expectedLinkError, urlService } from "./url-service"
 import {
   type EditUrlInput,
   editUrlSchema,
@@ -78,15 +77,9 @@ export async function editUrlAction(
     revalidateBio()
     return { error: null }
   } catch (error) {
-    // unique_violation: another request took the code in the meantime.
-    if ((error as { code?: string }).code === "23505")
-      return { error: "That code has just been taken. Choose another one." }
-    if (error instanceof z.ZodError) return { error: error.issues[0].message }
-    return {
-      error:
-        error instanceof LinkEditError || error instanceof LinkWindowError
-          ? error.message
-          : "Failed to save the link",
-    }
+    const expected = expectedLinkError(error)
+    if (expected !== null) return { error: expected }
+    console.error("Failed to save a link:", error)
+    return { error: "Failed to save the link" }
   }
 }

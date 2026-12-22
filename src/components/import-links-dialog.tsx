@@ -46,6 +46,8 @@ export function ImportLinksDialog({
         body: JSON.stringify({ csv: await file.text() }),
       })
       const body = await response.json().catch(() => null)
+      // An import that stopped half way may have created some links.
+      if (response.status >= 500) onImported()
       if (!response.ok)
         throw new Error(body?.error ?? "The file could not be imported.")
       const imported = ImportResult.parse(body)
