@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbopack -p 6111",
+    "dev": "next dev --turbopack -H 127.0.0.1 -p 6111",
     "build": "next build --turbopack",
     "build:analyze": "ANALYZE=true SKIP_ENV_VALIDATION=true next build",
     "start": "next start",

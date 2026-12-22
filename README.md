@@ -111,12 +111,14 @@ OIDC_URL=https://auth.vigab.cc
 OIDC_CLIENT_ID=...
 # Optional: omit for public PKCE clients, set for confidential clients
 OIDC_CLIENT_SECRET=...
-SESSION_SECRET=replace-with-at-least-32-random-characters
+# Required for sign-in. Generate each secret with: openssl rand -base64 48
+SESSION_SECRET=
 SESSION_TTL_DAYS=1
-ANALYTICS_HASH_SECRET=replace-with-a-different-long-random-secret
+# Optional: a different secret for the visitor hashes of the analytics
+ANALYTICS_HASH_SECRET=
 
 # Daily check of broken links, sent by Vercel Cron as a bearer token
-CRON_SECRET=replace-with-at-least-16-random-characters
+CRON_SECRET=
 
 # Optional: a token without scopes, for more GitHub requests (stars on the bio)
 # GITHUB_TOKEN=
@@ -128,8 +130,10 @@ Then start the development server:
 pnpm dev
 ```
 
-Open `http://localhost:6111`. With a valid database configuration, the
-application creates and updates its required tables on startup.
+Open `http://localhost:6111`. The development server listens only on this
+machine; to reach it from the local network, run `pnpm dev -H 0.0.0.0`. With a
+valid database configuration, the application creates and updates its required
+tables on startup.
 
 `DATABASE_URL` can be used instead of `DB_URL`; component-based PostgreSQL
 variables (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, and `DB_NAME`) are also
@@ -142,12 +146,25 @@ The `/admin` dashboard, Server Actions, and `/api` routes authenticate via OpenI
 Connect (`openid-client` with PKCE `S256` and `iron-session` encrypted cookies).
 Callback URLs default to `https://<DOMAIN>/auth/openiddict` (or
 `http://localhost:6111/auth/openiddict` locally). Access is granted only by
-an explicit policy: `ALLOWED_EMAILS` (comma-separated; these accounts receive
-`admin` when no `ROLE_*` variables are set) and/or `ROLE_*` variables
-(`ROLE_ADMIN`, `ROLE_URLS`, `ROLE_BIO`, `ROLE_VIEWER` read from `ROLES_CLAIM`,
-default `groups`). With neither, signed-in users receive no role. Roles are
-resolved at sign-in, so a role removed in the IdP stops working when the
-session expires (`SESSION_TTL_DAYS`, default 1).
+an explicit policy: `ALLOWED_EMAILS` and/or `ALLOWED_SUBS` (comma-separated;
+these accounts receive `admin` when no `ROLE_*` variables are set) and/or
+`ROLE_*` variables (`ROLE_ADMIN`, `ROLE_URLS`, `ROLE_BIO`, `ROLE_VIEWER` read
+from `ROLES_CLAIM`, default `groups`). An account must be on every allowlist that
+is set and, with `ROLE_*`, also in a matching group. With no policy at all,
+signed-in users receive no role.
+
+`ALLOWED_SUBS` holds OIDC `sub` values. Use it when you share the IdP with other
+people: the email claim is not a stable identifier, because it can change or be
+unverified, while `sub` always means the same account. Read your own `sub` at
+`/session` while signed in.
+
+Roles are resolved at sign-in, so a role removed in the IdP stops working when
+the session expires (`SESSION_TTL_DAYS`, default 1). An account removed from
+`ALLOWED_EMAILS` or `ALLOWED_SUBS` loses access as soon as the new value is
+deployed. To end all sessions at once, change `SESSION_SECRET`.
+
+Example secrets (values starting with `replace-with`) count as not configured:
+sign-in stays closed until you set a real `SESSION_SECRET`.
 
 For local dashboard work without an IdP, set both `NODE_ENV=development` and
 `ALLOW_ANONYMOUS_LOCAL_ADMIN=true`. This development-only opt-in bypasses the
@@ -244,7 +261,7 @@ npx -y mcp-remote@0.19.0 https://vigab.cc/api/mcp 3334 \
 ## Commands
 
 ```bash
-pnpm dev                 # Start development server on port 6111
+pnpm dev                 # Start development server on 127.0.0.1:6111
 pnpm build               # Create a production build
 pnpm start               # Serve the production build
 pnpm check               # Run Biome checks

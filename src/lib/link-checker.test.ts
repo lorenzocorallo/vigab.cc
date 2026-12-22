@@ -2,9 +2,10 @@ import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { afterAll, beforeAll, expect, it, vi } from "vitest"
 
-vi.mock("@/env", () => ({
+const { env } = vi.hoisted(() => ({
   env: { DOMAIN: "vigab.cc", CRON_SECRET: "cron-secret-0123456789" },
 }))
+vi.mock("@/env", () => ({ env }))
 
 import { GET } from "@/app/api/cron/check-links/route"
 import { checkLink, checkLinks } from "./link-checker"
@@ -198,4 +199,8 @@ it("runs the cron only with the secret", async () => {
   expect((await request()).status).toBe(401)
   expect((await request("Bearer undefined")).status).toBe(401)
   expect((await request("Bearer cron-secret-012345678")).status).toBe(401)
+  // The example value of the documentation is public.
+  const example = "replace-with-at-least-16-random-characters"
+  env.CRON_SECRET = example
+  expect((await request(`Bearer ${example}`)).status).toBe(401)
 })

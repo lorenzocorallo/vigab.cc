@@ -50,11 +50,14 @@ export const env = createEnv({
     OIDC_SCOPE: z.string().default("openid profile email"),
     OIDC_REDIRECT_URI: z.string().url().optional(),
 
-    // Access policy. At least one of ALLOWED_EMAILS or ROLE_* must be set,
+    // Access policy. At least one of these or ROLE_* must be set,
     // otherwise signed-in users receive no role (fail closed).
     // ALLOWED_EMAILS: comma-separated, case-insensitive. When set, only these
     // emails can receive a role; without ROLE_* they receive `admin`.
     ALLOWED_EMAILS: z.string().min(1).optional(),
+    // ALLOWED_SUBS: comma-separated OIDC `sub` values. An extra gate that works
+    // the same way; when both are set, both must match.
+    ALLOWED_SUBS: z.string().min(1).optional(),
     // Optional OIDC claim -> role mapping (ready for URLs + Bio Pages).
     ROLES_CLAIM: z.string().min(1).default("groups"),
     ROLE_ADMIN: z.string().min(1).optional(),
@@ -101,6 +104,7 @@ export const env = createEnv({
     OIDC_SCOPE: process.env.OIDC_SCOPE,
     OIDC_REDIRECT_URI: process.env.OIDC_REDIRECT_URI,
     ALLOWED_EMAILS: process.env.ALLOWED_EMAILS,
+    ALLOWED_SUBS: process.env.ALLOWED_SUBS,
     ROLES_CLAIM: process.env.ROLES_CLAIM,
     ROLE_ADMIN: process.env.ROLE_ADMIN,
     ROLE_URLS: process.env.ROLE_URLS,
