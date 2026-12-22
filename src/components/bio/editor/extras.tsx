@@ -7,6 +7,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import type { BioPagePutInput } from "@/lib/bio-contract"
+import { sameLanguage } from "@/lib/bio-language"
 import { bioPageTranslationSchema } from "@/lib/validations"
 import { Field, More, SwitchField } from "./fields"
 
@@ -100,9 +101,10 @@ export function Extras({
                 update({
                   lang,
                   // The two languages cannot be the same.
-                  ...(translation?.lang === lang && {
-                    translation: { ...translation, lang: page.lang },
-                  }),
+                  ...(translation &&
+                    sameLanguage(translation.lang, lang) && {
+                      translation: { ...translation, lang: page.lang },
+                    }),
                 })
               }
             >
@@ -151,7 +153,7 @@ export function Extras({
                     ...(translation ? [translation.lang] : []),
                   ]),
                 ]
-                  .filter((lang) => lang !== page.lang)
+                  .filter((lang) => !sameLanguage(lang, page.lang))
                   .map((lang) => (
                     <SelectItem key={lang} value={lang}>
                       {languageLabel(lang)}

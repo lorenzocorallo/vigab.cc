@@ -9,8 +9,16 @@ export interface LinkCheck {
   error: string | null
 }
 
-const CONCURRENCY = 10
+const CONCURRENCY = 30
+/**
+ * A busy site answers 503, which would count as a failure of its links. Ten is
+ * what one site could get before, when ten checks ran at once in all.
+ */
+const MAX_PER_HOST = 10
 const TIMEOUT_MS = 8_000
+/** For a site that already let `HEAD` time out. */
+const RETRY_TIMEOUT_MS = 4_000
+const TIMED_OUT = "Timed out"
 
 /**
  * Only answers that mean "this page is gone". Sites often refuse automated
@@ -24,7 +32,7 @@ function statusError(status: number): string | null {
 function networkError(error: unknown): string {
   const { name, code = "" } = error as { name?: string; code?: string }
   if (name === "AbortError" || name === "TimeoutError" || code === "ETIMEDOUT")
-    return "Timed out"
+    return TIMED_OUT
   if (code === "ENOTFOUND") return "Domain not found"
   if (code === "ECONNREFUSED") return "Connection refused"
   if (/CERT|SSL|TLS|SIGNATURE/.test(code)) return "Invalid certificate"
@@ -36,11 +44,14 @@ export async function checkLink(
   url: string,
   fetcher: typeof safeFetch = safeFetch
 ): Promise<LinkCheck> {
-  const attempt = async (method: "HEAD" | "GET"): Promise<LinkCheck> => {
+  const attempt = async (
+    method: "HEAD" | "GET",
+    timeoutMs = TIMEOUT_MS
+  ): Promise<LinkCheck> => {
     try {
       const { status } = await fetcher(url, {
         method,
-        timeoutMs: TIMEOUT_MS,
+        timeoutMs,
         // Our own links would count a visit, or use up a one-time link.
         blockedHosts: [env.DOMAIN, `www.${env.DOMAIN}`],
         headers: {
@@ -55,7 +66,8 @@ export async function checkLink(
     }
   }
   const head = await attempt("HEAD")
-  // Many servers do not implement HEAD properly.
+  // Many servers do not implement HEAD properly, or never answer it.
+  if (head.error === TIMED_OUT) return attempt("GET", RETRY_TIMEOUT_MS)
   return head.error || head.status === 405 ? attempt("GET") : head
 }
 
@@ -79,13 +91,27 @@ export async function checkLinks({
        AND (checked_at IS NULL OR checked_at < now() - interval '20 hours')
      ORDER BY checked_at NULLS FIRST, id LIMIT 2000`
   )
-  const queue = rows.values()
+  const queue = rows.map((row) => ({
+    ...row,
+    host: URL.parse(row.original_url)?.hostname ?? "",
+  }))
+  const active = new Map<string, number>()
+  const count = (host: string) => active.get(host) ?? 0
+  /** The first link whose host has room; links made together share a host. */
+  const take = () => {
+    const index = queue.findIndex(({ host }) => count(host) < MAX_PER_HOST)
+    return index < 0 ? undefined : queue.splice(index, 1)[0]
+  }
   let checked = 0
   let failed = 0
   const worker = async () => {
-    // The iterator is shared, so each link is taken by one worker.
-    for (const { id, original_url } of queue) {
+    // A worker that finds only full hosts can stop: the workers busy with
+    // those hosts take the rest of their links.
+    for (let link = take(); link; link = take()) {
+      const { id, original_url, host } = link
+      active.set(host, count(host) + 1)
       const { status, error } = await check(original_url)
+      active.set(host, count(host) - 1)
       // Skipped if the destination was changed in the meantime, or if another
       // run stored a result: one day must not count as two failures.
       await pool.query(

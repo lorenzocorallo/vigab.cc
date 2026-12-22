@@ -21,8 +21,9 @@ export async function request(path: string, method = "GET", body?: unknown) {
     throw new RequestError(
       response.status,
       data?.error ??
-        data?.message ??
+        // More useful than the "Request validation failed" next to it.
         data?.bodyErrors?.issues?.[0]?.message ??
+        data?.message ??
         response.statusText
     )
   return data

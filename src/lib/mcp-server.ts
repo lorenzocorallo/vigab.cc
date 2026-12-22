@@ -32,7 +32,12 @@ const tagName = tagSchema.shape.tagName.refine(
   (tag) => tag !== "." && tag !== "..",
   "Invalid tag name"
 )
-const page = bioPageQuerySchema.shape.page
+// Unlike the API, an empty slug means the main page: clients may send one.
+const page = z
+  .string()
+  .max(25)
+  .optional()
+  .describe(bioPageQuerySchema.shape.page.description ?? "")
 /** Query string that picks a bio page. */
 const on = (slug?: string) => (slug ? `?page=${encodeURIComponent(slug)}` : "")
 const blockId = bioIdSchema.describe("Block id, from get_bio")

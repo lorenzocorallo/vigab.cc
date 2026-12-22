@@ -1,10 +1,12 @@
 import http from "node:http"
-import type { AddressInfo } from "node:net"
+import net, { type AddressInfo } from "node:net"
+import type { Pool } from "pg"
 import { afterAll, beforeAll, expect, it, vi } from "vitest"
 
-vi.mock("@/env", () => ({
+const { env } = vi.hoisted(() => ({
   env: { DOMAIN: "vigab.cc", CRON_SECRET: "cron-secret-0123456789" },
 }))
+vi.mock("@/env", () => ({ env }))
 
 import { GET } from "@/app/api/cron/check-links/route"
 import { checkLink, checkLinks } from "./link-checker"
@@ -14,14 +16,19 @@ import { UrlService } from "./url-service"
 
 let base = ""
 const requests: string[] = []
+let lastHeaders: http.IncomingHttpHeaders = {}
 const server = http.createServer((req, res) => {
   requests.push(`${req.method} ${req.url}`)
+  lastHeaders = req.headers
   const redirect = (location: string) =>
     res.writeHead(302, { Location: location }).end()
   if (req.url === "/ok") res.end("0123456789")
   else if (req.url === "/no-head")
     res.writeHead(req.method === "HEAD" ? 404 : 200).end()
   else if (req.url === "/to-ok") redirect("/ok")
+  else if (req.url === "/to-other-host")
+    redirect(`${base.replace("localhost", "127.0.0.1")}/to-first-host`)
+  else if (req.url === "/to-first-host") redirect(`${base}/ok`)
   else if (req.url === "/to-metadata") redirect("http://169.254.169.254/")
   else if (req.url === "/to-own-link") redirect("https://vigab.cc/one-time")
   else if (req.url === "/only-get")
@@ -30,11 +37,23 @@ const server = http.createServer((req, res) => {
   else if (req.url === "/forbidden") res.writeHead(403).end()
   else if (req.url !== "/slow") res.writeHead(404).end()
 })
+let upgradeUrl = ""
+const upgradeServer = net.createServer((socket) => {
+  socket.on("error", () => {})
+  socket.once("data", () =>
+    socket.write(
+      "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n"
+    )
+  )
+})
 beforeAll(async () => {
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
   base = `http://localhost:${(server.address() as AddressInfo).port}`
+  await new Promise<void>((done) => upgradeServer.listen(0, "127.0.0.1", done))
+  upgradeUrl = `http://localhost:${(upgradeServer.address() as AddressInfo).port}/`
 })
 afterAll(() => {
+  upgradeServer.close()
   server.closeAllConnections()
   server.close()
 })
@@ -99,6 +118,34 @@ it("checks the address again on every redirect", async () => {
   await expect(local(`${base}/slow`, { timeoutMs: 50 })).rejects.toThrow()
 })
 
+it("keeps credentials on the host they were sent to", async () => {
+  const headers = { Authorization: "Bearer x", cookie: "a=b", accept: "*/*" }
+  await local(`${base}/to-ok`, { headers })
+  expect(lastHeaders).toMatchObject({
+    authorization: "Bearer x",
+    cookie: "a=b",
+  })
+  // Not even a redirect back to the first host gets them again.
+  const other = base.replace("localhost", "127.0.0.1")
+  for (const url of [`${other}/to-first-host`, `${base}/to-other-host`]) {
+    const response = await local(url, { headers })
+    expect(response.url).toBe(`${base}/ok`)
+    expect(lastHeaders).toMatchObject({ accept: "*/*" })
+    expect(lastHeaders).not.toHaveProperty("authorization")
+    expect(lastHeaders).not.toHaveProperty("cookie")
+  }
+  expect(headers).toHaveProperty("Authorization")
+})
+
+it.each(["GET", "HEAD"] as const)(
+  "gives up when a server switches protocols after %s",
+  async (method) => {
+    await expect(
+      local(upgradeUrl, { method, timeoutMs: 60_000 })
+    ).rejects.toThrow("Unexpected protocol upgrade")
+  }
+)
+
 it("tells a missing page from one that refuses robots", async () => {
   const check = (path: string) => checkLink(base + path, local)
   expect(await check("/ok")).toEqual({ status: 200, error: null })
@@ -117,6 +164,102 @@ it("tells a missing page from one that refuses robots", async () => {
   expect((await checkLink("http://127.0.0.1/")).error).toBeNull()
   expect((await checkLink("https://vigab.cc/x", local)).error).toBeNull()
   expect(requests).toHaveLength(before)
+})
+
+it("gives a site that hangs on HEAD a short second chance", async () => {
+  vi.useFakeTimers()
+  try {
+    const run = async (hangs: string[]) => {
+      const calls: string[] = []
+      const start = Date.now()
+      const check = checkLink("https://example.org/", (_, options = {}) => {
+        const { method = "GET", timeoutMs = 0 } = options
+        calls.push(`${method} ${timeoutMs}`)
+        // Fails like `safeFetch`, whose signal aborts the request.
+        return new Promise((resolve, reject) => {
+          if (hangs.includes(method))
+            setTimeout(
+              () => reject(new DOMException("Aborted", "AbortError")),
+              timeoutMs
+            )
+          else resolve({ status: 200, url: "", headers: {}, body: Buffer.of() })
+        })
+      })
+      await vi.runAllTimersAsync()
+      return { ...(await check), calls, ms: Date.now() - start }
+    }
+    const calls = ["HEAD 8000", "GET 4000"]
+    expect(await run(["HEAD"])).toEqual({
+      status: 200,
+      error: null,
+      calls,
+      ms: 8000,
+    })
+    expect(await run(["HEAD", "GET"])).toEqual({
+      status: null,
+      error: "Timed out",
+      calls,
+      ms: 12_000,
+    })
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+/** Run the job over `urls` with checks of 500 ms, on fake time. */
+async function runJob(urls: string[], budgetMs: number) {
+  const active = new Map<string, number>()
+  let busiest = 0
+  const seen: string[] = []
+  const query = async (sql: string) => ({
+    rows: sql.startsWith("SELECT")
+      ? urls.map((original_url, id) => ({ id, original_url }))
+      : [],
+  })
+  vi.useFakeTimers()
+  try {
+    const start = Date.now()
+    const job = checkLinks({
+      pool: { query } as unknown as Pool,
+      budgetMs,
+      check: async (url) => {
+        const { host } = new URL(url)
+        const now = (active.get(host) ?? 0) + 1
+        active.set(host, now)
+        busiest = Math.max(busiest, now)
+        seen.push(url)
+        await new Promise((done) => setTimeout(done, 500))
+        active.set(host, (active.get(host) ?? 0) - 1)
+        return { status: 200, error: null }
+      },
+    })
+    await vi.runAllTimersAsync()
+    return { ...(await job), busiest, seen, ms: Date.now() - start }
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
+it("checks 30 links at once until the time is over", async () => {
+  const urls = Array.from({ length: 200 }, (_, i) => `https://site${i}.example`)
+  expect(await runJob(urls, 2000)).toMatchObject({
+    checked: 120,
+    remaining: 80,
+  })
+})
+
+it("sends at most ten checks at once to the same host", async () => {
+  const same = Array.from({ length: 40 }, (_, i) => `https://one.example/${i}`)
+  const others = Array.from({ length: 28 }, (_, i) => `https://s${i}.example/`)
+  const result = await runJob([...same, ...others], 60_000)
+  expect(result).toMatchObject({ checked: 68, remaining: 0, busiest: 10 })
+  expect(new Set(result.seen).size).toBe(68)
+  // The queue of one host holds back neither the others nor itself.
+  expect(result.seen.slice(0, 30)).toEqual([
+    ...same.slice(0, 10),
+    ...others.slice(0, 20),
+  ])
+  expect(result.ms).toBe(2000)
 })
 
 it("marks a link as broken after two failures and resets on a new destination", async () => {
@@ -188,6 +331,24 @@ it("marks a link as broken after two failures and resets on a new destination", 
   ).toMatchObject(reset)
 })
 
+it("finishes when a destination switches protocols", async () => {
+  const pool = await resetDatabase()
+  const links = new UrlService({ pool })
+  await links.createShortUrl("https://example.org/upgrade", "upgrade")
+  await links.createShortUrl("https://example.org/ok", "fine")
+  const check = (url: string) =>
+    checkLink(url.endsWith("upgrade") ? upgradeUrl : `${base}/ok`, local)
+  expect(await checkLinks({ pool, check })).toEqual({
+    checked: 2,
+    failed: 1,
+    remaining: 0,
+  })
+  expect(await links.getUrlByShortCode("upgrade")).toMatchObject({
+    check_failures: 1,
+    check_error: "Could not connect",
+  })
+})
+
 it("runs the cron only with the secret", async () => {
   const request = (authorization?: string) =>
     GET(
@@ -198,4 +359,8 @@ it("runs the cron only with the secret", async () => {
   expect((await request()).status).toBe(401)
   expect((await request("Bearer undefined")).status).toBe(401)
   expect((await request("Bearer cron-secret-012345678")).status).toBe(401)
+  // The example value of the documentation is public.
+  const example = "replace-with-at-least-16-random-characters"
+  env.CRON_SECRET = example
+  expect((await request(`Bearer ${example}`)).status).toBe(401)
 })

@@ -75,6 +75,7 @@ async function importWithEnv(vars: Record<string, string | undefined>) {
     "OIDC_SCOPE",
     "OIDC_REDIRECT_URI",
     "ALLOWED_EMAILS",
+    "ALLOWED_SUBS",
     "ROLES_CLAIM",
     "ROLE_ADMIN",
     "ROLE_URLS",
@@ -136,6 +137,34 @@ describe("resolveRoles & resolveRole", () => {
     expect(
       auth.resolveRoles({ email: "owner@example.com", groups: ["others"] })
     ).toEqual([])
+  })
+
+  it("gates every role on ALLOWED_SUBS when it is set", async () => {
+    const owner = { sub: "sub-owner", email: "owner@example.com" }
+
+    const subsOnly = await importWithEnv({ ALLOWED_SUBS: "sub-owner, sub-2" })
+    expect(subsOnly.isAccessPolicyConfigured()).toBe(true)
+    expect(subsOnly.resolveRoles(owner)).toEqual(["admin"])
+    expect(subsOnly.resolveRoles({ sub: "sub-2" })).toEqual(["admin"])
+    expect(subsOnly.resolveRoles({ ...owner, sub: "SUB-OWNER" })).toEqual([])
+    expect(subsOnly.resolveRoles({ email: owner.email })).toEqual([])
+
+    const withEmails = await importWithEnv({
+      ALLOWED_SUBS: "sub-owner",
+      ALLOWED_EMAILS: "owner@example.com",
+    })
+    expect(withEmails.resolveRoles(owner)).toEqual(["admin"])
+    expect(withEmails.resolveRoles({ ...owner, sub: "other" })).toEqual([])
+    expect(withEmails.resolveRoles({ ...owner, email: "x@y.zz" })).toEqual([])
+
+    const withRoles = await importWithEnv({
+      ALLOWED_SUBS: "sub-owner",
+      ROLE_ADMIN: "admins",
+    })
+    const groups = ["admins"]
+    expect(withRoles.resolveRoles({ ...owner, groups })).toEqual(["admin"])
+    expect(withRoles.resolveRoles({ sub: "other", groups })).toEqual([])
+    expect(withRoles.resolveRoles(owner)).toEqual([])
   })
 
   it("maps Pocket ID default `groups` claim onto admin, urls, bio, and viewer roles", async () => {
@@ -333,6 +362,84 @@ describe("production fail-closed security & local dev bypass", () => {
     const customOpts = customAuth.getSessionOptions()
     expect(customOpts.ttl).toBe(30 * 24 * 60 * 60)
     expect(customOpts.cookieOptions?.secure).toBe(false)
+  })
+})
+
+describe("sessions and secrets after a configuration change", () => {
+  const oidc = {
+    NODE_ENV: "production",
+    OIDC_URL: "https://auth.vigab.cc",
+    OIDC_CLIENT_ID: "vigab-cc",
+    SESSION_SECRET: VALID_SECRET,
+  }
+  const signedIn = (email: string, sub = "sub-1") =>
+    resetMockSession({
+      isLoggedIn: true,
+      role: "admin",
+      roles: ["admin"],
+      userInfo: { sub, name: "User", email },
+    })
+
+  it("drops the roles of a session whose email is no longer allowed", async () => {
+    const auth = await importWithEnv({
+      ...oidc,
+      ALLOWED_EMAILS: "owner@example.com",
+    })
+    signedIn("removed@example.com")
+    expect(await auth.getAuthContext()).toMatchObject({
+      authenticated: true,
+      role: null,
+      roles: [],
+    })
+    const { authorizeApi } = await import("./api-auth")
+    expect(await authorizeApi(auth.canReadUrls)).toMatchObject({
+      ok: false,
+      response: { status: 403 },
+    })
+
+    // The session keeps the capitals of the IdP.
+    signedIn("Owner@Example.com")
+    expect(await auth.getAuthContext()).toMatchObject({
+      role: "admin",
+      roles: ["admin"],
+    })
+  })
+
+  it("drops the roles of a session whose sub is no longer allowed", async () => {
+    const auth = await importWithEnv({ ...oidc, ALLOWED_SUBS: "sub-1" })
+    signedIn("anyone@example.com")
+    expect(await auth.getRoles()).toEqual(["admin"])
+    signedIn("anyone@example.com", "sub-2")
+    expect(await auth.getRoles()).toEqual([])
+    expect(await auth.getRole()).toBeNull()
+  })
+
+  it("leaves verified callers and the local admin out of the session check", async () => {
+    const auth = await importWithEnv({
+      ALLOW_ANONYMOUS_LOCAL_ADMIN: "true",
+      NODE_ENV: "development",
+      ALLOWED_EMAILS: "owner@example.com",
+      ALLOWED_SUBS: "sub-1",
+    })
+    expect(await auth.getRoles()).toEqual(["admin"])
+    const { verifiedCaller } = await import("./internal-caller")
+    expect(
+      await verifiedCaller.run(["urls:read"], () => auth.getRoles())
+    ).toEqual(["urls:read"])
+  })
+
+  it("treats the published example secret as not configured", async () => {
+    const auth = await importWithEnv({
+      ...oidc,
+      SESSION_SECRET: "replace-with-at-least-32-random-characters",
+    })
+    expect(auth.isOIDCConfigured()).toBe(false)
+    expect(() => auth.getSessionOptions()).toThrow("not the example one")
+    signedIn("owner@example.com")
+    expect(await auth.getAuthContext()).toEqual({
+      authenticated: false,
+      reason: "misconfigured",
+    })
   })
 })
 

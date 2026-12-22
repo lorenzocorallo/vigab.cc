@@ -1,8 +1,17 @@
-/** Quote a cell when it holds a separator, a quote or a line break. */
+/**
+ * Quote a cell when it holds a separator, a quote or a line break. Text that a
+ * spreadsheet would run as a formula gets a leading apostrophe; numbers do not.
+ */
 const cell = (value: unknown) => {
-  const text = value instanceof Date ? value.toISOString() : String(value ?? "")
+  const raw = value instanceof Date ? value.toISOString() : String(value ?? "")
+  const text =
+    typeof value === "string" && /^'*[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw
   return /[",;\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
 }
+
+/** Undo the apostrophe of `toCsv`, when reading back a file we exported. */
+export const unescapeFormula = (text: string) =>
+  /^'+[=+\-@\t\r]/.test(text) ? text.slice(1) : text
 
 /** RFC 4180 output. The BOM makes Excel read it as UTF-8. */
 export function toCsv(
