@@ -218,7 +218,7 @@ export function LinkAccessFields({
             id={`${id}-password`}
             type="text"
             autoComplete="off"
-            minLength={4}
+            minLength={8}
             maxLength={128}
             value={draft.password}
             onChange={(e) =>

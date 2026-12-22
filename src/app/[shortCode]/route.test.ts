@@ -5,6 +5,7 @@ import {
   LINK_SCOPE,
   PRIMARY_SCOPE,
 } from "@/lib/analytics-service"
+import { hashPassword } from "@/lib/password"
 import { resetDatabase, storedClicks } from "@/lib/test-postgres"
 import { UrlService } from "@/lib/url-service"
 import { GET, HEAD, POST } from "./route"
@@ -370,6 +371,25 @@ describe("restricted links", () => {
       expect(checkPassword).toHaveBeenLastCalledWith(42, password, "visitor")
     }
   )
+
+  it("still opens an older link with a 4-character password", async () => {
+    const pool = await resetDatabase()
+    const urls = new UrlService({ pool })
+    await pool.query(
+      `INSERT INTO urls (short_code, original_url, password_hash)
+       VALUES ('code', 'https://example.org/secret', $1)`,
+      [await hashPassword("4821")]
+    )
+    await urls.patchUrl("code", { max_clicks: 5 })
+    lookup.mockResolvedValue(await urls.resolveClickTarget("code"))
+    checkPassword.mockImplementation(urls.checkPassword.bind(urls))
+    consumeLimitedClick.mockResolvedValue(true)
+
+    expect((await call("POST", browser, "password=4822")).status).toBe(403)
+    const opened = await call("POST", browser, "password=4821")
+    expect(opened.status).toBe(303)
+    expect(opened.headers.get("location")).toBe("https://example.org/secret")
+  })
 
   it("stops reading a password form that is too big", async () => {
     target({ protected: true })
