@@ -63,7 +63,10 @@ That makes the codebase easy to inspect, change, and operate.
 - **Broken links** — A daily job finds destinations that stopped answering and
   marks them in the dashboard.
 - **CSV** — Export links and daily statistics, and import up to 500 links at a
-  time.
+  time. Exports do not contain passwords, so the import skips links that had one
+  until you fill in a `password` column, and links with no clicks left. Text cells that start like a
+  spreadsheet formula (`=`, `+`, `-`, `@`) are exported with a leading
+  apostrophe, which the import removes.
 - **API-first design** — Browse and try the REST API at `/api`; consume its
   generated OpenAPI document at `/openapi.json`.
 
