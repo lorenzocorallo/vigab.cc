@@ -4,11 +4,14 @@ import { SiGithub as Github } from "@icons-pack/react-simple-icons"
 import { type QueryClient, useQueryClient } from "@tanstack/react-query"
 import {
   Download,
+  Ellipsis,
   FileCodeCorner,
   KeyRound,
   LogOut,
+  Menu,
   Plus,
   Search,
+  SlidersHorizontal,
   Star,
   Tag,
   Unlink,
@@ -16,7 +19,6 @@ import {
   X,
 } from "lucide-react"
 import Image from "next/image"
-import Link from "next/link"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { useDebounce } from "use-debounce"
@@ -30,7 +32,20 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
 import {
   Select,
   SelectContent,
@@ -88,7 +103,7 @@ export function Dashboard(props: DashboardProps) {
   return (
     <div
       data-dashboard
-      className="container mx-auto flex flex-col gap-6 p-3 sm:p-6"
+      className="container mx-auto flex flex-col gap-3 p-3 sm:gap-6 sm:p-6"
     >
       <DashboardHeader
         {...props}
@@ -156,94 +171,142 @@ function DashboardHeader({
     ...(readUrls ? [{ value: "links", label: "Short Links" }] : []),
     ...(readBio ? [{ value: "bio", label: "Bio" }] : []),
   ]
+  const readOnly = !writeUrls && !writeBio
+  const account = user && `${user.email || user.name} · ${userRole}`
+  // Icons side by side on large screens, one menu on small ones.
+  const links = [
+    {
+      label: "Source code on GitHub",
+      href: "https://github.com/viganogabriele/vigab.cc",
+      icon: <Github />,
+    },
+    { label: "API docs", href: "/api", icon: <FileCodeCorner /> },
+  ]
   return (
-    <header className="flex items-center justify-between gap-4 max-md:flex-col">
-      <div className="flex items-center gap-4">
-        <Image
-          src={logo}
-          alt="PoliNetwork Logo"
-          className="h-16 w-16 rounded-md bg-white p-2"
-        />
-        <div className="flex flex-col gap-1">
-          <h1 className="text-3xl font-bold">{env.NEXT_PUBLIC_DOMAIN}</h1>
-          <nav
-            aria-label="Dashboard"
-            className="flex w-fit items-center gap-1 rounded-lg bg-muted p-1"
-          >
-            {sections.map(({ value, label }) => {
-              const current = (value === "bio") === bio
-              return (
-                <Button
-                  key={value}
-                  size="sm"
-                  aria-pressed={current}
-                  variant={current ? "default" : "ghost"}
-                  onClick={() => show(value === "bio")}
-                >
-                  {label}
-                </Button>
-              )
-            })}
-          </nav>
-        </div>
+    <header className="flex h-9 items-center gap-3">
+      <div className="flex items-center gap-2.5">
+        {/* The file has a wide white margin around the mark. */}
+        <span className="size-8 shrink-0 overflow-hidden rounded-md bg-white">
+          <Image src={logo} alt="" className="size-full scale-140" />
+        </span>
+        <h1 className="text-lg font-semibold tracking-tight max-sm:sr-only">
+          {env.NEXT_PUBLIC_DOMAIN}
+        </h1>
       </div>
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {!writeUrls && !writeBio && (
-          <Badge variant="secondary" className="text-xs uppercase">
+      <span aria-hidden="true" className="h-5 w-px bg-border max-sm:hidden" />
+      <nav aria-label="Dashboard" className="flex items-center gap-1">
+        {sections.map(({ value, label }) => {
+          const current = (value === "bio") === bio
+          return (
+            <Button
+              key={value}
+              size="sm"
+              variant="ghost"
+              aria-pressed={current}
+              className={
+                current
+                  ? "bg-accent dark:hover:bg-accent"
+                  : "text-muted-foreground"
+              }
+              onClick={() => show(value === "bio")}
+            >
+              {label}
+            </Button>
+          )
+        })}
+      </nav>
+      <div className="ml-auto flex items-center gap-1">
+        {readOnly && (
+          <Badge
+            variant="secondary"
+            className="mr-1 text-xs uppercase max-md:hidden"
+          >
             {userRole} · Read-only
           </Badge>
+        )}
+        <div className="flex items-center gap-1 text-muted-foreground max-md:hidden">
+          {links.map(({ label, href, icon }) => (
+            <IconButton key={href} asChild size="icon" label={label}>
+              <a href={href} target="_blank" rel="noopener noreferrer">
+                {icon}
+              </a>
+            </IconButton>
+          ))}
+          {manageTokens && (
+            <IconButton
+              size="icon"
+              label="API tokens"
+              onClick={() => setTokensOpen(true)}
+            >
+              <KeyRound />
+            </IconButton>
+          )}
+        </div>
+        {writeUrls && (
+          <Button
+            aria-label="New short link"
+            className="mx-1 max-md:size-9 max-md:p-0"
+            onClick={create}
+          >
+            <Plus />
+            <span className="max-md:hidden">New short link</span>
+          </Button>
         )}
         {authEnabled && (
           <IconButton
             asChild
-            size="icon-lg"
-            variant="outline"
-            label={
-              user
-                ? `Logout (${user.email || user.name} · ${userRole})`
-                : "Logout"
-            }
+            size="icon"
+            className="text-muted-foreground max-md:hidden"
+            label={account ? `Logout (${account})` : "Logout"}
           >
             <a href="/auth/logout">
               <LogOut />
             </a>
           </IconButton>
         )}
-        <IconButton
-          asChild
-          size="icon-lg"
-          variant="outline"
-          label="Source code on GitHub"
-        >
-          <a
-            href="https://github.com/viganogabriele/vigab.cc"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Github />
-          </a>
-        </IconButton>
-        <IconButton asChild variant="outline" size="icon-lg" label="API docs">
-          <Link href="/api" target="_blank" rel="noopener noreferrer">
-            <FileCodeCorner />
-          </Link>
-        </IconButton>
-        {manageTokens && (
-          <IconButton
-            size="icon-lg"
-            variant="outline"
-            label="API tokens"
-            onClick={() => setTokensOpen(true)}
-          >
-            <KeyRound />
-          </IconButton>
-        )}
-        {writeUrls && (
-          <Button size="lg" onClick={create}>
-            <Plus />
-            <span>New short link</span>
-          </Button>
-        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <IconButton size="icon" className="md:hidden" label="Menu">
+              <Menu />
+            </IconButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className="md:hidden">
+            {(account || readOnly) && (
+              <>
+                <DropdownMenuLabel>
+                  {account ?? userRole}
+                  {readOnly && " · Read-only"}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+              </>
+            )}
+            {manageTokens && (
+              <DropdownMenuItem onSelect={() => setTokensOpen(true)}>
+                <KeyRound />
+                API tokens
+              </DropdownMenuItem>
+            )}
+            {links.map(({ label, href, icon }) => (
+              <DropdownMenuItem key={href} asChild>
+                <a href={href} target="_blank" rel="noopener noreferrer">
+                  {icon}
+                  {label}
+                </a>
+              </DropdownMenuItem>
+            ))}
+            {authEnabled && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <a href="/auth/logout">
+                    <LogOut />
+                    Logout
+                  </a>
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       <ApiTokensDialog open={tokensOpen} onOpenChange={setTokensOpen} />
     </header>
@@ -361,7 +424,6 @@ function ShortLinks({ writeUrls: canWrite }: DashboardProps) {
   }
 
   const clearFilters = () => {
-    setSearchInput("")
     setQueryParams((prev) => ({
       ...prev,
       tag: undefined,
@@ -374,9 +436,13 @@ function ShortLinks({ writeUrls: canWrite }: DashboardProps) {
 
   const currentSort = `${qp.sortBy}-${qp.sortOrder}`
   const activeTag = qp.tag
-  const filtered = Boolean(
-    search || activeTag || qp.customOnly || qp.brokenOnly || qp.bio
-  )
+  const activeFilters = [
+    activeTag,
+    qp.customOnly,
+    qp.brokenOnly,
+    qp.bio,
+  ].filter(Boolean).length
+  const filtered = Boolean(search || activeFilters)
   const rowProps = {
     canWrite,
     search,
@@ -389,49 +455,168 @@ function ShortLinks({ writeUrls: canWrite }: DashboardProps) {
     onTag: handleTagFilter,
   }
 
+  // In a row on large screens, behind a button on the others. Every control has
+  // room for its longest option, so choosing one never moves the others.
+  const filters = (
+    <>
+      <Select value={currentSort} onValueChange={handleSortChange}>
+        <SelectTrigger
+          aria-label="Sort links"
+          className="w-full max-xl:col-span-2 xl:w-44"
+        >
+          <SelectValue placeholder="Sort by" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="created_at-desc">Newest First</SelectItem>
+          <SelectItem value="created_at-asc">Oldest First</SelectItem>
+          <SelectItem value="updated_at-desc">Recently Updated</SelectItem>
+          <SelectItem value="click_count-desc">Most Clicks</SelectItem>
+          <SelectItem value="click_count-asc">Least Clicks</SelectItem>
+          <SelectItem value="short_code-asc">Short Code A-Z</SelectItem>
+          <SelectItem value="short_code-desc">Short Code Z-A</SelectItem>
+        </SelectContent>
+      </Select>
+      <Select
+        value={qp.bio ?? "all"}
+        onValueChange={(value) =>
+          setQueryParams((prev) => ({
+            ...prev,
+            page: 1,
+            bio:
+              value === "included" || value === "excluded" ? value : undefined,
+          }))
+        }
+      >
+        <SelectTrigger
+          aria-label="Filter by Bio usage"
+          className="w-full xl:w-32"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">All links</SelectItem>
+          <SelectItem value="included">In Bio</SelectItem>
+          <SelectItem value="excluded">Not in Bio</SelectItem>
+        </SelectContent>
+      </Select>
+      <div className="relative min-w-0 xl:w-44">
+        <Select
+          value={activeTag ?? "__all__"}
+          onValueChange={handleTagFilter}
+          disabled={!allTags.length && !activeTag}
+        >
+          <SelectTrigger
+            aria-label="Filter by tag"
+            className={cn(
+              "w-full",
+              // The clear button takes the place of the arrow.
+              activeTag && "[&>svg:last-child]:invisible"
+            )}
+          >
+            <Tag className="size-4" />
+            <SelectValue placeholder="All tags" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All tags</SelectItem>
+            {allTags.map((tag) => (
+              <SelectItem key={tag} value={tag}>
+                <span
+                  className="mr-2 inline-block size-2 rounded-full"
+                  style={{ backgroundColor: getTagColor(tag).border }}
+                />
+                {tag}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {activeTag && (
+          <button
+            type="button"
+            className="absolute top-1/2 right-2 grid size-6 -translate-y-1/2 place-items-center rounded-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            onClick={() => handleTagFilter("__all__")}
+            aria-label="Clear tag filter"
+          >
+            <X className="size-4" />
+          </button>
+        )}
+      </div>
+      <Toggle
+        pressed={qp.customOnly ?? false}
+        onPressedChange={handleStarredToggle}
+        variant="outline"
+        className="data-[state=on]:*:[svg]:fill-yellow-300 data-[state=on]:*:[svg]:stroke-yellow-300"
+      >
+        <Star className="size-4" />
+        Starred only
+      </Toggle>
+      <Toggle
+        pressed={qp.brokenOnly ?? false}
+        onPressedChange={(brokenOnly) =>
+          setQueryParams((prev) => ({ ...prev, brokenOnly, page: 1 }))
+        }
+        variant="outline"
+      >
+        <Unlink className="size-4" />
+        Broken only
+      </Toggle>
+    </>
+  )
+
   return (
     <>
-      <Card>
-        <CardHeader className="max-md:flex max-md:flex-col max-sm:px-3">
+      <Card className="max-sm:gap-3 max-sm:py-3">
+        <CardHeader className="max-sm:grid-rows-1 max-sm:items-center max-sm:px-3">
           <CardTitle>Your links</CardTitle>
-          <CardDescription>
+          <CardDescription className="max-sm:hidden">
             Each link has one primary address and any number of aliases that
             open the same destination
           </CardDescription>
-          <CardAction className="flex flex-wrap justify-end gap-2 max-md:justify-start max-md:mt-2 max-sm:[&>*]:px-2">
-            {canWrite && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setImportOpen(true)}
-              >
-                <Upload />
-                Import
-              </Button>
-            )}
-            <Button asChild size="sm" variant="outline">
-              <a href="/api/export/links" download>
-                <Download />
-                Links CSV
-              </a>
-            </Button>
-            <Button asChild size="sm" variant="outline">
-              <a href="/api/export/analytics" download>
-                <Download />
-                Stats CSV
-              </a>
-            </Button>
+          <CardAction className="max-sm:row-span-1 sm:-mt-2.5">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton
+                  size="icon"
+                  className="text-muted-foreground"
+                  label="Import and export"
+                >
+                  <Ellipsis />
+                </IconButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                {canWrite && (
+                  <>
+                    <DropdownMenuItem onSelect={() => setImportOpen(true)}>
+                      <Upload />
+                      Import links from CSV
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
+                <DropdownMenuItem asChild>
+                  <a href="/api/export/links" download>
+                    <Download />
+                    Export links as CSV
+                  </a>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <a href="/api/export/analytics" download>
+                    <Download />
+                    Export statistics as CSV
+                  </a>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </CardAction>
         </CardHeader>
         <CardContent className="space-y-4 max-sm:px-3">
           {/* Filters */}
-          <div className="flex gap-2 items-center max-xl:flex-col">
-            <div className="relative flex-1 max-xl:w-full">
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 type="search"
                 aria-label="Search links"
-                placeholder="Search links, aliases or destinations…"
+                placeholder="Search links…"
                 value={searchInput}
                 onChange={(e) => {
                   setSearchInput(e.target.value)
@@ -440,117 +625,43 @@ function ShortLinks({ writeUrls: canWrite }: DashboardProps) {
                 className="pl-9"
               />
             </div>
-            {/* Every control has room for its longest option, so choosing
-                one never moves the others. */}
-            <div className="grid grid-cols-2 gap-2 max-xl:w-full sm:max-xl:grid-cols-6 xl:flex">
-              <Select value={currentSort} onValueChange={handleSortChange}>
-                <SelectTrigger
-                  aria-label="Sort links"
-                  className="w-full max-sm:col-span-2 sm:max-xl:col-span-2 xl:w-44"
+            <div className="flex gap-2 max-xl:hidden">{filters}</div>
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="outline"
+                  aria-label={
+                    activeFilters
+                      ? `Sort and filter (${activeFilters} active)`
+                      : "Sort and filter"
+                  }
+                  className="relative max-sm:size-9 max-sm:p-0 xl:hidden"
                 >
-                  <SelectValue placeholder="Sort by" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="created_at-desc">Newest First</SelectItem>
-                  <SelectItem value="created_at-asc">Oldest First</SelectItem>
-                  <SelectItem value="updated_at-desc">
-                    Recently Updated
-                  </SelectItem>
-                  <SelectItem value="click_count-desc">Most Clicks</SelectItem>
-                  <SelectItem value="click_count-asc">Least Clicks</SelectItem>
-                  <SelectItem value="short_code-asc">Short Code A-Z</SelectItem>
-                  <SelectItem value="short_code-desc">
-                    Short Code Z-A
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-              <Select
-                value={qp.bio ?? "all"}
-                onValueChange={(value) =>
-                  setQueryParams((prev) => ({
-                    ...prev,
-                    page: 1,
-                    bio:
-                      value === "included" || value === "excluded"
-                        ? value
-                        : undefined,
-                  }))
-                }
+                  <SlidersHorizontal />
+                  <span className="max-sm:hidden">Filters</span>
+                  {activeFilters > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 grid size-4 place-items-center rounded-full bg-primary text-[10px] text-primary-foreground tabular-nums">
+                      {activeFilters}
+                    </span>
+                  )}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent
+                align="end"
+                aria-label="Sort and filter"
+                className="grid w-88 max-w-[calc(100vw-1.5rem)] grid-cols-2 gap-2 xl:hidden"
               >
-                <SelectTrigger
-                  aria-label="Filter by Bio usage"
-                  className="w-full sm:max-xl:col-span-2 xl:w-32"
+                {filters}
+                <Button
+                  variant="ghost"
+                  className="col-span-2 text-muted-foreground"
+                  disabled={!activeFilters}
+                  onClick={clearFilters}
                 >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All links</SelectItem>
-                  <SelectItem value="included">In Bio</SelectItem>
-                  <SelectItem value="excluded">Not in Bio</SelectItem>
-                </SelectContent>
-              </Select>
-              <div className="relative sm:max-xl:col-span-2 xl:w-44">
-                <Select
-                  value={activeTag ?? "__all__"}
-                  onValueChange={handleTagFilter}
-                  disabled={!allTags.length && !activeTag}
-                >
-                  <SelectTrigger
-                    aria-label="Filter by tag"
-                    className={cn(
-                      "w-full",
-                      // The clear button takes the place of the arrow.
-                      activeTag && "[&>svg:last-child]:invisible"
-                    )}
-                  >
-                    <Tag className="size-4" />
-                    <SelectValue placeholder="All tags" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__all__">All tags</SelectItem>
-                    {allTags.map((tag) => (
-                      <SelectItem key={tag} value={tag}>
-                        <span
-                          className="mr-2 inline-block size-2 rounded-full"
-                          style={{ backgroundColor: getTagColor(tag).border }}
-                        />
-                        {tag}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {activeTag && (
-                  <button
-                    type="button"
-                    className="absolute top-1/2 right-2 grid size-6 -translate-y-1/2 place-items-center rounded-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                    onClick={() => handleTagFilter("__all__")}
-                    aria-label="Clear tag filter"
-                  >
-                    <X className="size-4" />
-                  </button>
-                )}
-              </div>
-              <Toggle
-                pressed={qp.customOnly ?? false}
-                onPressedChange={handleStarredToggle}
-                variant="outline"
-                className="data-[state=on]:*:[svg]:fill-yellow-300 data-[state=on]:*:[svg]:stroke-yellow-300 sm:max-xl:col-span-3"
-              >
-                <Star className="size-4" />
-                Starred only
-              </Toggle>
-              <Toggle
-                pressed={qp.brokenOnly ?? false}
-                onPressedChange={(brokenOnly) =>
-                  setQueryParams((prev) => ({ ...prev, brokenOnly, page: 1 }))
-                }
-                variant="outline"
-                className="sm:max-xl:col-span-3"
-              >
-                <Unlink className="size-4" />
-                Broken only
-              </Toggle>
-            </div>
+                  Clear filters
+                </Button>
+              </PopoverContent>
+            </Popover>
           </div>
 
           {/* Table */}
@@ -576,7 +687,13 @@ function ShortLinks({ writeUrls: canWrite }: DashboardProps) {
               {filtered ? (
                 <>
                   No links match these filters.
-                  <Button variant="outline" onClick={clearFilters}>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setSearchInput("")
+                      clearFilters()
+                    }}
+                  >
                     Clear filters
                   </Button>
                 </>

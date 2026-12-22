@@ -1,7 +1,7 @@
 /** The card and its two columns, shared so nothing jumps when data arrives.
  *  On large screens it fills what the header leaves free. */
 export const editorFrame =
-  "flex flex-col gap-4 rounded-xl border bg-card p-3 shadow-sm sm:p-6 lg:h-[max(38rem,calc(100dvh-9.5rem))]"
+  "flex flex-col gap-4 rounded-xl border bg-card p-3 shadow-sm sm:p-6 lg:h-[max(38rem,calc(100dvh-7.75rem))]"
 export const editorColumns =
   "grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(340px,420px)_minmax(0,1fr)]"
 
