@@ -137,6 +137,7 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 - `UrlRecord.bio` lists the bio blocks that use a link and whether visitors see them. It is read from `bio_blocks` every time: never mark bio links with a tag. `BIO_VISIBLE` in `url-service.ts` must follow the same rules as `selectVisibleBlocks()`.
 - `urls.check_*` hold the last daily check. A link is broken after 2 failures in a row (`isBroken()`); changing the destination resets them.
 - The dashboard's link editor sends only what changed to `editUrlAction`, which applies it in one transaction (`urlService.editUrl()`). Server Actions must return expected errors, not throw them: Next hides thrown messages in production.
+- Global response headers live in `src/lib/security-headers.ts`. The link pages set their own stricter `Content-Security-Policy` and `Referrer-Policy`, which a global header of the same name would replace: never add those two for `/:path*`.
 - Click recording is fire-and-forget (`recordClickSafely` never throws; errors only log).
 
 ## Analytics
