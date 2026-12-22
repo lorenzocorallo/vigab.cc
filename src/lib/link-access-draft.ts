@@ -137,3 +137,32 @@ export function accessChanges(
     changes.targets = targets
   return changes
 }
+
+/**
+ * What puts `link` back as it was before `draft` was saved, or `null` when that
+ * is not possible: a stored password is never sent here, and a click limit that
+ * comes back starts counting from 0, which would reopen a used-up link.
+ */
+export function undoChanges(
+  draft: LinkSettingsDraft,
+  link: UrlRecord
+): LinkSettingsInput | null {
+  const saved = accessDraft(link)
+  const lostPassword =
+    link.has_password && (draft.password !== "" || draft.removePassword)
+  const lostCount =
+    link.max_clicks !== null && link.limited_clicks > 0 && !draft.maxClicks
+  if (lostPassword || lostCount) return null
+  const changes = accessChanges(saved, {
+    ...draft,
+    password: "",
+    removePassword: false,
+  })
+  if (draft.password) changes.password = null
+  if (draft.off) {
+    // The server set the end, and may have cleared the start.
+    changes.active_from = link.active_from?.toISOString() ?? null
+    changes.expires_at = link.expires_at?.toISOString() ?? null
+  }
+  return changes
+}

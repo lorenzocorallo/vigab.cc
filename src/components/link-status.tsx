@@ -12,7 +12,7 @@ import {
   accessChanges,
   accessDraft,
   accessProblem,
-  type LinkSettingsDraft,
+  undoChanges,
 } from "@/lib/link-access-draft"
 import type { UrlRecord } from "@/lib/schemas"
 import { cn } from "@/lib/utils"
@@ -112,6 +112,7 @@ function StatusForm({
 }) {
   const client = useQueryClient()
   // The link as it was when the panel opened, whatever is fetched meanwhile.
+  const [before] = useState(url)
   const [saved] = useState(() => accessDraft(url))
   const [draft, setDraft] = useState(saved)
   const [saving, setSaving] = useState(false)
@@ -129,18 +130,7 @@ function StatusForm({
         void client.invalidateQueries({ queryKey: [key] })
     return result.error
   }
-  const undo = async () => {
-    // A password that was replaced or removed cannot come back: it is not kept.
-    const before: LinkSettingsDraft = {
-      ...saved,
-      password: "",
-      removePassword: !saved.removePassword && !url.has_password,
-    }
-    const after = { ...draft, password: "", removePassword: false }
-    const { password: _password, ...settings } = accessChanges(before, after)
-    // The end was set by the server when the link was turned off.
-    if (draft.off) settings.expires_at = toIso(saved.availability.until)
-    if (draft.off) settings.active_from = toIso(saved.availability.from)
+  const undo = async (settings: typeof changes) => {
     const failed = await apply(settings)
     if (failed) toast.error(failed)
     else toast.success(`/${url.short_code} is back as it was`)
@@ -156,9 +146,10 @@ function StatusForm({
     if (failed) return setError(failed)
     close()
     const { title } = describeAvailability(draft.availability, new Date())
+    const back = undoChanges(draft, before)
     toast.success(`/${url.short_code} saved`, {
       description: draft.off ? "Offline" : title,
-      action: { label: "Undo", onClick: () => void undo() },
+      action: back && { label: "Undo", onClick: () => void undo(back) },
     })
   }
 
@@ -193,5 +184,3 @@ function StatusForm({
     </form>
   )
 }
-
-const toIso = (date: Date | null) => date?.toISOString() ?? null

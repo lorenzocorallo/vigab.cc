@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { linkState, resolveLinkWindow, windowState } from "./link-access"
-import { accessChanges, accessDraft, accessProblem } from "./link-access-draft"
+import {
+  accessChanges,
+  accessDraft,
+  accessProblem,
+  undoChanges,
+} from "./link-access-draft"
+import type { UrlRecord } from "./schemas"
 import { resetDatabase } from "./test-postgres"
 import { PASSWORD_ATTEMPTS, UrlService } from "./url-service"
 
@@ -89,6 +95,66 @@ describe("settings that cannot be saved", () => {
     expect(accessProblem({ ...draft, fallbackUrl: "nope" })).toMatch(/fallback/)
     expect(accessProblem({ ...draft, password: "1234567" })).toMatch(/8 char/)
     expect(accessProblem({ ...draft, password: "12345678" })).toBeNull()
+  })
+})
+
+describe("undoing a change", () => {
+  const link = (patch: Partial<UrlRecord> = {}) =>
+    ({
+      active_from: null,
+      expires_at: null,
+      fallback_url: null,
+      max_clicks: null,
+      limited_clicks: 0,
+      has_password: false,
+      targets: [],
+      ...patch,
+    }) as unknown as UrlRecord
+  const undo = (
+    before: UrlRecord,
+    patch: Partial<ReturnType<typeof accessDraft>>
+  ) => undoChanges({ ...accessDraft(before), ...patch }, before)
+
+  it("puts back dates, fallback and limit", () => {
+    const until = later(60)
+    const before = link({ expires_at: until, max_clicks: 5, limited_clicks: 2 })
+    expect(
+      undo(before, {
+        availability: { from: null, until: null },
+        fallbackUrl: "https://example.com",
+        maxClicks: "9",
+      })
+    ).toEqual({
+      expires_at: until.toISOString(),
+      fallback_url: null,
+      max_clicks: 5,
+    })
+  })
+
+  it("puts back both dates of a link that was turned off", () => {
+    expect(undo(link({ active_from: now }), { off: true })).toEqual({
+      active_from: now.toISOString(),
+      expires_at: null,
+    })
+  })
+
+  it("removes a password that was just added", () => {
+    expect(undo(link(), { password: "long enough" })).toEqual({
+      password: null,
+    })
+  })
+
+  it("is not offered when the stored password is gone", () => {
+    const before = link({ has_password: true })
+    expect(undo(before, { password: "long enough" })).toBeNull()
+    expect(undo(before, { removePassword: true })).toBeNull()
+  })
+
+  it("is not offered when it would forget the clicks already used", () => {
+    const usedUp = link({ max_clicks: 1, limited_clicks: 1 })
+    expect(undo(usedUp, { maxClicks: "" })).toBeNull()
+    const unused = link({ max_clicks: 1 })
+    expect(undo(unused, { maxClicks: "" })).toEqual({ max_clicks: 1 })
   })
 })
 
