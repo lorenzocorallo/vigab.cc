@@ -9,9 +9,9 @@ beforeAll(async () => {
   await db.waitReady
 }, 30000)
 afterAll(() => db.close())
-export async function resetDatabase() {
+export async function resetDatabase(schema = DATABASE_BOOTSTRAP_SQL) {
   await db.exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
-  await db.exec(DATABASE_BOOTSTRAP_SQL)
+  await db.exec(schema)
   const client = {
     query: async (sql: string, params?: unknown[]) => {
       if (sql === DATABASE_BOOTSTRAP_SQL) return db.exec(sql)

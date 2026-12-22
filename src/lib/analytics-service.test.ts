@@ -326,6 +326,23 @@ describe("AnalyticsService.recordClick", () => {
     expect(primary.totalClicks).toBe(0) // but not attributed to primary route
   })
 
+  it("does not use up a sequence when it records clicks", async () => {
+    for (let i = 0; i < 20; i++)
+      await ctx.service.recordClick({
+        urlId: ctx.urlId,
+        aliasId: PRIMARY_SCOPE,
+        ip: RAW_IP,
+        userAgent: RAW_UA,
+        country: "US",
+        at: D1,
+      })
+    const sequences = await ctx.pool.query(
+      `SELECT sequencename FROM pg_sequences
+       WHERE sequencename LIKE 'click%' OR sequencename LIKE 'daily%'`
+    )
+    expect(sequences.rows).toEqual([])
+  })
+
   it("never persists the raw IP or User-Agent in any analytics table", async () => {
     await ctx.service.recordClick({
       urlId: ctx.urlId,

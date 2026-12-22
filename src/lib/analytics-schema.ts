@@ -13,7 +13,6 @@
  */
 export const ANALYTICS_SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS click_analytics_buckets (
-    id SERIAL PRIMARY KEY,
     url_id INTEGER NOT NULL REFERENCES urls(id) ON DELETE CASCADE,
     alias_id INTEGER NOT NULL DEFAULT 0,
     bucket_type VARCHAR(5) NOT NULL,
@@ -27,7 +26,6 @@ export const ANALYTICS_SCHEMA_SQL = `
   CREATE INDEX IF NOT EXISTS idx_click_buckets_url ON click_analytics_buckets(url_id);
 
   CREATE TABLE IF NOT EXISTS click_country_analytics (
-    id SERIAL PRIMARY KEY,
     url_id INTEGER NOT NULL REFERENCES urls(id) ON DELETE CASCADE,
     alias_id INTEGER NOT NULL DEFAULT 0,
     bucket_date DATE NOT NULL,
@@ -56,7 +54,6 @@ export const ANALYTICS_SCHEMA_SQL = `
   -- daily_visitor_hash = HMAC-SHA256(secret, scope + UTC-date + IP + UA); it
   -- rotates every day and is purged after ~24-48h. No raw IP/UA is stored.
   CREATE TABLE IF NOT EXISTS daily_unique_click_dedup (
-    id SERIAL PRIMARY KEY,
     url_id INTEGER NOT NULL REFERENCES urls(id) ON DELETE CASCADE,
     alias_id INTEGER NOT NULL DEFAULT 0,
     bucket_date DATE NOT NULL,
@@ -65,4 +62,11 @@ export const ANALYTICS_SCHEMA_SQL = `
     UNIQUE (url_id, alias_id, bucket_date, daily_visitor_hash)
   );
   CREATE INDEX IF NOT EXISTS idx_dedup_bucket_date ON daily_unique_click_dedup(bucket_date);
+
+  -- Columns of databases created before they were removed from the tables above.
+  -- The 32-bit id sequences advanced on every click, also without a new row, and
+  -- no click could be recorded once one of them ran out.
+  ALTER TABLE click_analytics_buckets DROP COLUMN IF EXISTS id;
+  ALTER TABLE click_country_analytics DROP COLUMN IF EXISTS id;
+  ALTER TABLE daily_unique_click_dedup DROP COLUMN IF EXISTS id;
 `
