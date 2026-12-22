@@ -14,6 +14,7 @@ import {
   resolveBioLook,
   splitBioSections,
 } from "./bio-presentation"
+import { EmbedArt, RepositoryArt } from "./card-art"
 import { CopyCard } from "./copy-card"
 import { Countdown } from "./countdown"
 import { EmbedCard } from "./embed-card"
@@ -68,15 +69,37 @@ export type BioPageViewProps = {
   side?: "light" | "dark"
 }
 
+const findIcon = (name: Block["icon_key"]) =>
+  name && Object.hasOwn(BIO_ICONS, name) ? BIO_ICONS[name as BioIconKey] : null
+
 function BlockIcon({ name }: { name: Block["icon_key"] }) {
-  if (!name || !Object.hasOwn(BIO_ICONS, name)) return null
-  const Icon = BIO_ICONS[name as BioIconKey]
+  const Icon = findIcon(name)
   return (
-    <span className={styles.icon}>
-      <Icon aria-hidden="true" size={16} color="currentColor" />
-    </span>
+    Icon && (
+      <span className={styles.icon}>
+        <Icon aria-hidden="true" size={16} color="currentColor" />
+      </span>
+    )
   )
 }
+
+/** The icon again, huge and faint, to fill the larger cards. */
+function Watermark({ name }: { name: Block["icon_key"] }) {
+  const Icon = findIcon(name)
+  return (
+    Icon && (
+      <span aria-hidden="true" className={styles.mark}>
+        <Icon size={160} color="currentColor" />
+      </span>
+    )
+  )
+}
+
+const embedIcons = {
+  YouTube: "youtube",
+  Spotify: "spotify",
+  "Cal.com": "calendar",
+} as const satisfies Record<string, BioIconKey>
 
 function SocialLinks({
   blocks,
@@ -198,7 +221,15 @@ function BioCard({
     className: styles.card,
     style,
     "data-block-id": block.id,
-    "data-kind": isImage || isExperience ? block.block_type : kind,
+    "data-kind": embed
+      ? embed.shape === "list"
+        ? "audio"
+        : embed.shape
+      : ["image", "experience", "countdown", "copy", "text"].includes(
+            block.block_type
+          )
+        ? block.block_type
+        : kind,
     "data-featured": block.is_featured,
     "data-filled": !isImage && (block.is_featured || !!color),
     "data-size": block.bento_size,
@@ -211,6 +242,8 @@ function BioCard({
     (!isImage && !isCountdown && !block.subtitle ? href || block.content : null)
   const repository = live?.repository
   const isCopy = block.block_type === "copy"
+  const icon = block.icon_key || kind || (embed && embedIcons[embed.provider])
+  const isLink = block.block_type === "link" || block.block_type === "feed"
   const body = (
     <>
       {isImage && block.image_url && (
@@ -222,12 +255,22 @@ function BioCard({
           sizes="(min-width: 640px) 640px, 100vw"
         />
       )}
-      {(block.icon_key || kind || block.is_featured) && (
+      {embed && <EmbedArt shape={embed.shape} />}
+      {kind === "repository" ? (
+        <RepositoryArt />
+      ) : (
+        isLink && block.bento_size !== "1x1" && <Watermark name={icon} />
+      )}
+      {(icon || block.is_featured) && (
         <div className={styles.meta}>
-          <BlockIcon name={block.icon_key || kind} />
+          <BlockIcon name={icon} />
           {label && <span className={styles.metaLabel}>{label}</span>}
           {block.is_featured && (
-            <span role="img" aria-label={italian ? "In evidenza" : "Featured"}>
+            <span
+              className={styles.star}
+              role="img"
+              aria-label={italian ? "In evidenza" : "Featured"}
+            >
               ★
             </span>
           )}
@@ -247,6 +290,10 @@ function BioCard({
               {italian ? "Si apre qui, da " : "Opens here, from "}
               {embed.provider}
             </p>
+          )}
+          {/* Without a title, the text itself already is the title. */}
+          {isCopy && block.title && (
+            <p className={styles.code}>{block.content}</p>
           )}
           {repository && (
             <p className={styles.cardSubtitle}>
@@ -269,11 +316,7 @@ function BioCard({
           italian={italian}
         />
       )}
-      {(href || embed) && (
-        <span aria-hidden="true" className={styles.arrow}>
-          {embed ? "\u25B6\uFE0E" : "\u2197\uFE0E"}
-        </span>
-      )}
+      {href && <span aria-hidden="true" className={styles.arrow} />}
     </>
   )
 
@@ -416,8 +459,8 @@ export function BioPageView({ page, blocks, live, side }: BioPageViewProps) {
                 src={photo}
                 alt={page.avatar_alt}
                 priority
-                width={104}
-                height={104}
+                width={136}
+                height={136}
               />
             ))}
           {page.badge_text && <p className={styles.badge}>{page.badge_text}</p>}
