@@ -18,6 +18,7 @@ import { EmbedArt, RepositoryArt } from "./card-art"
 import { CopyCard } from "./copy-card"
 import { Countdown } from "./countdown"
 import { EmbedCard } from "./embed-card"
+import { Scene } from "./scene"
 import { ShareButton } from "./share-button"
 
 type Profile = Pick<
@@ -67,6 +68,8 @@ export type BioPageViewProps = {
   live?: BioLiveData
   /** Shows one side of a page that follows the device. */
   side?: "light" | "dark"
+  /** Draws a thumbnail: nothing moves and glass is not see-through. */
+  still?: boolean
 }
 
 const findIcon = (name: Block["icon_key"]) =>
@@ -182,7 +185,6 @@ function BioCard({
   index: number
 }) {
   const isImage = block.block_type === "image"
-  const isExperience = block.block_type === "experience"
   const embed =
     block.block_type === "embed" ? parseEmbed(block.direct_url) : null
   const href = ["link", "image", "countdown", "feed", "experience"].includes(
@@ -378,9 +380,15 @@ function isCard(block: Block) {
 }
 
 /** Backgrounds that stay in place while the page scrolls over them. */
-const backdrops = new Set<string>(["mesh", "photo", "horizon"])
+const backdrops = new Set<string>(["mesh", "photo", "horizon", "orbs"])
 
-export function BioPageView({ page, blocks, live, side }: BioPageViewProps) {
+export function BioPageView({
+  page,
+  blocks,
+  live,
+  side,
+  still,
+}: BioPageViewProps) {
   const italian = page.lang.startsWith("it")
   const look = resolveBioLook(page, side)
   const photo =
@@ -423,12 +431,14 @@ export function BioPageView({ page, blocks, live, side }: BioPageViewProps) {
       {...look.attributes}
       data-header={header}
       data-background={background}
+      data-still={still}
     >
       {backdrops.has(background) && (
         <div className={styles.backdrop} aria-hidden="true">
           {background === "photo" && photo && (
             <Image src={photo} alt="" fill sizes="128px" />
           )}
+          <Scene background={background} />
           <span className={styles.grain} />
         </div>
       )}

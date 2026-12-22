@@ -27,6 +27,7 @@ const lookOptions = {
     ["mesh", "Gradient"],
     ["photo", "Blurred photo"],
     ["horizon", "Horizon"],
+    ["orbs", "Drifting light"],
     ["dots", "Dots"],
     ["grid", "Grid"],
   ],
@@ -55,6 +56,7 @@ const lookOptions = {
     ["serif", "Serif"],
     ["elegant", "Elegant"],
     ["mono", "Mono"],
+    ["network", "Network"],
   ],
 } as const satisfies {
   [K in BioLookKey]: readonly (readonly [

@@ -254,6 +254,22 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
       font: "elegant",
     },
   },
+  polinetwork: {
+    label: "PoliNetwork",
+    accent: "#1a66d6",
+    background: "#eff4f9",
+    surface: "#ffffff",
+    border: "#cfdae6",
+    text: "#071226",
+    muted: "#44546a",
+    look: {
+      header: "classic",
+      background: "orbs",
+      cards: "glass",
+      corners: "round",
+      font: "network",
+    },
+  },
 }
 
 /** Each theme again, dark if it is light and light if it is dark. */
@@ -369,6 +385,14 @@ export const BIO_OTHER_PALETTES: Record<ThemeName, Palette> = {
     border: "#ddd6cb",
     text: "#1d1b18",
     muted: "#5f5a52",
+  },
+  polinetwork: {
+    accent: "#7cc4ff",
+    background: "#17324c",
+    surface: "#0b4468",
+    border: "#3a6a90",
+    text: "#f8fafc",
+    muted: "#c3d3e4",
   },
 }
 

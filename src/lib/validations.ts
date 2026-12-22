@@ -268,6 +268,7 @@ export const BIO_THEMES = [
   "headline",
   "pearl",
   "ambient",
+  "polinetwork",
 ] as const
 export const BIO_BENTO_SIZES = ["1x1", "2x1", "1x2", "2x2", "4x1"] as const
 
@@ -283,6 +284,7 @@ export const bioStyleSchema = z.object({
       "mesh",
       "photo",
       "horizon",
+      "orbs",
       "dots",
       "grid",
     ])
@@ -303,6 +305,7 @@ export const bioStyleSchema = z.object({
       "wide",
       "condensed",
       "elegant",
+      "network",
     ])
     .default("auto"),
   header: z.enum(["auto", "classic", "hero", "poster"]).default("auto"),
