@@ -10,11 +10,7 @@ export async function GET(request: Request) {
   if (!page?.vcard) return new Response("Not found", { status: 404 })
 
   return new Response(
-    buildVcard(
-      page.display_name,
-      `https://${env.NEXT_PUBLIC_DOMAIN}`,
-      page.vcard
-    ),
+    buildVcard(page.display_name, `https://${env.DOMAIN}`, page.vcard),
     {
       headers: {
         "Content-Type": "text/vcard; charset=utf-8",

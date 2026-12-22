@@ -114,7 +114,7 @@ export async function GET(request: NextRequest) {
     session.role = resolveRole(mergedClaims) ?? undefined
     if (!isAccessPolicyConfigured()) {
       console.warn(
-        "Sign-in granted no role: set ALLOWED_EMAILS and/or ROLE_* to allow access"
+        "Sign-in granted no role: set ALLOWED_EMAILS, ALLOWED_SUBS and/or ROLE_* to allow access"
       )
     }
 

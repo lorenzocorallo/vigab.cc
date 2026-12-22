@@ -21,8 +21,11 @@ import { LinkAccessFields } from "./link-access-fields"
 import { Button } from "./ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover"
 
-/** Everything that shows links or whether they work. */
-export const LINK_QUERIES = ["urls", "tags", "analytics"]
+/**
+ * Everything that shows links or whether they work. "bio" too: merging two
+ * links moves the blocks that use them.
+ */
+export const LINK_QUERIES = ["urls", "tags", "analytics", "bio"]
 
 /**
  * Whether a link works, as a button that changes it: availability, click limit,

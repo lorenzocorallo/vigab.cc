@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Loader2 } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
+import { useDomain } from "@/components/domain-provider"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -18,7 +19,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { env } from "@/env"
 import { bioContract } from "@/lib/bio-contract"
 import { bioSlugSchema } from "@/lib/validations"
 import { request } from "./api"
@@ -117,6 +117,7 @@ function PageForm({
   done: (slug: string | null) => void
 }) {
   const client = useQueryClient()
+  const domain = useDomain()
   const [typed, setTyped] = useState(step === "rename" ? (slug ?? "") : "")
   const checked = bioSlugSchema.safeParse(typed)
   const [title, description, action] = texts[step]
@@ -156,7 +157,7 @@ function PageForm({
           hint={
             typed && !checked.success
               ? checked.error.issues[0].message
-              : `${env.NEXT_PUBLIC_DOMAIN}/${typed || "cv"} opens the page.`
+              : `${domain}/${typed || "cv"} opens the page.`
           }
         >
           {(id) => (

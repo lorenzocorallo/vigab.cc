@@ -19,7 +19,23 @@ import { verifiedCaller } from "@/lib/internal-caller"
 import { type ImportRow, linksToCsv, parseLinksCsv } from "@/lib/links-csv"
 import { tokenService } from "@/lib/token-service"
 import { revalidateUrlCodes } from "@/lib/url-cache"
-import { BioLinkMergeForbiddenError, urlService } from "@/lib/url-service"
+import {
+  BioLinkMergeForbiddenError,
+  expectedLinkError,
+  urlService,
+} from "@/lib/url-service"
+
+/** 400 for what the caller can correct. Anything else is logged and hidden. */
+function linkFailure(error: unknown) {
+  const expected = expectedLinkError(error)
+  if (expected !== null)
+    return { status: 400 as const, body: { error: expected } }
+  console.error("Failed to change a link:", error)
+  return {
+    status: 500 as const,
+    body: { error: "Something went wrong on the server. Try again later." },
+  }
+}
 
 const handler = createNextHandler(
   contract,
@@ -52,13 +68,7 @@ const handler = createNextHandler(
       } catch (error) {
         if (error instanceof BioLinkMergeForbiddenError)
           return { status: 403, body: { error: error.message } }
-        return {
-          status: 400,
-          body: {
-            error:
-              error instanceof Error ? error.message : "Failed to create URL",
-          },
-        }
+        return linkFailure(error)
       }
     },
 
@@ -90,13 +100,7 @@ const handler = createNextHandler(
         revalidateBio()
         return { status: 200, body: urlRecord }
       } catch (error) {
-        return {
-          status: 400,
-          body: {
-            error:
-              error instanceof Error ? error.message : "Failed to update URL",
-          },
-        }
+        return linkFailure(error)
       }
     },
 
@@ -136,12 +140,7 @@ const handler = createNextHandler(
         await urlService.addTag(urlRecord.id, body.tagName)
         return { status: 201, body: undefined }
       } catch (error) {
-        return {
-          status: 400,
-          body: {
-            error: error instanceof Error ? error.message : "Failed to add tag",
-          },
-        }
+        return linkFailure(error)
       }
     },
 
@@ -150,8 +149,14 @@ const handler = createNextHandler(
       if (!auth.ok) return auth.response
       const urlRecord = await urlService.getUrlByShortCode(params.shortCode)
       if (!urlRecord) return { status: 404, body: { error: "URL not found" } }
-      // ts-rest passes path params still percent-encoded.
-      const tagName = decodeURIComponent(params.tagName)
+      let tagName: string
+      try {
+        // ts-rest passes path params still percent-encoded.
+        tagName = decodeURIComponent(params.tagName)
+      } catch {
+        // A malformed "%" cannot be the name of any tag.
+        return { status: 404, body: { error: "Tag not found" } }
+      }
       const deleted = await urlService.removeTag(urlRecord.id, tagName)
       if (!deleted) return { status: 404, body: { error: "Tag not found" } }
       return { status: 204, body: undefined }
@@ -183,13 +188,7 @@ const handler = createNextHandler(
       } catch (error) {
         if (error instanceof BioLinkMergeForbiddenError)
           return { status: 403, body: { error: error.message } }
-        return {
-          status: 400,
-          body: {
-            error:
-              error instanceof Error ? error.message : "Failed to add alias",
-          },
-        }
+        return linkFailure(error)
       }
     },
 
@@ -222,15 +221,7 @@ const handler = createNextHandler(
         revalidateBio()
         return { status: 200, body: updated }
       } catch (error) {
-        return {
-          status: 400,
-          body: {
-            error:
-              error instanceof Error
-                ? error.message
-                : "Failed to promote alias",
-          },
-        }
+        return linkFailure(error)
       }
     },
 
@@ -291,18 +282,23 @@ const handler = createNextHandler(
     importLinks: async ({ body }) => {
       const auth = await authorizeApi(canWriteUrls)
       if (!auth.ok) return auth.response
-      const message = (error: unknown) =>
-        error instanceof Error ? error.message : "Failed to import"
       let rows: ImportRow[]
       try {
         rows = parseLinksCsv(body.csv)
       } catch (error) {
-        return { status: 400, body: { error: message(error) } }
+        // Only reads the text of the request, so every failure is about it.
+        return {
+          status: 400,
+          body: {
+            error: error instanceof Error ? error.message : "Invalid CSV",
+          },
+        }
       }
       // Each link stands alone: one bad row must not undo the others.
       const created: string[] = []
       const errors: { line: number; error: string }[] = []
       const changed: string[] = []
+      let failure: string | undefined
       for (const row of rows) {
         if ("error" in row) {
           errors.push(row)
@@ -321,11 +317,18 @@ const handler = createNextHandler(
           created.push(link.short_code)
           changed.push(link.short_code, ...link.aliases)
         } catch (error) {
-          errors.push({ line: row.line, error: message(error) })
+          const expected = expectedLinkError(error)
+          if (expected === null) {
+            console.error("Failed to import links:", error)
+            failure = `The import stopped at line ${row.line} because of a server error. Links already created: ${created.length}.`
+            break
+          }
+          errors.push({ line: row.line, error: expected })
         }
       }
       revalidateUrlCodes(changed)
       if (created.length) revalidateBio()
+      if (failure) return { status: 500, body: { error: failure } }
       return { status: 200, body: { created, errors } }
     },
 
@@ -355,9 +358,25 @@ const handler = createNextHandler(
 )
 
 /**
+ * `SameSite` cookies are also sent from other hosts of the same domain, so
+ * writes need their own check. Browsers without `Sec-Fetch-Site` (old ones, or
+ * plain HTTP) are held to the rule Next.js applies to Server Actions.
+ */
+function isOwnOrigin({ headers }: NextRequest): boolean {
+  const site = headers.get("sec-fetch-site")
+  if (site) return site === "same-origin" || site === "none"
+  const origin = headers.get("origin")
+  if (!origin) return true
+  const host =
+    headers.get("x-forwarded-host")?.split(",")[0].trim() || headers.get("host")
+  return URL.canParse(origin) && new URL(origin).host === host
+}
+
+/**
  * ts-rest parses and validates the request body before invoking any route
  * handler. Reject unauthenticated callers up front so anonymous requests
- * cannot trigger body parsing on mutating methods.
+ * cannot trigger body parsing on mutating methods. Callers identified by the
+ * session cookie (or the local admin bypass) must also come from this site.
  */
 async function guardedHandler(request: NextRequest): Promise<Response> {
   const ctx = await getAuthContext()
@@ -365,6 +384,12 @@ async function guardedHandler(request: NextRequest): Promise<Response> {
     return Response.json(UNAUTHENTICATED_RESPONSE.body, {
       status: UNAUTHENTICATED_RESPONSE.status,
     })
+  }
+  if (!verifiedCaller.getStore() && !isOwnOrigin(request)) {
+    return Response.json(
+      { error: "Cross-origin requests are not allowed" },
+      { status: 403 }
+    )
   }
   return handler(request)
 }
@@ -388,10 +413,4 @@ function withToken(next: (request: NextRequest) => Promise<Response>) {
 
 const mutate = withToken(guardedHandler)
 export const GET = withToken(handler)
-export {
-  mutate as DELETE,
-  handler as OPTIONS,
-  mutate as PATCH,
-  mutate as POST,
-  mutate as PUT,
-}
+export { mutate as DELETE, mutate as PATCH, mutate as POST, mutate as PUT }

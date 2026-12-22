@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 pnpm install                 # install dependencies (pnpm@10.18.1 required)
-pnpm dev                     # Next dev/Turbopack on port 6111
+pnpm dev                     # Next dev/Turbopack on 127.0.0.1:6111 (LAN: pnpm dev -H 0.0.0.0)
 pnpm build                   # production build
 pnpm check                   # Biome lint/format check
 pnpm check:fix               # apply Biome fixes
@@ -47,6 +47,8 @@ src/app/(bio)/p/[slug]/page.tsx      other bio pages; /<slug> redirects here
 src/app/(bio)/public-page.tsx        what every public bio page shares
 src/app/sitemap.ts, robots.ts        published bio pages only
 ```
+
+The script of the `/api` docs page is pinned to an exact version with Subresource Integrity: to update it, change `SCALAR_VERSION` and `SCALAR_INTEGRITY` in `route.tsx` together, as its comment explains.
 
 ### Library
 
@@ -96,7 +98,7 @@ Tables and their cascade behaviour:
 - `url_aliases` — alias codes pointing to a `urls` row.
 - `url_tags` — tags per URL.
 - `bio_pages` / `bio_blocks` — the bio pages (`style` JSONB holds the look options, `translation` the texts in a second language) and their ordered blocks. The main page has `is_root` and no `slug`.
-- `bio_assets` — uploaded bio images (max 1 MiB); unused ones are purged a day later, on the next upload.
+- `bio_assets` — uploaded bio images (max 1 MiB and 4096 px per side); `unused_since` is set by the first upload that finds one unused, and uploads delete it a day after that. Code that saves an image address must call `keepAssets()` first.
 - `click_analytics_buckets` — aggregated click + unique-visitor counts per (url_id, alias_id, bucket_type, bucket_start). `alias_id = -3` tracks scans of our QR codes, `-2` clicks from the bio page, `-1` is the link-wide scope, `0` is the primary code, and `>0` is a specific alias id.
 - `click_country_analytics` — per-day country breakdown (no PII stored).
 - `click_dimension_analytics` — per-day clicks by referring host name (at most 50 per scope, then `Other`) and by kind of device.
@@ -109,7 +111,9 @@ Schema changes go in `DATABASE_BOOTSTRAP_SQL` in `db-schema.ts` as idempotent SQ
 
 ## Authentication and authorization
 
-OIDC with PKCE `S256` (`openid-client` v6) and encrypted cookies (`iron-session` v9, default TTL 1 day via `SESSION_TTL_DAYS`) in `src/lib/auth.ts`. Supports both public and confidential clients (`OIDC_CLIENT_SECRET` optional), and maps `ROLES_CLAIM` (default `groups`) onto `admin`, `urls`, `bio`, and `viewer` roles. `ALLOWED_EMAILS` restricts which accounts can receive any role (and grants `admin` when no `ROLE_*` variables are set); with neither configured nobody receives a role. Roles are stored in the session at sign-in, so the TTL bounds how long a role revoked in the IdP keeps working.
+OIDC with PKCE `S256` (`openid-client` v6) and encrypted cookies (`iron-session` v9, default TTL 1 day via `SESSION_TTL_DAYS`) in `src/lib/auth.ts`. Supports both public and confidential clients (`OIDC_CLIENT_SECRET` optional), and maps `ROLES_CLAIM` (default `groups`) onto `admin`, `urls`, `bio`, and `viewer` roles. `ALLOWED_EMAILS` restricts which accounts can receive any role (and grants `admin` when no `ROLE_*` variables are set); `ALLOWED_SUBS` is the same gate on the OIDC `sub`, and both must match when both are set. With no policy configured nobody receives a role. Roles are stored in the session at sign-in, so the TTL bounds how long a role revoked in the IdP keeps working; the two allowlists are checked again on every request (`getSessionRoles()`). There is no server-side session list: changing `SESSION_SECRET` ends all sessions.
+
+`isPlaceholderSecret()` makes published example secrets count as not configured, where they are used and not in `env.ts`, so redirects keep working. Mutating `/api/*` requests identified by the session cookie must come from this site (`isOwnOrigin()` in the REST route); API tokens and MCP calls are exempt.
 
 For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` while `NODE_ENV=development`. Both conditions are required; in production `/admin`, Server Actions (`src/lib/actions.ts`), and `/api/*` (`src/app/api/[...ts-rest]/route.ts`) always require an authenticated session with the appropriate `urls:read` / `urls:write` permissions and fail closed if OIDC is unconfigured.
 
@@ -122,8 +126,9 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 - Static Next routes take precedence over `[shortCode]`.
 - `getUrlByShortCode()` accepts both primary codes and alias codes.
 - `/<slug>` of a bio page redirects to `/p/<slug>`, because a route handler cannot render a page. Slugs, short codes and aliases share one namespace: check all three before assigning one.
+- `resolveClickTargetCached()` also remembers which codes are bio addresses (as `null`), so changing a slug must call `revalidateUrlCodes()` too. It never stores unknown codes, and it asks the database itself when an entry is older than the TTL, because Next keeps an expired entry when its refresh throws.
 - `/` serves the published bio page (404 while it is a draft); `/links` is the same page.
-- Short URLs are always `https://${env.NEXT_PUBLIC_DOMAIN}/${short_code}`. `NEXT_PUBLIC_DOMAIN` is read from `process.env.DOMAIN` in `src/env.ts`; setting only `NEXT_PUBLIC_DOMAIN` is ineffective.
+- Short URLs are always `https://${DOMAIN}/${short_code}`. `DOMAIN` is known only to the server and only at runtime (the Docker image is built without it): server code reads `env.DOMAIN`, client components call `useDomain()`, filled by `DomainProvider` in `src/app/admin/layout.tsx`. Never import `@/env` in client code, and never add a `NEXT_PUBLIC_` domain. Without `DOMAIN` at build time the root layout renders every page on request, so no prerendered page keeps a wrong domain.
 - Custom codes: 2–25 chars `[a-zA-Z0-9_-]`; `admin`, `api`, `auth`, `privacy`, `session`, `_next` are reserved for new codes/aliases/renames (`RESERVED_SHORT_CODES` in `validations.ts`). Generated codes: 8-char nanoid. Alias codes use the same validation and are checked against both primary codes and other aliases. Generated codes are redrawn up to 5 times on collision.
 - Access rules live on `urls` and apply to the primary code and every alias: `active_from`/`expires_at`, `max_clicks`, `password_hash`, and `fallback_url` for when the link is not available. The cached target carries only the rules: check dates per request, take limited clicks with `consumeLimitedClick()` before redirecting, and never reveal the destination of a protected or limited link to `HEAD`, crawlers or prefetches.
 - `urls.targets` holds destination rules by country and device: always resolve through `pickDestination()`. `og_*` is the link's own card, answered by `socialPage()` only to `isPreviewCrawler()` requests, without counting a click and without the destination of protected or limited links.
@@ -133,11 +138,12 @@ For local dashboard work without OIDC, set `ALLOW_ANONYMOUS_LOCAL_ADMIN=true` wh
 - `UrlRecord.bio` lists the bio blocks that use a link and whether visitors see them. It is read from `bio_blocks` every time: never mark bio links with a tag. `BIO_VISIBLE` in `url-service.ts` must follow the same rules as `selectVisibleBlocks()`.
 - `urls.check_*` hold the last daily check. A link is broken after 2 failures in a row (`isBroken()`); changing the destination resets them.
 - The dashboard's link editor sends only what changed to `editUrlAction`, which applies it in one transaction (`urlService.editUrl()`). Server Actions must return expected errors, not throw them: Next hides thrown messages in production.
+- Global response headers live in `src/lib/security-headers.ts`. The link pages set their own stricter `Content-Security-Policy` and `Referrer-Policy`, which a global header of the same name would replace: never add those two for `/:path*`.
 - Click recording is fire-and-forget (`recordClickSafely` never throws; errors only log).
 
 ## Analytics
 
-`AnalyticsService` (singleton `analyticsService`) is the only path for recording and querying clicks. It uses HMAC-SHA256 keyed with `ANALYTICS_HASH_SECRET` (falls back to `SESSION_SECRET`) to produce a daily rotating visitor hash — no cookies, no fingerprinting. `geo.ts` extracts the country from `CF-IPCountry` (or similar headers).
+`AnalyticsService` (singleton `analyticsService`) is the only path for recording and querying clicks. It uses HMAC-SHA256 keyed with `ANALYTICS_HASH_SECRET` (falls back to `SESSION_SECRET`) to produce a daily rotating visitor hash — no cookies, no fingerprinting. `geo.ts` reads the country from `GEO_COUNTRY_HEADER`, else `CF-IPCountry`, then `X-Vercel-IP-Country`; each is trustworthy only behind the platform that writes it. Get the visitor's address only through `extractIp()` in `request-ip.ts`.
 
 `lifetimeClicks` of a scope comes from the counters on `urls`/`url_aliases` and includes clicks older than the buckets; `totalClicks` is what the charts cover. `AnalyticsDialog` is the only place for the clicks of a link, its aliases and its sources.
 
@@ -146,11 +152,13 @@ Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `r
 ## Bio
 
 - `BioPageView` renders both `/links` and the editor preview, so it must stay free of server-only code.
-- `BioPageView` gets `live` data only on the public page; without it (editor) feeds show a sample. `loadBioLiveData()` never throws, waits at most 2.5 s, and caches only good answers.
+- `BioPageView` gets `live` data only on the public page; without it (editor) feeds show a sample. `loadBioLiveData()` never throws, waits at most 1.2 s, and caches only good answers.
 - `embed` blocks must not contact the provider before a click.
+- Bio records and responses leave out fields they do not know, because production migrates while the previous release still runs; input schemas stay `.strict()`, which `columns()` relies on. In `BioBlockResponse` the opaque record goes first.
 - `/bio/*` endpoints act on the main page unless `?page=<slug>` is given.
 - Themes live in `BIO_THEME_DETAILS` (`bio-presentation.ts`); look options in `bioStyleSchema` (`validations.ts`), where `auto` means "what the theme chooses". The database constraint on theme names is built from `BIO_THEMES`. `style.scheme: "auto"` makes a page follow the light or dark setting of the visitor: `BIO_OTHER_PALETTES` holds the other side of every theme, and `resolveBioLook()` takes the `side` the editor previews.
 - The editor (`src/components/bio/editor/`) edits one local draft with undo history (`model.ts`) and saves it through `PUT /bio/document`, a single transaction that returns 409 when `revision` is stale. Publishing and taking a page offline are actions that save at once, not changes of the draft.
+- The dashboard loads `BioEditor` and `QrCodeDialog` with `next/dynamic`, so nothing it imports statically may import them. The bio query it prefetches is in `editor/query.ts`.
 - The Design tab is one page: themes, colors, then `Part` sections that draw their previews only while open. Options of the whole page (share, contact, languages) live in `extras.tsx`, below the blocks.
 - The editor's thumbnails (`mini-page.tsx`) are the real `BioPageView`, scaled down. Backgrounds that fill the screen use `--bio-viewport` instead of `100svh`, so they also fit the previews.
 - Bump the key in `bio-cache.ts` when the shape of the cached page changes.
@@ -159,10 +167,10 @@ Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `r
 
 - Required for dashboard/API access (unless local anonymous dev bypass is active): `OIDC_URL`, `OIDC_CLIENT_ID`, `SESSION_SECRET` (min 32 chars). They are optional in the `env.ts` schema so builds and public redirects work without them; `/admin`, `/api`, and Server Actions fail closed at runtime when any is missing.
 - Optional OIDC/roles: `OIDC_CLIENT_SECRET`, `OIDC_SCOPE` (default `openid profile email`), `OIDC_REDIRECT_URI`, `SESSION_TTL_DAYS` (default `1`), `ROLES_CLAIM` (default `groups`), `ROLE_ADMIN`, `ROLE_URLS`, `ROLE_BIO`, `ROLE_VIEWER`.
-- Access policy (at least one required to sign in): `ALLOWED_EMAILS` (comma-separated), `ROLE_*`.
+- Access policy (at least one required to sign in): `ALLOWED_EMAILS` (comma-separated), `ALLOWED_SUBS` (comma-separated OIDC `sub` values), `ROLE_*`. Operators read their own `sub` at `/session` while signed in. Recommend `ALLOWED_SUBS` when the IdP is shared with other people, because the email claim is not a stable identifier.
 - Domain/port: `DOMAIN` (default `vigab.cc`), `PORT` (default `6111`).
 - Database: `DB_URL` or `DATABASE_URL`; or component vars (default `DB_PORT=5432`).
-- Optional: `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `CRON_SECRET` (min 16 chars; `/api/cron/*` answers 401 without it), `GITHUB_TOKEN` (raises the rate limit for stars on repository cards), `GEO_COUNTRY_HEADER`.
+- Optional: `ANALYTICS_HASH_SECRET` (preferred over reusing `SESSION_SECRET`), `CRON_SECRET` (min 16 chars; `/api/cron/*` answers 401 without it), `GITHUB_TOKEN` (raises the rate limit for stars on repository cards), `CLIENT_IP_HEADER` (header with the visitor's address, used exclusively; unset means `X-Forwarded-For`, its last entry outside Vercel), `GEO_COUNTRY_HEADER` (header of the proxy that faces the visitor, used exclusively).
 
 ## Conventions
 

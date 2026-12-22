@@ -4,6 +4,7 @@ import {
   isSafeHttpUrl,
   type LinkSettingsInput,
   type LinkTarget,
+  MIN_PASSWORD_LENGTH,
 } from "./validations"
 
 /** One rule in the form. `countries` is what was typed, e.g. "IT, CH". */
@@ -99,6 +100,8 @@ export function accessProblem(draft: LinkSettingsDraft): string | null {
     return "The click limit must be a whole number, at least 1."
   if (draft.fallbackUrl.trim() && !isSafeHttpUrl(draft.fallbackUrl.trim()))
     return "The fallback must be a full web address, like https://example.com."
+  if (draft.password && draft.password.length < MIN_PASSWORD_LENGTH)
+    return `The password needs at least ${MIN_PASSWORD_LENGTH} characters.`
   return null
 }
 

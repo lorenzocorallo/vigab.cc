@@ -6,8 +6,8 @@ import {
   useRef,
   useState,
 } from "react"
+import { useDomain } from "@/components/domain-provider"
 import { Segmented } from "@/components/ui/segmented"
-import { env } from "@/env"
 import { parseEmbed } from "@/lib/bio-embeds"
 import { localizeBio } from "@/lib/bio-language"
 import { selectVisibleBlocks } from "@/lib/bio-visibility"
@@ -75,6 +75,7 @@ export function Preview({
   /** Null when the profile was clicked. */
   select: (key: string | null) => void
 }) {
+  const domain = useDomain()
   const [device, setDevice] = useState<(typeof devices)[number]>(devices[0])
   const isPhone = device.label === "Phone"
   const [canvas, setCanvas] = useState({ width: 390, height: 700 })
@@ -209,7 +210,7 @@ export function Preview({
               <span className="size-2.5 rounded-full bg-foreground/20" />
               <span className="size-2.5 rounded-full bg-foreground/20" />
               <span className="mx-auto rounded-full bg-background px-6 py-0.5">
-                {env.NEXT_PUBLIC_DOMAIN}
+                {domain}
               </span>
             </div>
           )}

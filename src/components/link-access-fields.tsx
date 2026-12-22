@@ -7,6 +7,7 @@ import { linkState } from "@/lib/link-access"
 import type { LinkSettingsDraft } from "@/lib/link-access-draft"
 import type { UrlRecord } from "@/lib/schemas"
 import { displayUrl } from "@/lib/utils"
+import { MIN_PASSWORD_LENGTH } from "@/lib/validations"
 import { AvailabilityField } from "./availability-field"
 import { Button } from "./ui/button"
 import { Disclosure } from "./ui/disclosure"
@@ -122,7 +123,7 @@ export function LinkAccessFields({ draft, link, onChange }: Props) {
               aria-label={protectedNow ? "New password" : "Password"}
               type="text"
               autoComplete="off"
-              minLength={4}
+              minLength={MIN_PASSWORD_LENGTH}
               maxLength={128}
               value={draft.password}
               onChange={(e) =>
@@ -131,7 +132,7 @@ export function LinkAccessFields({ draft, link, onChange }: Props) {
               placeholder={
                 link?.has_password && !draft.removePassword
                   ? "Type a new one to replace it"
-                  : "Asked before the link opens"
+                  : `At least ${MIN_PASSWORD_LENGTH} characters`
               }
             />
             <Button

@@ -233,6 +233,59 @@ describe("feeds", () => {
     expect(newestFeedItem("<rss></rss>", "https://a.it")).toBeNull()
   })
 
+  it("reads the usual ways to write RSS and Atom", () => {
+    const dated = `<rdf:RDF><item rdf:about="x"><title><![CDATA[Fish &amp; <em class="a">chips</em>]]></title>
+<link>posts/1?a=1&amp;b=2</link><dc:date>2026-06-02T12:00:00+02:00</dc:date></item></rdf:RDF>`
+    expect(newestFeedItem(dated, "https://a.it/blog/feed")).toEqual({
+      title: "Fish & chips",
+      url: "https://a.it/blog/posts/1?a=1&b=2",
+      published: "2026-06-02T10:00:00.000Z",
+    })
+    const quoted = `<feed xmlns='http://www.w3.org/2005/Atom'><entry>
+<title type='html'>&lt;b&gt;Big&lt;/b&gt; news</title>
+<link rel='self' href='https://a.it/self'/>
+<link
+  rel='alternate'
+  type='text/html'
+  href='https://a.it/big?a=1&amp;b=2'
+/>
+<published>2026-06-02T10:00:00Z</published></entry></feed>`
+    expect(newestFeedItem(quoted, "https://a.it")).toEqual({
+      title: "Big news",
+      url: "https://a.it/big?a=1&b=2",
+      published: "2026-06-02T10:00:00.000Z",
+    })
+  })
+
+  const item = (xml: string) => newestFeedItem(xml, "https://a.it")
+  it.each<[string, (size: number) => unknown]>([
+    [
+      "text full of <",
+      (size) =>
+        item(`<item><link>/a</link><title>${"<".repeat(size)}</title></item>`),
+    ],
+    [
+      "open link tags in an entry",
+      (size) => item(`<item>${"<link ".repeat(size / 6)}</item>`),
+    ],
+    [
+      "open link tags in a page",
+      (size) => feedLinkOf("<link ".repeat(size / 6), "https://a.it"),
+    ],
+    [
+      "open title tags",
+      (size) =>
+        item(`<item><link>/a</link>${"<title ".repeat(size / 7)}</item>`),
+    ],
+  ])("reads broken markup in linear time: %s", (_, parse) => {
+    // The small one fails first: at 2 MB, quadratic work would take minutes.
+    for (const size of [256 * 1024, 2 * 1024 * 1024]) {
+      const start = performance.now()
+      parse(size)
+      expect(performance.now() - start).toBeLessThan(1000)
+    }
+  })
+
   it("follows the feed a page declares, and explains failures", async () => {
     const html = `<html><link rel="alternate" type="application/rss+xml" href="/rss"></html>`
     expect(feedLinkOf(html, "https://a.it/blog")).toBe("https://a.it/rss")

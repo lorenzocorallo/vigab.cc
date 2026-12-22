@@ -157,6 +157,16 @@ function languageName(lang: string) {
   }
 }
 
+function shortDate(date: string, lang: string, italian: boolean) {
+  const options = { dateStyle: "medium", timeZone: "UTC" } as const
+  try {
+    return new Date(date).toLocaleDateString(lang, options)
+  } catch {
+    // Pages stored before languages were checked can hold any text.
+    return new Date(date).toLocaleDateString(italian ? "it" : "en", options)
+  }
+}
+
 /** The newest entry of a feed, written as a link card. */
 function feedCard(
   block: Block,
@@ -168,12 +178,7 @@ function feedCard(
   if (live && !item) return null
   const label = block.title || (italian ? "Ultimo contenuto" : "Latest post")
   if (!item) return { ...block, title: label }
-  const date =
-    item.published &&
-    new Date(item.published).toLocaleDateString(lang, {
-      dateStyle: "medium",
-      timeZone: "UTC",
-    })
+  const date = item.published && shortDate(item.published, lang, italian)
   return {
     ...block,
     title: item.title,

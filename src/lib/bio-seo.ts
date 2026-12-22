@@ -6,8 +6,11 @@ import type { BioBlock, BioPage } from "./schemas"
 export const bioPath = (slug: string | null) => (slug ? `/p/${slug}` : "/")
 
 export const PREVIEW_SIZE = { width: 1200, height: 630 }
-/** Raise it when the drawing changes, so chats load the image again. */
-const PREVIEW_VERSION = 2
+/** Raise it when the drawing changes: it is then drawn and loaded again. */
+export const PREVIEW_VERSION = 2
+/** The `v` of the address of the preview, which changes with every save. */
+export const previewVersion = (page: Pick<BioPage, "updated_at">) =>
+  `${PREVIEW_VERSION}-${+new Date(page.updated_at)}`
 
 /** Tags for chats, social networks and search engines. */
 export function bioMetadata(
@@ -26,7 +29,7 @@ export function bioMetadata(
   const inLanguage = (code: string) =>
     `${page.slug ? path : "/links"}?lang=${encodeURIComponent(code)}`
   const url = langInUrl ? inLanguage(lang) : path
-  const image = `${page.slug ? path : ""}/preview.png?lang=${encodeURIComponent(lang)}&v=${PREVIEW_VERSION}-${+new Date(page.updated_at)}`
+  const image = `${page.slug ? path : ""}/preview.png?lang=${encodeURIComponent(lang)}&v=${previewVersion(page)}`
   return {
     metadataBase: new URL(`https://${domain}`),
     title,
@@ -64,7 +67,7 @@ function ogLocale(lang: string) {
     const { language, region } = new Intl.Locale(lang).maximize()
     return region && `${language}_${region}`
   } catch {
-    // The editor accepts any text as a language.
+    // Pages stored before languages were checked can hold any text.
     return undefined
   }
 }

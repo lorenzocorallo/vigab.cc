@@ -14,6 +14,7 @@ import { describeAvailability } from "@/lib/availability"
 import { copyToClipboard } from "@/lib/clipboard"
 import { URLRecord, type UrlRecord } from "@/lib/schemas"
 import { displayUrl, makeShortUrl } from "@/lib/utils"
+import { useDomain } from "./domain-provider"
 import { LinkForm, type LinkFormValues } from "./link-form"
 import { Button } from "./ui/button"
 
@@ -36,7 +37,7 @@ function Created({
 }) {
   const copy = useRef<HTMLButtonElement>(null)
   const [copied, setCopied] = useState(false)
-  const shortUrl = makeShortUrl(link)
+  const shortUrl = makeShortUrl(useDomain(), link)
   useEffect(() => copy.current?.focus(), [])
   return (
     <>
@@ -90,6 +91,7 @@ export function CreateUrlDialog({
   onOpenChange,
   onSuccess,
 }: CreateUrlDialogProps) {
+  const domain = useDomain()
   const [created, setCreated] = useState<UrlRecord | null>(null)
   const change = (next: boolean) => {
     if (next) setCreated(null)

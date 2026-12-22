@@ -87,6 +87,8 @@ describe("settings that cannot be saved", () => {
     expect(accessProblem({ ...draft, maxClicks: "0" })).toMatch(/click limit/)
     expect(accessProblem({ ...draft, maxClicks: "1.5" })).toMatch(/whole/)
     expect(accessProblem({ ...draft, fallbackUrl: "nope" })).toMatch(/fallback/)
+    expect(accessProblem({ ...draft, password: "1234567" })).toMatch(/8 char/)
+    expect(accessProblem({ ...draft, password: "12345678" })).toBeNull()
   })
 })
 

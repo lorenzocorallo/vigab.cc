@@ -1,11 +1,6 @@
 "use client"
 
-import {
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Copy,
   Ellipsis,
@@ -68,6 +63,7 @@ import {
 import { type PageStep, Pages } from "./pages"
 import { Preview } from "./preview"
 import { ProfilePanel } from "./profile-panel"
+import { bioQuery, loadBio, on } from "./query"
 import { BioEditorSkeleton, editorColumns, editorFrame } from "./skeleton"
 import { Stats } from "./stats"
 
@@ -78,15 +74,6 @@ export type BioTarget = { urlId: number; page: string | null }
 /** Selected in place of a block: the photo, name and bio. */
 const PROFILE = "profile"
 
-/** Query string that picks a page; `null` is the main one. */
-const on = (slug: string | null) =>
-  slug ? `?page=${encodeURIComponent(slug)}` : ""
-
-const loadBio = async (slug: string | null) =>
-  BioPageWithBlocksResponse.nullable().parse(
-    await request(`bio/page${on(slug)}`)
-  )
-
 function toSaved(data: BioPageWithBlocksApiResponse | null): Saved {
   return {
     revision: data?.page.updated_at.toISOString() ?? null,
@@ -96,17 +83,6 @@ function toSaved(data: BioPageWithBlocksApiResponse | null): Saved {
     },
   }
 }
-
-/** Shared with the dashboard, which prefetches it before the Bio tab opens. */
-export const bioQuery = (readUrls: boolean, slug: string | null = null) =>
-  queryOptions({
-    queryKey: ["bio", readUrls, slug],
-    queryFn: () => loadBio(slug),
-    // Keep the data for the whole session and revalidate in the background on
-    // open, so switching tabs never falls back to the loading state.
-    gcTime: Number.POSITIVE_INFINITY,
-    staleTime: 0,
-  })
 
 export function BioEditor(
   props: DashboardProps & { target?: BioTarget; targetDone: () => void }
