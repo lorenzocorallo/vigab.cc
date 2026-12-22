@@ -1,13 +1,21 @@
 import { readFile } from "node:fs/promises"
 import path from "node:path"
+import { unstable_cache } from "next/cache"
 import { ImageResponse } from "next/og"
 import sharp from "sharp"
 import { resolveBioLook } from "@/components/bio/bio-presentation"
 import { env } from "@/env"
-import { getBioPageCached } from "@/lib/bio-cache"
+import { MAX_IMAGE_PIXELS } from "@/lib/bio-assets"
+import { BIO_CACHE_TAG, getBioPageCached } from "@/lib/bio-cache"
 import { localizeBio, pickLanguage } from "@/lib/bio-language"
-import { bioPath, PREVIEW_SIZE } from "@/lib/bio-seo"
+import {
+  bioPath,
+  PREVIEW_SIZE,
+  PREVIEW_VERSION,
+  previewVersion,
+} from "@/lib/bio-seo"
 import { bioService } from "@/lib/bio-service"
+import type { BioPage } from "@/lib/schemas"
 
 const PHOTO = 300
 const RADIUS = { circle: PHOTO / 2, squircle: 76, square: 0 }
@@ -15,22 +23,31 @@ const RADIUS = { circle: PHOTO / 2, squircle: 76, square: 0 }
 const font = (file: string) =>
   readFile(path.join(process.cwd(), "src/assets", file))
 
-/** The photo as a data URI. The renderer cannot decode WebP, so convert it. */
+/**
+ * The photo as a data URI, or `null` when there is none to draw. Throws when it
+ * could not be read this time but may be there on the next one.
+ */
 async function photo(url: string | null) {
   const name = url?.match(/^\/bio-assets\/([\w-]+\.(png|jpg|webp))$/)?.[1]
   if (!name) return null
+  const data = name.startsWith("u-")
+    ? await bioService.getAsset(name)
+    : await readFile(path.join(process.cwd(), "public/bio-assets", name)).catch(
+        (error) => {
+          if (error.code === "ENOENT") return null
+          throw error
+        }
+      )
+  if (!data) return null
   try {
-    const data = name.startsWith("u-")
-      ? await bioService.getAsset(name)
-      : await readFile(path.join(process.cwd(), "public/bio-assets", name))
-    if (!data) return null
-    const png = await sharp(data)
+    // The renderer cannot decode WebP, so convert it.
+    const png = await sharp(data, { limitInputPixels: MAX_IMAGE_PIXELS })
       .resize(PHOTO * 2, PHOTO * 2, { fit: "cover" })
       .png()
       .toBuffer()
     return `data:image/png;base64,${png.toString("base64")}`
   } catch {
-    // A preview without the photo is better than none.
+    // Broken or too large: the same file never becomes readable.
     return null
   }
 }
@@ -44,11 +61,59 @@ const clamp = (lines: number) =>
   }) as const
 
 /** Link preview of a bio page; `null` is the main one. */
-export async function bioImage(slug: string | null, lang: string | null) {
+export async function bioImage(slug: string | null, request: Request) {
+  const params = new URL(request.url).searchParams
   const data = await getBioPageCached(slug)
   if (!data) return new Response("Not found", { status: 404 })
-  const { page } = localizeBio(data, pickLanguage(data.page, null, lang))
+  // Only the languages of the page get here, so made-up ones share a drawing.
+  const lang = pickLanguage(data.page, null, params.get("lang"))
+  const drawing = await drawCached(localizeBio(data, lang).page, lang)
+  return new Response(new Uint8Array(Buffer.from(drawing.png, "base64")), {
+    headers: {
+      "Content-Type": "image/png",
+      // Only the address of exactly this drawing never changes. Any other one,
+      // like a bare /preview.png, must follow edits and going offline.
+      "Cache-Control":
+        drawing.version && params.get("v") === drawing.version
+          ? "public, immutable, no-transform, max-age=31536000"
+          : "public, no-transform, max-age=0, s-maxage=300",
+    },
+  })
+}
 
+const photoFailed = new Error("The photo of a bio preview could not be read")
+
+interface Drawing {
+  png: string
+  /** `null` when the photo is missing, so the image can still change. */
+  version: string | null
+}
+
+/**
+ * The PNG in base64, because the Data Cache only holds JSON. It is far below
+ * the 2 MB an entry can have: flat colors and one small photo.
+ */
+async function drawCached(page: BioPage, lang: string): Promise<Drawing> {
+  let withoutPhoto = ""
+  try {
+    return await unstable_cache(
+      async () => {
+        const { png, complete } = await draw(page)
+        if (complete) return { png, version: previewVersion(page) }
+        // A preview without the photo is better than none, but do not keep it.
+        withoutPhoto = png
+        throw photoFailed
+      },
+      ["bio-preview", String(PREVIEW_VERSION), page.slug ?? "", lang],
+      { tags: [BIO_CACHE_TAG], revalidate: 3600 }
+    )()
+  } catch (error) {
+    if (error === photoFailed) return { png: withoutPhoto, version: null }
+    throw error
+  }
+}
+
+async function draw(page: BioPage) {
   const look = resolveBioLook({
     ...page,
     // One image serves everybody, so it keeps the colors of the theme.
@@ -61,7 +126,7 @@ export async function bioImage(slug: string | null, lang: string | null) {
     ? colors["--bio-text"]
     : colors["--bio-muted"]
   const [image, regular, bold] = await Promise.all([
-    photo(page.avatar_url),
+    photo(page.avatar_url).catch(() => undefined),
     font("noto-sans-Regular.woff"),
     font("noto-sans-Bold.woff"),
   ])
@@ -69,7 +134,7 @@ export async function bioImage(slug: string | null, lang: string | null) {
 
   // Every text has a line limit, so the tallest case still fits: chats show
   // this small, and anything that overflows would be drawn over the rest.
-  return new ImageResponse(
+  const drawing = new ImageResponse(
     <div
       style={{
         display: "flex",
@@ -124,7 +189,7 @@ export async function bioImage(slug: string | null, lang: string | null) {
             color: colors["--bio-accent"],
           }}
         >
-          {env.DOMAIN + (slug ? bioPath(slug) : "")}
+          {env.DOMAIN + (page.slug ? bioPath(page.slug) : "")}
         </div>
       </div>
       {image && (
@@ -150,4 +215,8 @@ export async function bioImage(slug: string | null, lang: string | null) {
       ],
     }
   )
+  return {
+    png: Buffer.from(await drawing.arrayBuffer()).toString("base64"),
+    complete: image !== undefined,
+  }
 }

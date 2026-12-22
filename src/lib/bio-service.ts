@@ -1,7 +1,12 @@
 import { nanoid } from "nanoid"
 import type { Pool, PoolClient } from "pg"
 import { ZodError } from "zod"
-import { bioAssetType } from "./bio-assets"
+import {
+  bioAssetType,
+  keepAssets,
+  MAX_IMAGE_SIDE,
+  purgeUnusedAssets,
+} from "./bio-assets"
 import type { BioDocumentPutInput, BioPageSummary } from "./bio-contract"
 import { sameLanguage } from "./bio-language"
 import { getPool } from "./db"
@@ -235,6 +240,7 @@ export class BioService {
 
   async upsertBioPage(input: BioPageInput, slug?: Slug) {
     try {
+      await keepAssets(this.pool, [input.avatar_url])
       return await upsertPage(this.pool, input, slug)
     } catch (error) {
       throw toBioError(error)
@@ -309,6 +315,7 @@ export class BioService {
   async patchBioPage(input: BioPagePatch, slug?: Slug) {
     return this.transaction(async (client) => {
       const patch = bioPagePatchSchema.parse(input)
+      await keepAssets(this.pool, [patch.avatar_url])
       // Column names come from the strict schema, never from request keys.
       const set = Object.keys(patch).map((key, i) =>
         key === "style"
@@ -366,12 +373,14 @@ export class BioService {
       )
       if (rows[0].total >= BIO_MAX_BLOCKS)
         throw new BioError(400, BIO_TOO_MANY_BLOCKS)
+      await keepAssets(client, [input.image_url])
       return insertBlock(client, pageId, input, rows[0].next)
     })
   }
 
   updateBlock(id: number, patch: BioBlockPatch) {
     return this.mutate({ blockId: id }, async (client, pageId) => {
+      await keepAssets(client, [patch.image_url])
       const { rows } = await client.query<BlockRow>(
         "SELECT * FROM bio_blocks WHERE page_id=$1 AND id=$2",
         [pageId, bioIdSchema.parse(id)]
@@ -392,6 +401,10 @@ export class BioService {
       const expected = input.revision ? +new Date(input.revision) : null
       if (current !== expected) throw stale()
 
+      await keepAssets(client, [
+        input.page.avatar_url,
+        ...input.blocks.map(({ fields }) => fields.image_url),
+      ])
       const page = await upsertPage(client, input.page, slug, !rows.length)
       const keep = input.blocks.flatMap(({ id }) => (id ? [id] : []))
       if (new Set(keep).size !== keep.length)
@@ -427,18 +440,25 @@ export class BioService {
     if (!type) throw new BioError(400, "Upload a WebP, PNG or JPEG image")
     if (data.length > 1024 * 1024)
       throw new BioError(400, "The image is larger than 1 MB")
-    // Uploads nobody saved. The day of grace covers editors still open.
-    await this.pool.query(
-      `DELETE FROM bio_assets a WHERE created_at < now() - interval '1 day'
- AND NOT EXISTS (SELECT 1 FROM bio_pages WHERE avatar_url='/bio-assets/' || a.name)
- AND NOT EXISTS (SELECT 1 FROM bio_blocks WHERE image_url='/bio-assets/' || a.name)
- AND NOT EXISTS (SELECT 1 FROM urls WHERE og_image='/bio-assets/' || a.name)`
-    )
+    // Loaded here because this module is also behind every redirect.
+    const { default: sharp } = await import("sharp")
+    // Reads the header only, so the size of the picture does not matter.
+    const { width, height } = await sharp(data, { limitInputPixels: false })
+      .metadata()
+      .catch(() => {
+        throw new BioError(400, "The image cannot be read")
+      })
+    if (Math.max(width, height) > MAX_IMAGE_SIDE)
+      throw new BioError(
+        400,
+        `The image is larger than ${MAX_IMAGE_SIDE} pixels per side`
+      )
+    await purgeUnusedAssets(this.pool)
     const name = `u-${nanoid()}.${type}`
-    await this.pool.query("INSERT INTO bio_assets(name,data) VALUES($1,$2)", [
-      name,
-      data,
-    ])
+    await this.pool.query(
+      "INSERT INTO bio_assets(name,data,unused_since) VALUES($1,$2,now())",
+      [name, data]
+    )
     return `/bio-assets/${name}`
   }
 

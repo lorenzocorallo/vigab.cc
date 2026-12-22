@@ -1,5 +1,6 @@
 import bundleAnalyzer from "@next/bundle-analyzer"
 import type { NextConfig } from "next"
+import { MAX_IMAGE_PIXELS } from "./src/lib/bio-assets"
 import { SECURITY_HEADERS } from "./src/lib/security-headers"
 import { BIO_IMAGE_HOSTS } from "./src/lib/validations"
 
@@ -19,7 +20,11 @@ const nextConfig: NextConfig = {
     })),
   },
   transpilePackages: ["@t3-oss/env-nextjs", "@t3-oss/env-core"],
-  experimental: { reactCompiler: true, swcTraceProfiling: ANALYZE_AND_PROFILE },
+  experimental: {
+    reactCompiler: true,
+    swcTraceProfiling: ANALYZE_AND_PROFILE,
+    imgOptMaxInputPixels: MAX_IMAGE_PIXELS,
+  },
 }
 
 export default withBundleAnalyzer(nextConfig)

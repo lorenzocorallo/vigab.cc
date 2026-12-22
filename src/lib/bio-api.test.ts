@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server"
 import type { Pool } from "pg"
+import sharp from "sharp"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AuthContext, Role } from "./auth"
 import { resetDatabase } from "./test-postgres"
@@ -1069,10 +1070,35 @@ it("refuses the block that would make a page impossible to save", async () => {
   expect(saved.status).toBe(200)
 })
 
+const picture = (width: number, height: number) =>
+  sharp({ create: { width, height, channels: 3, background: "#123456" } })
+    .png()
+    .toBuffer()
+
+it("accepts uploads up to 4096 pixels per side", async () => {
+  poolHolder.current = await resetDatabase()
+  await expect(bioService.createAsset(await picture(4096, 1))).resolves.toMatch(
+    /\.png$/
+  )
+  for (const [width, height] of [
+    [4097, 1],
+    [1, 4097],
+  ])
+    await expect(
+      bioService.createAsset(await picture(width, height))
+    ).rejects.toMatchObject({ status: 400, message: /4096 pixels/ })
+  // The first bytes are right, the rest is not an image.
+  await expect(
+    bioService.createAsset(Buffer.from("\x89PNG\r\n\x1a\nrest", "latin1"))
+  ).rejects.toMatchObject({ status: 400, message: /cannot be read/ })
+  const { rows } = await poolHolder.current.query("SELECT 1 FROM bio_assets")
+  expect(rows).toHaveLength(1)
+})
+
 it("stores uploads by content, serves them and drops old unused ones", async () => {
   const pool = await resetDatabase()
   poolHolder.current = pool
-  const png = Buffer.from("\x89PNG\r\n\x1a\nrest", "latin1")
+  const png = await picture(2, 2)
   const upload = (data: Buffer) =>
     callApi("POST", "/bio/assets", { data: data.toString("base64") })
   const read = (url: string) =>
@@ -1094,7 +1120,7 @@ it("stores uploads by content, serves them and drops old unused ones", async () 
   await bioService.upsertBioPage({ ...FULL_PAGE, avatar_url: url })
   const unused = (await (await upload(png)).json()).url
   await pool.query(
-    "UPDATE bio_assets SET created_at = now() - interval '2 day'"
+    "UPDATE bio_assets SET unused_since = unused_since - interval '2 day'"
   )
   await upload(png)
   expect((await read(url)).status).toBe(200)

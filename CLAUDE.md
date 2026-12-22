@@ -98,7 +98,7 @@ Tables and their cascade behaviour:
 - `url_aliases` — alias codes pointing to a `urls` row.
 - `url_tags` — tags per URL.
 - `bio_pages` / `bio_blocks` — the bio pages (`style` JSONB holds the look options, `translation` the texts in a second language) and their ordered blocks. The main page has `is_root` and no `slug`.
-- `bio_assets` — uploaded bio images (max 1 MiB); unused ones are purged a day later, on the next upload.
+- `bio_assets` — uploaded bio images (max 1 MiB and 4096 px per side); `unused_since` is set by the first upload that finds one unused, and uploads delete it a day after that. Code that saves an image address must call `keepAssets()` first.
 - `click_analytics_buckets` — aggregated click + unique-visitor counts per (url_id, alias_id, bucket_type, bucket_start). `alias_id = -3` tracks scans of our QR codes, `-2` clicks from the bio page, `-1` is the link-wide scope, `0` is the primary code, and `>0` is a specific alias id.
 - `click_country_analytics` — per-day country breakdown (no PII stored).
 - `click_dimension_analytics` — per-day clicks by referring host name (at most 50 per scope, then `Other`) and by kind of device.
