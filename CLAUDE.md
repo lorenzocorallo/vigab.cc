@@ -151,6 +151,7 @@ Tests live next to the code (`*.test.ts`). DB-backed tests use PGlite through `r
 - `/bio/*` endpoints act on the main page unless `?page=<slug>` is given.
 - Themes live in `BIO_THEME_DETAILS` (`bio-presentation.ts`); look options in `bioStyleSchema` (`validations.ts`), where `auto` means "what the theme chooses". The database constraint on theme names is built from `BIO_THEMES`. `style.scheme: "auto"` makes a page follow the light or dark setting of the visitor: `BIO_OTHER_PALETTES` holds the other side of every theme, and `resolveBioLook()` takes the `side` the editor previews.
 - The editor (`src/components/bio/editor/`) edits one local draft with undo history (`model.ts`) and saves it through `PUT /bio/document`, a single transaction that returns 409 when `revision` is stale. Publishing and taking a page offline are actions that save at once, not changes of the draft.
+- The dashboard loads `BioEditor` and `QrCodeDialog` with `next/dynamic`, so nothing it imports statically may import them. The bio query it prefetches is in `editor/query.ts`.
 - The Design tab is one page: themes, colors, then `Part` sections that draw their previews only while open. Options of the whole page (share, contact, languages) live in `extras.tsx`, below the blocks.
 - The editor's thumbnails (`mini-page.tsx`) are the real `BioPageView`, scaled down. Backgrounds that fill the screen use `--bio-viewport` instead of `100svh`, so they also fit the previews.
 - Bump the key in `bio-cache.ts` when the shape of the cached page changes.

@@ -18,6 +18,7 @@ import {
   Upload,
   X,
 } from "lucide-react"
+import dynamic from "next/dynamic"
 import Image from "next/image"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
@@ -67,17 +68,47 @@ import type { UrlRecord, UrlsQueryParams } from "@/lib/schemas"
 import { cn, getTagColor } from "@/lib/utils"
 import { AnalyticsDialog } from "./analytics-dialog"
 import { ApiTokensDialog } from "./api-tokens-dialog"
-import { BioEditor, type BioTarget, bioQuery } from "./bio/editor"
+import type { BioTarget } from "./bio/editor"
+import { bioQuery } from "./bio/editor/query"
+import { BioEditorSkeleton } from "./bio/editor/skeleton"
 import { CreateUrlDialog } from "./create-url-dialog"
 import { DeleteUrlDialog } from "./delete-url-dialog"
 import { EditUrlDialog } from "./edit-url-dialog"
 import { IconButton } from "./icon-button"
 import { ImportLinksDialog } from "./import-links-dialog"
 import { PaginationControls } from "./pagination"
-import { QrCodeDialog } from "./qr-code-dialog"
 import { Badge } from "./ui/badge"
 import { Toggle } from "./ui/toggle"
 import { MobileRow, UrlRecordRow } from "./url-record-row"
+
+// A tab left open during a deploy asks for files that no longer exist.
+function ReloadNotice() {
+  useEffect(() => {
+    toast.error("This part of the dashboard could not be loaded.", {
+      duration: Number.POSITIVE_INFINITY,
+      action: { label: "Reload", onClick: () => window.location.reload() },
+    })
+  }, [])
+  return null
+}
+
+const loadBioEditor = () =>
+  import("./bio/editor").then(
+    (editor) => editor.BioEditor,
+    () => ReloadNotice
+  )
+const BioEditor = dynamic(loadBioEditor, {
+  ssr: false,
+  loading: () => <BioEditorSkeleton />,
+})
+const QrCodeDialog = dynamic(
+  () =>
+    import("./qr-code-dialog").then(
+      (dialog) => dialog.QrCodeDialog,
+      () => ReloadNotice
+    ),
+  { ssr: false }
+)
 
 export interface DashboardProps {
   user?: { name: string; email: string }
@@ -224,6 +255,10 @@ function DashboardHeader({
                   : "text-muted-foreground"
               }
               onClick={() => show(value === "bio")}
+              {...(value === "bio" && {
+                onPointerEnter: loadBioEditor,
+                onFocus: loadBioEditor,
+              })}
             >
               {label}
             </Button>
@@ -810,18 +845,20 @@ function ShortLinks({
         }
       />
 
-      <QrCodeDialog
-        open={qrDialog.open}
-        url={qrDialog.url}
-        aliasCode={qrDialog.aliasCode}
-        onOpenChange={(open) =>
-          setQrDialog((prev) => ({
-            ...prev,
-            open,
-            aliasCode: open ? prev.aliasCode : undefined,
-          }))
-        }
-      />
+      {qrDialog.url && (
+        <QrCodeDialog
+          open={qrDialog.open}
+          url={qrDialog.url}
+          aliasCode={qrDialog.aliasCode}
+          onOpenChange={(open) =>
+            setQrDialog((prev) => ({
+              ...prev,
+              open,
+              aliasCode: open ? prev.aliasCode : undefined,
+            }))
+          }
+        />
+      )}
     </>
   )
 }
