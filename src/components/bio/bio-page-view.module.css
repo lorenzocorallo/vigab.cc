@@ -1060,7 +1060,8 @@
   [data-background="aurora"],
   [data-background="mesh"],
   [data-background="photo"],
-  [data-background="horizon"]
+  [data-background="horizon"],
+  [data-background="ring"]
 )
 :is(.bio, .sectionHeader p) {
   color: color-mix(in srgb, var(--bio-muted) 25%, var(--bio-text));
@@ -1424,6 +1425,7 @@
 .card {
   --pad: 16px;
   position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -2428,6 +2430,8 @@
     transparent 58%
   );
   pointer-events: none;
+  /* Behind the text, which it would wash out on the way. */
+  z-index: -1;
   transform: translateX(-100%);
 }
 
