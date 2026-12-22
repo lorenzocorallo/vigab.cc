@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Briefcase,
   CalendarClock,
   CirclePlay,
   Copy,
@@ -42,6 +43,7 @@ export type Placement = "link" | "social"
 const otherBlocks = [
   ["section", "Heading", "Split the page into parts", Heading],
   ["text", "Text", "A short note", Type],
+  ["experience", "Experience", "A job, a role or your studies", Briefcase],
   ["image", "Image", "With or without a link", ImageIcon],
   ["copy", "Copy text", "A handle or a code to copy", Copy],
   ["embed", "Video or music", "YouTube or Spotify player", CirclePlay],
@@ -115,7 +117,13 @@ function AddContent({ placement, readUrls, add }: Props) {
       newBlock({
         block_type,
         title: block_type === "section" ? "New section" : "",
-        bento_size: block_type === "image" ? "2x2" : "2x1",
+        bento_size:
+          block_type === "image"
+            ? "2x2"
+            : block_type === "experience"
+              ? "4x1"
+              : "2x1",
+        icon_key: block_type === "experience" ? "briefcase" : null,
       }),
       true
     )

@@ -1,49 +1,12 @@
 import { Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import type { BioPagePutInput } from "@/lib/bio-contract"
-import {
-  type BioPageTranslation,
-  bioPageTranslationSchema,
-} from "@/lib/validations"
-import {
-  Field,
-  Group,
-  ImageField,
-  More,
-  PanelHeader,
-  SwitchField,
-} from "./fields"
+import type { BioPageTranslation } from "@/lib/validations"
+import { languageLabel } from "./extras"
+import { Field, Group, ImageField, PanelHeader } from "./fields"
 import { Order } from "./order"
-
-const emptyVcard = { email: "", phone: "", organization: "", title: "" }
-const vcardFields = [
-  ["email", "Email", 140],
-  ["phone", "Phone", 40],
-  ["organization", "Organization", 100],
-  ["title", "Job title", 100],
-] as const
-
-const languages: Record<string, string> = {
-  it: "Italiano",
-  en: "English",
-  es: "Español",
-  fr: "Français",
-  de: "Deutsch",
-}
-
-export const languageLabel = (lang: string) => languages[lang] ?? lang
-
-/** Value of the "no second language" option; Select does not allow "". */
-const NONE = "none"
 
 export function ProfilePanel({
   page,
@@ -57,9 +20,6 @@ export function ProfilePanel({
   close: () => void
   addIcon: () => void
 }) {
-  const sharing = [page.style.share && "Share button", page.vcard && "Contact"]
-    .filter(Boolean)
-    .join(", ")
   const { translation } = page
   const translate = (words: Partial<BioPageTranslation>, tag?: string) =>
     translation && update({ translation: { ...translation, ...words } }, tag)
@@ -74,6 +34,23 @@ export function ProfilePanel({
           round
           onChange={(avatar_url) => update({ avatar_url })}
         />
+        {page.avatar_url && (
+          <Field
+            label="Photo description"
+            hint="For people who cannot see it. Leave empty if it is only decoration."
+          >
+            {(id) => (
+              <Input
+                id={id}
+                maxLength={140}
+                value={page.avatar_alt}
+                onChange={(e) =>
+                  update({ avatar_alt: e.target.value }, "avatar_alt")
+                }
+              />
+            )}
+          </Field>
+        )}
         <Field label="Name" count={[page.display_name.length, 100]}>
           {(id) => (
             <Input
@@ -180,138 +157,6 @@ export function ProfilePanel({
           <Plus /> Add an icon
         </Button>
       </Group>
-      <More title="Sharing" summary={sharing || "Off"}>
-        <SwitchField
-          label="Share button"
-          hint="Shows a QR code of the page and copies its address."
-          checked={page.style.share}
-          onChange={(share) => update({ style: { ...page.style, share } })}
-        />
-        <SwitchField
-          label="Save contact button"
-          hint="Visitors can download these details. Everything here is public."
-          checked={page.vcard !== null}
-          onChange={(on) => update({ vcard: on ? emptyVcard : null })}
-        />
-        {page.vcard &&
-          vcardFields.map(([key, label, max]) => (
-            <Field key={key} label={label}>
-              {(id) => (
-                <Input
-                  id={id}
-                  maxLength={max}
-                  value={page.vcard?.[key] ?? ""}
-                  onChange={(e) =>
-                    update(
-                      {
-                        vcard: {
-                          ...emptyVcard,
-                          ...page.vcard,
-                          [key]: e.target.value,
-                        },
-                      },
-                      `vcard.${key}`
-                    )
-                  }
-                />
-              )}
-            </Field>
-          ))}
-      </More>
-      <More
-        title="More"
-        summary={[page.lang, translation?.lang]
-          .filter((lang) => lang !== undefined)
-          .map(languageLabel)
-          .join(", ")}
-      >
-        {page.avatar_url && (
-          <Field
-            label="Photo description"
-            hint="For people who cannot see it. Leave empty if it is only decoration."
-          >
-            {(id) => (
-              <Input
-                id={id}
-                maxLength={140}
-                value={page.avatar_alt}
-                onChange={(e) =>
-                  update({ avatar_alt: e.target.value }, "avatar_alt")
-                }
-              />
-            )}
-          </Field>
-        )}
-        <Field label="Page language">
-          {(id) => (
-            <Select
-              value={page.lang}
-              onValueChange={(lang) =>
-                update({
-                  lang,
-                  // The two languages cannot be the same.
-                  ...(translation?.lang === lang && {
-                    translation: { ...translation, lang: page.lang },
-                  }),
-                })
-              }
-            >
-              <SelectTrigger id={id} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {[...new Set([...Object.keys(languages), page.lang])].map(
-                  (lang) => (
-                    <SelectItem key={lang} value={lang}>
-                      {languages[lang] ?? lang}
-                    </SelectItem>
-                  )
-                )}
-              </SelectContent>
-            </Select>
-          )}
-        </Field>
-        <Field
-          label="Second language"
-          hint="Visitors get the language of their browser, and can switch."
-        >
-          {(id) => (
-            <Select
-              value={translation?.lang ?? NONE}
-              onValueChange={(lang) =>
-                update({
-                  translation:
-                    lang === NONE
-                      ? null
-                      : bioPageTranslationSchema.parse({
-                          ...translation,
-                          lang,
-                        }),
-                })
-              }
-            >
-              <SelectTrigger id={id} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE}>None</SelectItem>
-                {[
-                  ...new Set([
-                    ...Object.keys(languages),
-                    ...(translation ? [translation.lang] : []),
-                  ]),
-                ]
-                  .filter((lang) => lang !== page.lang)
-                  .map((lang) => (
-                    <SelectItem key={lang} value={lang}>
-                      {languageLabel(lang)}
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-          )}
-        </Field>
-      </More>
     </div>
   )
 }

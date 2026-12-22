@@ -132,7 +132,7 @@ function Addresses({
   )
 }
 
-function SummaryTile({
+export function SummaryTile({
   icon,
   label,
   value,
@@ -152,7 +152,7 @@ function SummaryTile({
   )
 }
 
-function Breakdown({
+export function Breakdown({
   title,
   icon,
   rows,

@@ -6,7 +6,7 @@ type Page = Pick<
 >
 type Block = Pick<
   BioBlock,
-  "title" | "subtitle" | "content" | "image_alt" | "translation"
+  "title" | "subtitle" | "content" | "image_alt" | "period" | "translation"
 >
 
 const base = (lang: string) => lang.toLowerCase().split("-")[0]
@@ -72,6 +72,7 @@ export function localizeBio<P extends Page, B extends Block>(
       subtitle: block.translation?.subtitle || block.subtitle,
       content: block.translation?.content || block.content,
       image_alt: block.translation?.image_alt || block.image_alt,
+      period: block.translation?.period || block.period,
     })),
   }
 }

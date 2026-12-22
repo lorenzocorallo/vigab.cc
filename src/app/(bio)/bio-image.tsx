@@ -49,7 +49,11 @@ export async function bioImage(slug: string | null, lang: string | null) {
   if (!data) return new Response("Not found", { status: 404 })
   const { page } = localizeBio(data, pickLanguage(data.page, null, lang))
 
-  const look = resolveBioLook(page)
+  const look = resolveBioLook({
+    ...page,
+    // One image serves everybody, so it keeps the colors of the theme.
+    style: { ...page.style, scheme: "theme" },
+  })
   const colors = look.vars as Record<string, string>
   // A custom background derives its secondary color with color-mix(), which the
   // renderer does not understand.

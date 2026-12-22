@@ -67,7 +67,7 @@ export const OpaqueBioBlockRecord = z.object({
   position: z.number().int(),
   created_at: z.coerce.date(),
   updated_at: z.coerce.date(),
-  block_type: z.enum(["link", "social", "image", "countdown"]),
+  block_type: z.enum(["link", "social", "image", "countdown", "experience"]),
   bento_size: z.enum(BIO_BENTO_SIZES),
   is_active: z.boolean(),
   is_featured: z.boolean(),
@@ -82,6 +82,7 @@ export const OpaqueBioBlockRecord = z.object({
   image_alt: z.string().max(140).nullable(),
   color: z.string().nullable(),
   event_at: bioTimestamp.nullable(),
+  period: z.string().nullable(),
   translation: bioBlockTranslationSchema.nullable(),
   hasShortLink: z.literal(true),
 })
@@ -123,6 +124,8 @@ export type BioPageWithBlocksApiResponse = z.infer<
   typeof BioPageWithBlocksResponse
 >
 
+const viewCounts = z.array(z.object({ value: z.string(), views: z.number() }))
+
 export const bioContract = c.router({
   stats: {
     method: "GET",
@@ -138,6 +141,28 @@ export const bioContract = c.router({
       }),
     },
     summary: "Get bio page views and clicks over the last 30 days",
+  },
+  traffic: {
+    method: "GET",
+    path: "/bio/traffic",
+    responses: {
+      200: z.object({
+        /** Days without views are left out. */
+        days: z.array(
+          z.object({
+            date: z.string(),
+            views: z.number(),
+            unique_views: z.number(),
+          })
+        ),
+        /** A site, the `?src=` or `utm_source` of the address, or "Direct". */
+        sources: viewCounts,
+        devices: viewCounts,
+        countries: viewCounts,
+      }),
+    },
+    summary:
+      "Get bio page views over the last 30 UTC days by day, source, device and country",
   },
   blockClicks: {
     method: "GET",

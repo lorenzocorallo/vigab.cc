@@ -63,7 +63,12 @@ export function MiniPage({
           page={{
             ...page,
             vcard: null,
-            style: { ...page.style, motion: false, share: false },
+            style: {
+              ...page.style,
+              motion: false,
+              share: false,
+              scheme: "theme",
+            },
           }}
           blocks={only === "header" ? [] : cards}
         />

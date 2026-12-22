@@ -187,11 +187,13 @@ describe("page language", () => {
           {
             ...words,
             image_alt: null,
+            period: null,
             translation: {
               title: "Title",
               subtitle: "",
               content: "",
               image_alt: "",
+              period: "",
             },
           },
         ],

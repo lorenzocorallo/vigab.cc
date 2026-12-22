@@ -11,6 +11,7 @@ export const BIO_ICON_KEYS = [
   "file-text",
   "github",
   "globe",
+  "graduation",
   "instagram",
   "link",
   "linkedin",

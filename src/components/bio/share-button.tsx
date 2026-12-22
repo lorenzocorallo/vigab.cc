@@ -27,7 +27,8 @@ export function ShareButton({
       width: 256,
       height: 256,
       margin: 12,
-      data: address(),
+      // The marker tells scans from other visits in the statistics.
+      data: `${address()}?src=qr`,
     }).append(code.current ?? undefined)
   }
 

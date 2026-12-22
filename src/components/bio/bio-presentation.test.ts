@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { bioStyleSchema } from "@/lib/validations"
 import {
+  BIO_OTHER_PALETTES,
   BIO_THEME_DETAILS,
   getAccentTextColor,
   getBioHref,
@@ -52,6 +53,39 @@ describe("bio look", () => {
     ).toMatchObject({ "data-font": "mono", "data-corners": "round" })
   })
 
+  it("gives a page that follows the device both sides", () => {
+    const auto = (base_color: string | null, side?: "light" | "dark") =>
+      resolveBioLook(
+        { ...page, style: { ...page.style, scheme: "auto", base_color } },
+        side
+      )
+    const { background } = BIO_THEME_DETAILS.terminal
+    const light = BIO_OTHER_PALETTES.terminal.background
+    expect(auto(null).attributes["data-scheme"]).toBe("auto")
+    expect(auto(null).vars).toMatchObject({
+      "--dark-background": background,
+      "--light-background": light,
+    })
+    // A light background of its owner keeps the theme for the dark side.
+    expect(auto("#ffffff").vars).toMatchObject({
+      "--dark-background": background,
+      "--light-background": "#ffffff",
+    })
+    expect(auto(null, "light")).toMatchObject({
+      attributes: { "data-scheme": "light" },
+      vars: { "--bio-background": light },
+    })
+    expect(auto(null, "dark").vars).toMatchObject({
+      "--bio-background": background,
+    })
+    for (const [name, theme] of Object.entries(BIO_THEME_DETAILS))
+      expect(getAccentTextColor(theme.background), name).not.toBe(
+        getAccentTextColor(
+          BIO_OTHER_PALETTES[name as keyof typeof BIO_OTHER_PALETTES].background
+        )
+      )
+  })
+
   it("derives readable text from a custom background", () => {
     const vars = (base_color: string) =>
       resolveBioLook({ ...page, style: { ...page.style, base_color } }).vars
@@ -71,10 +105,14 @@ describe("bio look", () => {
       const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y)
       return (high + 0.05) / (low + 0.05)
     }
-    for (const t of Object.values(BIO_THEME_DETAILS))
+    const palettes = [
+      ...Object.entries(BIO_THEME_DETAILS),
+      ...Object.entries(BIO_OTHER_PALETTES),
+    ]
+    for (const [name, t] of palettes)
       for (const text of [t.text, t.muted])
         for (const surface of [t.background, t.surface])
-          expect(contrast(text, surface), t.label).toBeGreaterThan(4.5)
+          expect(contrast(text, surface), name).toBeGreaterThan(4.5)
   })
 })
 

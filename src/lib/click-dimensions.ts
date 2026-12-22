@@ -29,6 +29,24 @@ export function deviceFromUserAgent(userAgent: string): Device {
   return "Unknown"
 }
 
+/**
+ * Where a visit of the bio page came from: the name its owner put in the
+ * address (`?src=cv`), else the site that linked to it.
+ */
+export function visitSource(
+  marks: readonly unknown[],
+  referrer: string | null
+): string {
+  for (const mark of marks) {
+    const name = typeof mark === "string" ? mark.trim().toLowerCase() : ""
+    if (VISIT_MARK.test(name)) return name
+  }
+  return referrerHost(referrer)
+}
+
+/** Names allowed in `?src=`; anyone can send one, so they stay plain words. */
+export const VISIT_MARK = /^[a-z\d][\w-]{0,39}$/
+
 /** Host name of the page a click came from. The path and query are dropped. */
 export function referrerHost(referrer: string | null): string {
   if (!referrer) return NO_REFERRER
