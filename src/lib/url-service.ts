@@ -569,11 +569,14 @@ export class UrlService {
       return (result.rowCount ?? 0) > 0
     }
 
+    // Lock the link before its alias, like every write that changes both;
+    // the opposite order can deadlock with a promotion, merge or delete.
     const result = await this.pool.query(
-      `WITH alias_hit AS (
+      `WITH link AS (SELECT id FROM urls WHERE id = $1 FOR UPDATE),
+       alias_hit AS (
          UPDATE url_aliases
          SET click_count = click_count + 1, last_clicked_at = CURRENT_TIMESTAMP
-         WHERE id = $2 AND url_id = $1 AND alias_code = $3
+         WHERE id = $2 AND url_id = (SELECT id FROM link) AND alias_code = $3
          RETURNING url_id
        )
        UPDATE urls SET click_count = click_count + 1, last_clicked_at = CURRENT_TIMESTAMP
