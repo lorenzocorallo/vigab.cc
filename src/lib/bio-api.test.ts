@@ -555,6 +555,43 @@ describe("bio API validation, 404s, and service error mapping", () => {
     expect(await bioService.getBioPage()).toEqual(before)
   })
 
+  it("refuses a second language that is the first one again", async () => {
+    const words = { bio: "Hi", badge_text: "", avatar_alt: "" }
+    const second = (lang: string) => ({ translation: { lang, ...words } })
+    const patch = async (body: object) =>
+      (await callApi("PATCH", "/bio/page", body)).status
+    // Also in the patch that creates the page.
+    expect(
+      await patch({ display_name: "A", lang: "en", ...second("en-US") })
+    ).toBe(400)
+    await callApi("PUT", "/bio/page", FULL_PAGE)
+    expect(await patch(second("it"))).toBe(400)
+    expect(await patch(second("IT-CH"))).toBe(400)
+    expect(await patch(second("en"))).toBe(200)
+    expect(await patch({ lang: "en-GB" })).toBe(400)
+    // Together they are fine, and nothing of the refused ones was saved.
+    expect(await bioService.getBioPage()).toMatchObject({
+      page: { lang: "it", translation: { lang: "en" } },
+    })
+    expect(await patch({ lang: "en", ...second("it") })).toBe(200)
+
+    const page = { ...FULL_PAGE, lang: "en", ...second("en-US") }
+    const saved = await callApi("PUT", "/bio/document", {
+      revision: (await bioService.getBioPage())?.page.updated_at,
+      page,
+      blocks: [],
+    })
+    expect(saved.status).toBe(400)
+    expect((await saved.json()).error).toMatch(/second language/)
+    expect((await callApi("PUT", "/bio/page", page)).status).toBe(400)
+
+    // A page stored like this before can still be published or renamed.
+    const pool = poolHolder.current as Pool
+    await pool.query("UPDATE bio_pages SET lang = 'it'")
+    expect(await patch({ is_published: false })).toBe(200)
+    expect(await patch({ translation: null })).toBe(200)
+  })
+
   it("returns 404 across endpoints when the root bio page does not exist", async () => {
     const getRes = await callApi("GET", "/bio/page")
     expect(getRes.status).toBe(404)

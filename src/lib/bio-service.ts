@@ -3,11 +3,13 @@ import type { Pool, PoolClient } from "pg"
 import { ZodError } from "zod"
 import { bioAssetType } from "./bio-assets"
 import type { BioDocumentPutInput, BioPageSummary } from "./bio-contract"
+import { sameLanguage } from "./bio-language"
 import { getPool } from "./db"
 import {
   type BioBlockInput,
   type BioBlockPatch,
   BioBlockRecord,
+  type BioPage,
   type BioPageInput,
   BioPageRecord,
   type RootBioPage,
@@ -116,8 +118,21 @@ async function readPage(
   return { page, blocks }
 }
 
+function assertTwoLanguages({
+  lang,
+  translation,
+}: Pick<BioPage, "lang" | "translation">) {
+  if (translation && sameLanguage(lang, translation.lang))
+    throw new BioError(
+      400,
+      "The second language must be different from the page language"
+    )
+}
+
 async function upsertPage(db: Db, input: BioPageInput, slug?: Slug) {
-  const c = columns(bioPageSchema.parse(input))
+  const page = bioPageSchema.parse(input)
+  assertTwoLanguages(page)
+  const c = columns(page)
   if (slug != null) {
     const { rows } = await db.query(
       `UPDATE bio_pages SET (${c.names}) = (${c.params}), updated_at=clock_timestamp()
@@ -188,6 +203,21 @@ export class BioService {
     this.pool = opts?.pool ?? getPool()
   }
 
+  private async transaction<T>(fn: (client: PoolClient) => Promise<T>) {
+    const client = await this.pool.connect()
+    try {
+      await client.query("BEGIN")
+      const result = await fn(client)
+      await client.query("COMMIT")
+      return result
+    } catch (error) {
+      await client.query("ROLLBACK")
+      throw toBioError(error)
+    } finally {
+      client.release()
+    }
+  }
+
   getBioPage(slug?: Slug, publicOnly = false) {
     return readPage(this.pool, slug, publicOnly)
   }
@@ -255,9 +285,9 @@ export class BioService {
     if (!rowCount) throw notFound()
   }
 
-  /** One statement, so overlapping patches keep each other's fields. */
+  /** One update, so overlapping patches keep each other's fields. */
   async patchBioPage(input: BioPagePatch, slug?: Slug) {
-    try {
+    return this.transaction(async (client) => {
       const patch = bioPagePatchSchema.parse(input)
       // Column names come from the strict schema, never from request keys.
       const set = Object.keys(patch).map((key, i) =>
@@ -266,26 +296,29 @@ export class BioService {
           : `${key} = $${i + 1}`
       )
       set.push("updated_at = clock_timestamp()")
-      const { rows } = await this.pool.query(
+      const { rows } = await client.query(
         `UPDATE bio_pages SET ${set.join(", ")} WHERE ${BY_SLUG} $${set.length} RETURNING *`,
         [...Object.values(patch), slug ?? null]
       )
-      if (rows.length) return BioPageRecord.parse(rows[0])
+      if (rows.length) {
+        const page = BioPageRecord.parse(rows[0])
+        // A patch can change only one of the two, so check what came out. Pages
+        // that were stored with one language twice can still change the rest.
+        if (patch.lang !== undefined || patch.translation !== undefined)
+          assertTwoLanguages(page)
+        return page
+      }
       if (slug != null) throw notFound()
-      return await upsertPage(this.pool, bioPageSchema.parse(patch))
-    } catch (error) {
-      throw toBioError(error)
-    }
+      return upsertPage(client, bioPageSchema.parse(patch))
+    })
   }
 
   /** Lock a page, found by its slug or by one of its blocks, and change it. */
-  private async mutate<T>(
+  private mutate<T>(
     where: { slug: Slug } | { blockId: number },
     fn: (client: PoolClient, pageId: number) => Promise<T>
   ) {
-    const client = await this.pool.connect()
-    try {
-      await client.query("BEGIN")
+    return this.transaction(async (client) => {
       const { rows } = await client.query(
         "blockId" in where
           ? "SELECT p.id FROM bio_pages p JOIN bio_blocks b ON b.page_id=p.id WHERE b.id=$1 FOR UPDATE OF p"
@@ -301,14 +334,8 @@ export class BioService {
         "UPDATE bio_pages SET updated_at=clock_timestamp() WHERE id=$1",
         [rows[0].id]
       )
-      await client.query("COMMIT")
       return result
-    } catch (error) {
-      await client.query("ROLLBACK")
-      throw toBioError(error)
-    } finally {
-      client.release()
-    }
+    })
   }
 
   createBlock(input: BioBlockInput, slug?: Slug) {
@@ -330,13 +357,8 @@ export class BioService {
   }
 
   /** Replace the page and its whole block list, or change nothing at all. */
-  async saveDocument(
-    input: BioDocumentPutInput,
-    slug?: Slug
-  ): Promise<RootBioPage> {
-    const client = await this.pool.connect()
-    try {
-      await client.query("BEGIN")
+  saveDocument(input: BioDocumentPutInput, slug?: Slug): Promise<RootBioPage> {
+    return this.transaction(async (client) => {
       const { rows } = await client.query(
         `SELECT id, updated_at FROM bio_pages WHERE ${BY_SLUG} $1 FOR UPDATE`,
         [slug ?? null]
@@ -370,14 +392,8 @@ export class BioService {
       }
       const root = await readPage(client, slug, false)
       if (!root) throw notFound()
-      await client.query("COMMIT")
       return root
-    } catch (error) {
-      await client.query("ROLLBACK")
-      throw toBioError(error)
-    } finally {
-      client.release()
-    }
+    })
   }
 
   /** Store an uploaded image and return the path it is served from. */

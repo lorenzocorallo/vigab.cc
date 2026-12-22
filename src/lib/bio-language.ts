@@ -11,6 +11,9 @@ type Block = Pick<
 
 const base = (lang: string) => lang.toLowerCase().split("-")[0]
 
+/** "en" and "en-US" are one language: visitors could only ever get the first. */
+export const sameLanguage = (a: string, b: string) => base(a) === base(b)
+
 /**
  * Language to answer in: the one asked for, else the first one the browser
  * accepts, else English for visitors who read neither. Clients that state no
@@ -24,7 +27,7 @@ export function pickLanguage(
   if (!translation) return lang
   const offered = [lang, translation.lang]
   const find = (wanted: string) =>
-    offered.find((l) => base(l) === base(wanted.trim()))
+    offered.find((l) => sameLanguage(l, wanted.trim()))
   const chosen = asked && find(asked)
   if (chosen) return chosen
   if (!acceptLanguage) return lang
