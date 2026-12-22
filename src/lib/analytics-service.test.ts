@@ -487,6 +487,51 @@ describe("AnalyticsService.purgeExpiredDedup", () => {
   })
 })
 
+describe("AnalyticsService.getExportRows", () => {
+  it("returns the same rows for one link as the export of all links", async () => {
+    const ctx = await setup()
+    const other = await ctx.pool.query<{ id: number }>(
+      `INSERT INTO urls (short_code, original_url)
+       VALUES ('other', 'https://example.org'), ('unused', 'https://example.org')
+       RETURNING id`
+    )
+    const click = { ip: RAW_IP, userAgent: RAW_UA, country: "IT" }
+    for (const at of [D1, D2]) {
+      for (const [urlId, aliasId] of [
+        [ctx.urlId, PRIMARY_SCOPE],
+        [ctx.urlId, ctx.aliasId],
+        [other.rows[0].id, PRIMARY_SCOPE],
+      ])
+        await ctx.service.recordClick({
+          ...click,
+          urlId,
+          aliasId,
+          at,
+          source: "qr",
+        })
+    }
+
+    const all = await ctx.service.getExportRows()
+    // Total, country, referrer and device per scope and day.
+    expect(all).toHaveLength((4 + 3) * 4 * 2)
+    expect(all[0]).toEqual({
+      day: "2026-07-18",
+      short_code: "abc",
+      scope: "source:qr",
+      dimension: "total",
+      value: "",
+      clicks: 2,
+      uniques: 1,
+    })
+    const of = (code: string) => all.filter((row) => row.short_code === code)
+    expect(await ctx.service.getExportRows("abc")).toEqual(of("abc"))
+    expect(await ctx.service.getExportRows("myalias")).toEqual(of("abc"))
+    expect(await ctx.service.getExportRows("other")).toEqual(of("other"))
+    for (const code of ["unused", "unknown", ""])
+      expect(await ctx.service.getExportRows(code)).toEqual([])
+  })
+})
+
 describe("daily purge", () => {
   afterEach(() => {
     vi.useRealTimers()

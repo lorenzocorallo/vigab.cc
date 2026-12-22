@@ -570,30 +570,42 @@ export class AnalyticsService {
    * alias) or for all of them.
    */
   async getExportRows(shortCode?: string): Promise<AnalyticsExportRow[]> {
+    // Filter inside each branch, because PostgreSQL does not move the condition
+    // into the UNION and would read the rows of every link. It is left out
+    // for all links instead of written as `$1 IS NULL OR`, which rules out the
+    // indexes in a generic plan.
+    const oneLink = shortCode !== undefined
+    const ofLink = oneLink
+      ? "url_id = ANY(ARRAY(SELECT id FROM links))"
+      : "TRUE"
     const { rows } = await this.pool.query(
       `WITH links AS (
          SELECT id, short_code FROM urls
-         WHERE $1::text IS NULL OR short_code = $1
-           OR id = (SELECT url_id FROM url_aliases WHERE alias_code = $1)
+         ${
+           oneLink
+             ? `WHERE short_code = $1
+                  OR id = (SELECT url_id FROM url_aliases WHERE alias_code = $1)`
+             : ""
+         }
        ), facts AS (
          SELECT url_id, alias_id, (bucket_start AT TIME ZONE 'UTC')::date AS day,
                 'total' AS dimension, '' AS value, clicks_count,
                 unique_estimated_count AS uniques
-         FROM click_analytics_buckets WHERE bucket_type = 'day'
+         FROM click_analytics_buckets WHERE bucket_type = 'day' AND ${ofLink}
          UNION ALL
          SELECT url_id, alias_id, bucket_date, 'country', country_code,
                 clicks_count, NULL
-         FROM click_country_analytics
+         FROM click_country_analytics WHERE ${ofLink}
          UNION ALL
          SELECT url_id, alias_id, bucket_date, dimension, value, clicks_count, NULL
-         FROM click_dimension_analytics
+         FROM click_dimension_analytics WHERE ${ofLink}
        )
        SELECT f.day::text, l.short_code, f.alias_id, a.alias_code,
               f.dimension, f.value, f.clicks_count AS clicks, f.uniques
        FROM facts f JOIN links l ON l.id = f.url_id
        LEFT JOIN url_aliases a ON a.id = f.alias_id AND f.alias_id > 0
        ORDER BY f.day, l.short_code, f.alias_id, f.dimension DESC, f.value`,
-      [shortCode ?? null]
+      oneLink ? [shortCode] : []
     )
     const source = new Map<number, string>(
       Object.entries(SOURCE_SCOPES).map(([key, { aliasId }]) => [
