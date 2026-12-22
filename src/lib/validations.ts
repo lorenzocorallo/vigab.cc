@@ -379,6 +379,7 @@ export const bioSlugSchema = newShortCodeValidator
 export const bioPageQuerySchema = z.object({
   page: z
     .string()
+    .min(1)
     .max(25)
     .optional()
     .describe("Slug of the bio page; leave it out for the main one"),

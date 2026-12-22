@@ -115,7 +115,7 @@ async function readPage(
 
 async function upsertPage(db: Db, input: BioPageInput, slug?: Slug) {
   const c = columns(bioPageSchema.parse(input))
-  if (slug) {
+  if (slug != null) {
     const { rows } = await db.query(
       `UPDATE bio_pages SET (${c.names}) = (${c.params}), updated_at=clock_timestamp()
  WHERE slug = $${c.values.length + 1} RETURNING *`,
@@ -268,7 +268,7 @@ export class BioService {
         [...Object.values(patch), slug ?? null]
       )
       if (rows.length) return BioPageRecord.parse(rows[0])
-      if (slug) throw notFound()
+      if (slug != null) throw notFound()
       return await upsertPage(this.pool, bioPageSchema.parse(patch))
     } catch (error) {
       throw toBioError(error)
@@ -336,7 +336,7 @@ export class BioService {
         `SELECT id, updated_at FROM bio_pages WHERE ${BY_SLUG} $1 FOR UPDATE`,
         [slug ?? null]
       )
-      if (slug && !rows.length) throw notFound()
+      if (slug != null && !rows.length) throw notFound()
       const current = rows.length ? +new Date(rows[0].updated_at) : null
       const expected = input.revision ? +new Date(input.revision) : null
       if (current !== expected)

@@ -191,6 +191,10 @@ describe("MCP endpoint", () => {
       bio: "Hello",
       style: { share: true, corners: "sharp" },
     })
+    // Clients may fill in an optional slug with "": still the main page.
+    const main = await ok("update_bio_page", { page: "", bio: "Hi" })
+    expect(main).toMatchObject({ slug: null, bio: "Hi" })
+
     const block = await ok("add_bio_block", {
       block_type: "link",
       direct_url: "https://example.org",

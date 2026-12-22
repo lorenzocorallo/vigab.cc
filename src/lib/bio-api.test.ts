@@ -531,6 +531,29 @@ describe("bio API validation, 404s, and service error mapping", () => {
     expect((await callApi("PATCH", "/bio/page", { bio: "x" })).status).toBe(403)
   })
 
+  it("refuses an empty page address instead of changing the main page", async () => {
+    await callApi("PUT", "/bio/page", FULL_PAGE)
+    const before = await bioService.getBioPage()
+    for (const [method, path, body] of [
+      ["PATCH", "/bio/page", { display_name: "CV" }],
+      ["PUT", "/bio/page", { ...FULL_PAGE, display_name: "CV" }],
+      [
+        "PUT",
+        "/bio/document",
+        { revision: before?.page.updated_at, page: FULL_PAGE, blocks: [] },
+      ],
+    ] as const)
+      expect((await callApi(method, `${path}?page=`, body)).status).toBe(400)
+    // The service itself does not take "" for the main page either.
+    await expect(
+      bioService.patchBioPage({ display_name: "CV" }, "")
+    ).rejects.toMatchObject({ status: 404 })
+    await expect(
+      bioService.upsertBioPage({ display_name: "CV" }, "")
+    ).rejects.toMatchObject({ status: 404 })
+    expect(await bioService.getBioPage()).toEqual(before)
+  })
+
   it("returns 404 across endpoints when the root bio page does not exist", async () => {
     const getRes = await callApi("GET", "/bio/page")
     expect(getRes.status).toBe(404)
