@@ -13,6 +13,8 @@ import {
   type RootBioPage,
 } from "./schemas"
 import {
+  BIO_MAX_BLOCKS,
+  BIO_TOO_MANY_BLOCKS,
   type BioPagePatch,
   bioBlockPatchSchema,
   bioBlockSchema,
@@ -312,9 +314,11 @@ export class BioService {
   createBlock(input: BioBlockInput, slug?: Slug) {
     return this.mutate({ slug }, async (client, pageId) => {
       const { rows } = await client.query(
-        "SELECT COALESCE(MAX(position),-1)+1 AS next FROM bio_blocks WHERE page_id=$1",
+        "SELECT COALESCE(MAX(position),-1)+1 AS next, COUNT(*)::int AS total FROM bio_blocks WHERE page_id=$1",
         [pageId]
       )
+      if (rows[0].total >= BIO_MAX_BLOCKS)
+        throw new BioError(400, BIO_TOO_MANY_BLOCKS)
       return insertBlock(client, pageId, input, rows[0].next)
     })
   }

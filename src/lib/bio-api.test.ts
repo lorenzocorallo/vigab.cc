@@ -908,6 +908,31 @@ it("keeps working on a database that a newer release already changed", async () 
   })
 })
 
+it("refuses the block that would make a page impossible to save", async () => {
+  const pool = await resetDatabase()
+  poolHolder.current = pool
+  setCaller(["admin"])
+  const { id } = await bioService.upsertBioPage(FULL_PAGE)
+  await pool.query(
+    `INSERT INTO bio_blocks (page_id, block_type, position)
+ SELECT $1, 'text', n FROM generate_series(0, 198) AS n`,
+    [id]
+  )
+  const add = () => callApi("POST", "/bio/blocks", { block_type: "text" })
+  expect((await add()).status).toBe(201)
+  const refused = await add()
+  expect(refused.status).toBe(400)
+  expect((await refused.json()).error).toMatch(/at most 200 blocks/)
+
+  const root = await bioService.getBioPage()
+  const saved = await callApi("PUT", "/bio/document", {
+    revision: root?.page.updated_at,
+    page: FULL_PAGE,
+    blocks: root?.blocks.map((b) => ({ id: b.id, fields: {} })),
+  })
+  expect(saved.status).toBe(200)
+})
+
 it("stores uploads by content, serves them and drops old unused ones", async () => {
   const pool = await resetDatabase()
   poolHolder.current = pool

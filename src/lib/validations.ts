@@ -523,6 +523,9 @@ export function makeBioBlockSchema<T extends z.ZodRawShape>(
 // Stored blocks may still have an icon key from before the registry.
 export const storedBioBlockSchema = makeBioBlockSchema({})
 export const bioBlockSchema = makeBioBlockSchema({ icon_key: iconKey })
+/** Blocks on one page. The editor saves them all at once. */
+export const BIO_MAX_BLOCKS = 200
+export const BIO_TOO_MANY_BLOCKS = `A bio page can have at most ${BIO_MAX_BLOCKS} blocks`
 /**
  * Full block list of a page, in display order. Entries with an id patch that
  * block, entries without one are created, and blocks left out are deleted.
@@ -533,5 +536,5 @@ export const bioDocumentBlocksSchema = z
       .object({ id: bioIdSchema.nullable(), fields: bioBlockPatchSchema })
       .strict()
   )
-  .max(200)
+  .max(BIO_MAX_BLOCKS, BIO_TOO_MANY_BLOCKS)
 export const bioOrderSchema = z.object({ ids: z.array(bioIdSchema) }).strict()
