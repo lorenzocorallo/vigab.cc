@@ -1,5 +1,6 @@
 import http from "node:http"
 import net, { type AddressInfo } from "node:net"
+import type { Pool } from "pg"
 import { afterAll, beforeAll, expect, it, vi } from "vitest"
 
 const { env } = vi.hoisted(() => ({
@@ -163,6 +164,102 @@ it("tells a missing page from one that refuses robots", async () => {
   expect((await checkLink("http://127.0.0.1/")).error).toBeNull()
   expect((await checkLink("https://vigab.cc/x", local)).error).toBeNull()
   expect(requests).toHaveLength(before)
+})
+
+it("gives a site that hangs on HEAD a short second chance", async () => {
+  vi.useFakeTimers()
+  try {
+    const run = async (hangs: string[]) => {
+      const calls: string[] = []
+      const start = Date.now()
+      const check = checkLink("https://example.org/", (_, options = {}) => {
+        const { method = "GET", timeoutMs = 0 } = options
+        calls.push(`${method} ${timeoutMs}`)
+        // Fails like `safeFetch`, whose signal aborts the request.
+        return new Promise((resolve, reject) => {
+          if (hangs.includes(method))
+            setTimeout(
+              () => reject(new DOMException("Aborted", "AbortError")),
+              timeoutMs
+            )
+          else resolve({ status: 200, url: "", headers: {}, body: Buffer.of() })
+        })
+      })
+      await vi.runAllTimersAsync()
+      return { ...(await check), calls, ms: Date.now() - start }
+    }
+    const calls = ["HEAD 8000", "GET 4000"]
+    expect(await run(["HEAD"])).toEqual({
+      status: 200,
+      error: null,
+      calls,
+      ms: 8000,
+    })
+    expect(await run(["HEAD", "GET"])).toEqual({
+      status: null,
+      error: "Timed out",
+      calls,
+      ms: 12_000,
+    })
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+/** Run the job over `urls` with checks of 500 ms, on fake time. */
+async function runJob(urls: string[], budgetMs: number) {
+  const active = new Map<string, number>()
+  let busiest = 0
+  const seen: string[] = []
+  const query = async (sql: string) => ({
+    rows: sql.startsWith("SELECT")
+      ? urls.map((original_url, id) => ({ id, original_url }))
+      : [],
+  })
+  vi.useFakeTimers()
+  try {
+    const start = Date.now()
+    const job = checkLinks({
+      pool: { query } as unknown as Pool,
+      budgetMs,
+      check: async (url) => {
+        const { host } = new URL(url)
+        const now = (active.get(host) ?? 0) + 1
+        active.set(host, now)
+        busiest = Math.max(busiest, now)
+        seen.push(url)
+        await new Promise((done) => setTimeout(done, 500))
+        active.set(host, (active.get(host) ?? 0) - 1)
+        return { status: 200, error: null }
+      },
+    })
+    await vi.runAllTimersAsync()
+    return { ...(await job), busiest, seen, ms: Date.now() - start }
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
+it("checks 30 links at once until the time is over", async () => {
+  const urls = Array.from({ length: 200 }, (_, i) => `https://site${i}.example`)
+  expect(await runJob(urls, 2000)).toMatchObject({
+    checked: 120,
+    remaining: 80,
+  })
+})
+
+it("sends at most ten checks at once to the same host", async () => {
+  const same = Array.from({ length: 40 }, (_, i) => `https://one.example/${i}`)
+  const others = Array.from({ length: 28 }, (_, i) => `https://s${i}.example/`)
+  const result = await runJob([...same, ...others], 60_000)
+  expect(result).toMatchObject({ checked: 68, remaining: 0, busiest: 10 })
+  expect(new Set(result.seen).size).toBe(68)
+  // The queue of one host holds back neither the others nor itself.
+  expect(result.seen.slice(0, 30)).toEqual([
+    ...same.slice(0, 10),
+    ...others.slice(0, 20),
+  ])
+  expect(result.ms).toBe(2000)
 })
 
 it("marks a link as broken after two failures and resets on a new destination", async () => {
