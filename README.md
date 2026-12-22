@@ -143,6 +143,15 @@ variables (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, and `DB_NAME`) are also
 supported. `DOMAIN` is the value used when displaying and encoding short URLs. It
 is read when the server runs, so a prebuilt image works with any domain.
 
+The database connection is **not encrypted** unless you ask for it. When the
+database is on another host, add `?sslmode=verify-full` to `DB_URL`, or set
+`PGSSLMODE=verify-full` with the component variables. The server certificate
+and its host name are then checked, and a server without TLS is refused.
+`require` does the same with the installed `pg` version (stricter than in
+`psql`); `no-verify` encrypts without checking the certificate. For a private
+certificate authority, add `sslrootcert=/path/to/ca.crt` to `DB_URL`, or set
+`NODE_EXTRA_CA_CERTS` in the environment of the process.
+
 ### Authentication
 
 The `/admin` dashboard, Server Actions, and `/api` routes authenticate via OpenID

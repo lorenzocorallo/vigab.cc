@@ -34,7 +34,8 @@ ENV SKIP_ENV_VALIDATION=1
 RUN --mount=type=cache,id=next,target=./.next/cache pnpm build
 
 # Production image, copy all the files and run next
-FROM base AS runner
+FROM node:24-alpine AS runner
+WORKDIR /app
 
 ENV NODE_ENV=production
 # Uncomment the following line in case you want to disable telemetry during runtime.
@@ -47,6 +48,11 @@ COPY --from=builder /app/public* ./public
 # https://nextjs.org/docs/advanced-features/output-file-tracing
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
+
+# The application files stay owned by root, so the server cannot rewrite its
+# own code. It only writes the Next.js data cache.
+RUN mkdir -p .next/cache && chown node:node .next/cache
+USER node
 
 EXPOSE 6111
 
