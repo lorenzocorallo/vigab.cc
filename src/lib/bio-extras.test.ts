@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { AnalyticsService } from "./analytics-service"
+import { AnalyticsService, MAX_DAILY_VISITORS } from "./analytics-service"
 import { BioService } from "./bio-service"
 import { visitSource } from "./click-dimensions"
 import { isVisit } from "./request-ip"
@@ -30,6 +30,33 @@ describe("bio extras", () => {
       direct_clicks: 0,
       clicks: 0,
     })
+  })
+
+  it("stops storing visitor hashes at the daily limit of a page", async () => {
+    const pool = await resetDatabase()
+    const page = await new BioService({ pool }).upsertBioPage({
+      display_name: "A",
+    })
+    const analytics = new AnalyticsService({ pool, secret: "test" })
+    const at = new Date("2026-05-10T12:00:00Z")
+    const view = (userAgent: string) =>
+      analytics.recordBioViewSafely({
+        pageId: page.id,
+        ip: "1.1.1.1",
+        userAgent,
+        at,
+      })
+    await view("first")
+    await pool.query("UPDATE bio_page_views SET unique_estimated_count = $1", [
+      MAX_DAILY_VISITORS - 1,
+    ])
+    for (const userAgent of ["second", "third", "fourth"]) await view(userAgent)
+    expect(await analytics.getBioStats(30, at)).toMatchObject({
+      views: 4,
+      unique_views: MAX_DAILY_VISITORS,
+    })
+    const { rows } = await pool.query("SELECT * FROM bio_page_view_dedup")
+    expect(rows).toHaveLength(2)
   })
 
   it("adds up where views come from, without keeping every made-up name", async () => {

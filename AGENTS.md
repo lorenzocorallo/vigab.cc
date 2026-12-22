@@ -133,10 +133,6 @@ In production, `/admin`, all Server Actions in `src/lib/actions.ts`, and all
 - Static Next routes take precedence over `[shortCode]`; unknown top-level
   paths are looked up by `getUrlByShortCode()`. That method accepts either
   `urls.short_code` or a matching `url_aliases.alias_code`.
-- `next.config.ts` has a `beforeFiles` rewrite mapping `/` to
-  `https://vigab-links.vercel.app`. This precedes the otherwise empty
-  `src/app/page.tsx`; preserve/adjust it deliberately when changing root
-  behavior.
 - Short URLs displayed and encoded by the UI are always
   `https://${DOMAIN}/${short_code}`. `DOMAIN` is known only to the server and
   only at runtime: server code reads `env.DOMAIN`, client components call

@@ -118,3 +118,25 @@ export async function initializeDatabaseWithRetry({
     }
   }
 }
+
+/**
+ * Keep trying in the background after startup gave up, so that a server does
+ * not run on an old schema until someone restarts it. Every failure is logged.
+ */
+export function retryDatabaseInitialization({
+  pool = getPool(),
+  delayMs = 60_000,
+}: {
+  pool?: Pool
+  delayMs?: number
+} = {}): void {
+  setTimeout(() => {
+    ensureDatabaseInitialized(pool).catch((error) => {
+      console.error(
+        `DATABASE NOT INITIALIZED: the schema may be outdated and features may fail. Trying again in ${delayMs / 1000} s.`,
+        error
+      )
+      retryDatabaseInitialization({ pool, delayMs })
+    })
+  }, delayMs).unref()
+}

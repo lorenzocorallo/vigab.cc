@@ -122,7 +122,8 @@ SESSION_TTL_DAYS=1
 # Optional: a different secret for the visitor hashes of the analytics
 ANALYTICS_HASH_SECRET=
 
-# Daily check of broken links, sent by Vercel Cron as a bearer token
+# Daily job (broken links, expired visitor hashes), sent by Vercel Cron as a
+# bearer token
 CRON_SECRET=
 
 # Optional: a token without scopes, for more GitHub requests (stars on the bio)
@@ -144,6 +145,15 @@ tables on startup.
 variables (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, and `DB_NAME`) are also
 supported. `DOMAIN` is the value used when displaying and encoding short URLs. It
 is read when the server runs, so a prebuilt image works with any domain.
+
+The database connection is **not encrypted** unless you ask for it. When the
+database is on another host, add `?sslmode=verify-full` to `DB_URL`, or set
+`PGSSLMODE=verify-full` with the component variables. The server certificate
+and its host name are then checked, and a server without TLS is refused.
+`require` does the same with the installed `pg` version (stricter than in
+`psql`); `no-verify` encrypts without checking the certificate. For a private
+certificate authority, add `sslrootcert=/path/to/ca.crt` to `DB_URL`, or set
+`NODE_EXTRA_CA_CERTS` in the environment of the process.
 
 ### Authentication
 
@@ -355,6 +365,10 @@ address in `X-Forwarded-For`, and no setting can fix that.
   `Authorization: Bearer <CRON_SECRET>`. Checks never reach private addresses.
 - Analytics derives a daily visitor hash server-side and does not require
   cookies; configure `ANALYTICS_HASH_SECRET` for a dedicated stable secret.
+- The privacy page promises to delete visitor hashes within 24-48 hours. The
+  first visit of each UTC day deletes the expired ones. On a site without visits
+  only the daily job does it, so on Vercel `CRON_SECRET` is part of that promise.
+  Other servers also delete them just after every UTC midnight.
 - Never commit `.env.local`, OAuth secrets, or database credentials.
 - The dashboard, Server Actions, and `/api/*` endpoints enforce session and
   role permissions (`urls:read` / `urls:write`) in application code and fail

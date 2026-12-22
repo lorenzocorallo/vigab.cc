@@ -13,31 +13,27 @@
  */
 export const ANALYTICS_SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS click_analytics_buckets (
-    id SERIAL PRIMARY KEY,
     url_id INTEGER NOT NULL REFERENCES urls(id) ON DELETE CASCADE,
     alias_id INTEGER NOT NULL DEFAULT 0,
     bucket_type VARCHAR(5) NOT NULL,
     bucket_start TIMESTAMP WITH TIME ZONE NOT NULL,
     clicks_count INTEGER NOT NULL DEFAULT 0,
     unique_estimated_count INTEGER NOT NULL DEFAULT 0,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE, -- unused, see below
     UNIQUE (url_id, alias_id, bucket_type, bucket_start)
   );
-  CREATE INDEX IF NOT EXISTS idx_click_buckets_url ON click_analytics_buckets(url_id);
+  DROP INDEX IF EXISTS idx_click_buckets_url; -- the unique constraint starts with url_id too
 
   CREATE TABLE IF NOT EXISTS click_country_analytics (
-    id SERIAL PRIMARY KEY,
     url_id INTEGER NOT NULL REFERENCES urls(id) ON DELETE CASCADE,
     alias_id INTEGER NOT NULL DEFAULT 0,
     bucket_date DATE NOT NULL,
     country_code VARCHAR(16) NOT NULL,
     clicks_count INTEGER NOT NULL DEFAULT 0,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE, -- unused, see below
     UNIQUE (url_id, alias_id, bucket_date, country_code)
   );
-  CREATE INDEX IF NOT EXISTS idx_click_country_url ON click_country_analytics(url_id);
+  DROP INDEX IF EXISTS idx_click_country_url; -- the unique constraint starts with url_id too
 
   -- Daily clicks per referring host name and per kind of device. The two are
   -- counted apart, so they cannot be combined into a description of a visitor.
@@ -56,13 +52,28 @@ export const ANALYTICS_SCHEMA_SQL = `
   -- daily_visitor_hash = HMAC-SHA256(secret, scope + UTC-date + IP + UA); it
   -- rotates every day and is purged after ~24-48h. No raw IP/UA is stored.
   CREATE TABLE IF NOT EXISTS daily_unique_click_dedup (
-    id SERIAL PRIMARY KEY,
     url_id INTEGER NOT NULL REFERENCES urls(id) ON DELETE CASCADE,
     alias_id INTEGER NOT NULL DEFAULT 0,
     bucket_date DATE NOT NULL,
     daily_visitor_hash CHAR(64) NOT NULL,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (url_id, alias_id, bucket_date, daily_visitor_hash)
   );
   CREATE INDEX IF NOT EXISTS idx_dedup_bucket_date ON daily_unique_click_dedup(bucket_date);
+
+  -- Columns of databases created before they were removed from the tables above.
+  -- The 32-bit id sequences advanced on every click, also without a new row, and
+  -- no click could be recorded once one of them ran out. created_at held the
+  -- exact time of a click, while only its bucket may be stored. The ones of
+  -- daily_unique_click_dedup are dropped at the start of db-schema.ts.
+  ALTER TABLE click_analytics_buckets
+    DROP COLUMN IF EXISTS id, DROP COLUMN IF EXISTS created_at;
+  ALTER TABLE click_country_analytics
+    DROP COLUMN IF EXISTS id, DROP COLUMN IF EXISTS created_at;
+
+  -- TODO in the next release: DROP COLUMN updated_at on both tables, here and in
+  -- their CREATE TABLE. Nothing writes it any more, but the release before this
+  -- one still does, and it keeps running while this script upgrades the database.
+  -- Without the column every click it records would be lost.
+  ALTER TABLE click_analytics_buckets ALTER COLUMN updated_at DROP DEFAULT;
+  ALTER TABLE click_country_analytics ALTER COLUMN updated_at DROP DEFAULT;
 `

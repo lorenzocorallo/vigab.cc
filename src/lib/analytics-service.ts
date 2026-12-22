@@ -38,12 +38,15 @@ const SOURCE_SCOPES = {
 // yesterday (≈24–48h) as a small buffer around the UTC day boundary, then purge.
 export const DEDUP_RETENTION_DAYS = 1
 
-// Fraction of recorded clicks that also trigger an (idempotent) dedup purge.
-const PURGE_PROBABILITY = 0.02
-
 // Different referring sites kept per link, scope and day. Anyone can send any
 // Referer header, so the rest is added up as "Other".
 export const MAX_REFERRERS = 50
+
+// Visitor hashes kept per link scope (or bio page) and day. The hash includes
+// the User-Agent, which anyone can change, so the rows need a limit. Past it
+// clicks still count, but nobody new is recognized: the unique count stays at
+// the limit. Requests that arrive together can exceed it by a few rows.
+export const MAX_DAILY_VISITORS = 10_000
 
 // ── Pure, side-effect-free helpers (unit-testable without a database) ─────────
 
@@ -157,6 +160,8 @@ export interface AnalyticsExportRow {
 export class AnalyticsService {
   private pool: Pool
   private readonly explicitSecret?: string
+  /** UTC day of the last purge started by this instance. */
+  private purgedOn?: string
 
   constructor(opts?: { pool?: Pool; secret?: string }) {
     this.pool = opts?.pool ?? getPool()
@@ -244,15 +249,20 @@ export class AnalyticsService {
        ), fresh AS (
          INSERT INTO daily_unique_click_dedup
            (url_id, alias_id, bucket_date, daily_visitor_hash)
-         SELECT $1, alias_id, $4, visitor_hash FROM scopes
+         SELECT $1, alias_id, $4, visitor_hash FROM scopes s
+         -- The unique count of the day is never lower than its number of hashes.
+         WHERE COALESCE((
+           SELECT unique_estimated_count FROM click_analytics_buckets
+           WHERE url_id = $1 AND alias_id = s.alias_id
+             AND bucket_type = $8::text AND bucket_start = $9::timestamptz
+         ), 0) < ${MAX_DAILY_VISITORS}
          ON CONFLICT DO NOTHING RETURNING alias_id
        ), countries AS (
          INSERT INTO click_country_analytics
            (url_id, alias_id, bucket_date, country_code, clicks_count)
          SELECT $1, alias_id, $4, $5, 1 FROM scopes
          ON CONFLICT (url_id, alias_id, bucket_date, country_code)
-         DO UPDATE SET clicks_count = click_country_analytics.clicks_count + 1,
-                       updated_at = CURRENT_TIMESTAMP
+         DO UPDATE SET clicks_count = click_country_analytics.clicks_count + 1
        ), dimensions AS (
          INSERT INTO click_dimension_analytics
            (url_id, alias_id, bucket_date, dimension, value, clicks_count)
@@ -280,7 +290,7 @@ export class AnalyticsService {
        ON CONFLICT (url_id, alias_id, bucket_type, bucket_start)
        DO UPDATE SET clicks_count = click_analytics_buckets.clicks_count + 1,
          unique_estimated_count = click_analytics_buckets.unique_estimated_count
-           + EXCLUDED.unique_estimated_count, updated_at = CURRENT_TIMESTAMP`,
+           + EXCLUDED.unique_estimated_count`,
       [
         input.urlId,
         scopes.map(({ aliasId }) => aliasId),
@@ -302,15 +312,7 @@ export class AnalyticsService {
   async recordClickSafely(input: RecordClickInput): Promise<boolean> {
     try {
       await this.recordClick(input)
-      // Opportunistic, traffic-driven cleanup. Runs on a small fraction of
-      // clicks so retention holds on serverless runtimes (where a long-lived
-      // timer would never fire) without adding a write to every request. It is
-      // idempotent, so a dedicated cron may also call purgeExpiredDedup().
-      if (Math.random() < PURGE_PROBABILITY) {
-        await this.purgeExpiredDedup().catch(() => {
-          console.error("Analytics dedup purge failed")
-        })
-      }
+      await this.purgeOncePerDay(input.at)
       return true
     } catch {
       console.error("Failed to record click analytics")
@@ -341,7 +343,12 @@ export class AnalyticsService {
       })
       await this.pool.query(
         `WITH fresh AS (
-           INSERT INTO bio_page_view_dedup VALUES ($1, $2, $3)
+           INSERT INTO bio_page_view_dedup
+           SELECT $1::int, $2::date, $3
+           WHERE COALESCE((
+             SELECT unique_estimated_count FROM bio_page_views
+             WHERE page_id = $1 AND bucket_date = $2
+           ), 0) < ${MAX_DAILY_VISITORS}
            ON CONFLICT DO NOTHING RETURNING 1
          ), dimensions AS (
            INSERT INTO bio_view_dimensions
@@ -371,9 +378,7 @@ export class AnalyticsService {
           input.source ?? NO_REFERRER,
         ]
       )
-      if (Math.random() < PURGE_PROBABILITY) {
-        await this.purgeExpiredDedup({ at: input.at })
-      }
+      await this.purgeOncePerDay(input.at)
     } catch {
       console.error("Failed to record bio page view")
     }
@@ -495,6 +500,25 @@ export class AnalyticsService {
     }
   }
 
+  /**
+   * Purge with the first event of a UTC day, so retention also holds where no
+   * timer or cron runs. Every instance does it once a day, because serverless
+   * ones do not know about each other. Never throws; the next event retries a
+   * failed purge.
+   */
+  private async purgeOncePerDay(at = new Date()): Promise<void> {
+    const today = utcDateString(at)
+    if (this.purgedOn === today) return
+    // Set before the query, so events that arrive together purge once.
+    this.purgedOn = today
+    try {
+      await this.purgeExpiredDedup({ at })
+    } catch {
+      this.purgedOn = undefined
+      console.error("Analytics dedup purge failed")
+    }
+  }
+
   /** Delete deduplication rows older than the retention window. */
   async purgeExpiredDedup(opts?: {
     at?: Date
@@ -551,30 +575,42 @@ export class AnalyticsService {
    * alias) or for all of them.
    */
   async getExportRows(shortCode?: string): Promise<AnalyticsExportRow[]> {
+    // Filter inside each branch, because PostgreSQL does not move the condition
+    // into the UNION and would read the rows of every link. It is left out
+    // for all links instead of written as `$1 IS NULL OR`, which rules out the
+    // indexes in a generic plan.
+    const oneLink = shortCode !== undefined
+    const ofLink = oneLink
+      ? "url_id = ANY(ARRAY(SELECT id FROM links))"
+      : "TRUE"
     const { rows } = await this.pool.query(
       `WITH links AS (
          SELECT id, short_code FROM urls
-         WHERE $1::text IS NULL OR short_code = $1
-           OR id = (SELECT url_id FROM url_aliases WHERE alias_code = $1)
+         ${
+           oneLink
+             ? `WHERE short_code = $1
+                  OR id = (SELECT url_id FROM url_aliases WHERE alias_code = $1)`
+             : ""
+         }
        ), facts AS (
          SELECT url_id, alias_id, (bucket_start AT TIME ZONE 'UTC')::date AS day,
                 'total' AS dimension, '' AS value, clicks_count,
                 unique_estimated_count AS uniques
-         FROM click_analytics_buckets WHERE bucket_type = 'day'
+         FROM click_analytics_buckets WHERE bucket_type = 'day' AND ${ofLink}
          UNION ALL
          SELECT url_id, alias_id, bucket_date, 'country', country_code,
                 clicks_count, NULL
-         FROM click_country_analytics
+         FROM click_country_analytics WHERE ${ofLink}
          UNION ALL
          SELECT url_id, alias_id, bucket_date, dimension, value, clicks_count, NULL
-         FROM click_dimension_analytics
+         FROM click_dimension_analytics WHERE ${ofLink}
        )
        SELECT f.day::text, l.short_code, f.alias_id, a.alias_code,
               f.dimension, f.value, f.clicks_count AS clicks, f.uniques
        FROM facts f JOIN links l ON l.id = f.url_id
        LEFT JOIN url_aliases a ON a.id = f.alias_id AND f.alias_id > 0
        ORDER BY f.day, l.short_code, f.alias_id, f.dimension DESC, f.value`,
-      [shortCode ?? null]
+      oneLink ? [shortCode] : []
     )
     const source = new Map<number, string>(
       Object.entries(SOURCE_SCOPES).map(([key, { aliasId }]) => [
@@ -738,3 +774,27 @@ export class AnalyticsService {
 }
 
 export const analyticsService = new AnalyticsService()
+
+/**
+ * Purge now and just after every UTC midnight, for long-running servers without
+ * a cron job: a quiet site records no event that would purge. The timers do not
+ * keep the process alive.
+ */
+export function startDailyPurge(
+  service: Pick<AnalyticsService, "purgeExpiredDedup"> = analyticsService
+) {
+  const day = 86_400_000
+  const purge = () =>
+    service.purgeExpiredDedup().catch(() => {
+      console.error("Analytics dedup purge failed")
+    })
+  const schedule = () => {
+    const untilMidnight = day - (Date.now() % day)
+    setTimeout(() => {
+      void purge()
+      schedule()
+    }, untilMidnight + 60_000).unref()
+  }
+  void purge()
+  schedule()
+}
