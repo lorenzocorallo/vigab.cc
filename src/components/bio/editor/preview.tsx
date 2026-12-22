@@ -1,4 +1,4 @@
-import { Monitor, Smartphone } from "lucide-react"
+import { Monitor, Moon, Smartphone, Sun } from "lucide-react"
 import {
   type CSSProperties,
   type ReactNode,
@@ -48,7 +48,9 @@ export function previewBlock(b: Block, position: number) {
     content: b.block_type === "copy" ? b.content || "…" : b.content,
     title:
       b.title ||
-      (needsTarget || (b.block_type === "copy" && !b.content)
+      (needsTarget ||
+      (b.block_type === "copy" && !b.content) ||
+      (b.block_type === "experience" && !b.subtitle)
         ? b.subtitle || blockNames[b.block_type]
         : ""),
     direct_url: needsTarget ? sample : direct_url,
@@ -76,6 +78,7 @@ export function Preview({
   const canvasRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
   const [translated, setTranslated] = useState(false)
+  const [dark, setDark] = useState(true)
   const [hovered, setHovered] = useState<string | null>(null)
 
   useEffect(() => {
@@ -152,6 +155,17 @@ export function Preview({
             setDevice(devices.find((d) => d.label === label) ?? devices[0])
           }
         />
+        {doc.page.style.scheme === "auto" && (
+          <Segmented
+            label="Preview light or dark"
+            value={dark ? "dark" : "light"}
+            options={[
+              { value: "light", label: "Light", icon: <Sun /> },
+              { value: "dark", label: "Dark", icon: <Moon /> },
+            ]}
+            onChange={(value) => setDark(value === "dark")}
+          />
+        )}
         {translation && (
           <Segmented
             label="Preview language"
@@ -225,11 +239,18 @@ export function Preview({
                 } as CSSProperties
               }
             >
-              <BioPageView page={shown.page} blocks={blocks} />
+              <BioPageView
+                page={shown.page}
+                blocks={blocks}
+                side={dark ? "dark" : "light"}
+              />
             </div>
           </div>
         </div>
       </div>
+      <p className="text-center text-xs text-muted-foreground">
+        Click anything on the page to edit it
+      </p>
     </div>
   )
 }

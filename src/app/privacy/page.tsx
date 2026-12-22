@@ -172,7 +172,9 @@ export default function PrivacyPage() {
           <p>
             Visits to the bio page are counted in daily totals. To estimate
             unique visitors, the same short-lived, daily-rotating hash is used
-            as for clicks. No cookies are set.
+            as for clicks. As for clicks, we also keep daily totals by country,
+            kind of device and where the visit came from: the name of the site,
+            or a word the owner put in the link. No cookies are set.
           </p>
           <p>
             If offered, the contact card contains only details the owner chose

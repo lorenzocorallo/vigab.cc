@@ -56,6 +56,7 @@ type Block = Pick<
   | "image_alt"
   | "color"
   | "event_at"
+  | "period"
 >
 
 export type BioPageViewProps = {
@@ -63,6 +64,8 @@ export type BioPageViewProps = {
   blocks: readonly Block[]
   /** Data from other sites. Missing in the editor, which shows samples. */
   live?: BioLiveData
+  /** Shows one side of a page that follows the device. */
+  side?: "light" | "dark"
 }
 
 function BlockIcon({ name }: { name: Block["icon_key"] }) {
@@ -156,9 +159,12 @@ function BioCard({
   index: number
 }) {
   const isImage = block.block_type === "image"
+  const isExperience = block.block_type === "experience"
   const embed =
     block.block_type === "embed" ? parseEmbed(block.direct_url) : null
-  const href = ["link", "image", "countdown", "feed"].includes(block.block_type)
+  const href = ["link", "image", "countdown", "feed", "experience"].includes(
+    block.block_type
+  )
     ? getBioHref(block)
     : null
   if (block.block_type === "link" && !href) return null
@@ -192,7 +198,7 @@ function BioCard({
     className: styles.card,
     style,
     "data-block-id": block.id,
-    "data-kind": isImage ? "image" : kind,
+    "data-kind": isImage || isExperience ? block.block_type : kind,
     "data-featured": block.is_featured,
     "data-filled": !isImage && (block.is_featured || !!color),
     "data-size": block.bento_size,
@@ -255,6 +261,7 @@ function BioCard({
           )}
         </div>
       )}
+      {block.period && <span className={styles.period}>{block.period}</span>}
       {isCountdown && block.event_at && (
         <Countdown
           until={block.event_at}
@@ -318,6 +325,8 @@ function isCard(block: Block) {
       return !!parseEmbed(block.direct_url)
     case "copy":
       return !!block.content
+    case "experience":
+      return !!(block.title || block.subtitle)
     case "image":
       return !!block.image_url && isAllowedImageUrl(block.image_url)
     default:
@@ -328,9 +337,9 @@ function isCard(block: Block) {
 /** Backgrounds that stay in place while the page scrolls over them. */
 const backdrops = new Set<string>(["mesh", "photo", "horizon"])
 
-export function BioPageView({ page, blocks, live }: BioPageViewProps) {
+export function BioPageView({ page, blocks, live, side }: BioPageViewProps) {
   const italian = page.lang.startsWith("it")
-  const look = resolveBioLook(page)
+  const look = resolveBioLook(page, side)
   const photo =
     page.avatar_url && isAllowedImageUrl(page.avatar_url)
       ? page.avatar_url

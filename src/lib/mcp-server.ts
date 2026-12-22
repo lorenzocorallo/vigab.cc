@@ -245,6 +245,13 @@ export function createMcpServer(api: ApiCall, domain: string) {
     () => api("GET", "/bio/stats")
   )
   tool(
+    "get_bio_traffic",
+    "Get views of all bio pages over the last 30 days by day, source, device and country. Sources are sites, or the name in ?src= of the address.",
+    READ,
+    {},
+    () => api("GET", "/bio/traffic")
+  )
+  tool(
     "get_bio_block_clicks",
     "Get clicks per bio block over the last 30 days, by block id.",
     READ,
@@ -267,7 +274,7 @@ export function createMcpServer(api: ApiCall, domain: string) {
   )
   tool(
     "add_bio_block",
-    "Append a block. link and social need url_id (a short link id) or direct_url; image needs image_url; embed needs direct_url with a YouTube, Spotify or Cal.com link; feed needs direct_url with an RSS or Atom feed; countdown needs event_at.",
+    'Append a block. link and social need url_id (a short link id) or direct_url; image needs image_url; embed needs direct_url with a YouTube, Spotify or Cal.com link; feed needs direct_url with an RSS or Atom feed; countdown needs event_at; experience has title (role), subtitle (organization), period like "2024 – now" and content.',
     WRITE,
     {
       ...bioBlockPatchSchema.shape,

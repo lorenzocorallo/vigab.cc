@@ -55,11 +55,9 @@ export function Group({
 }
 
 /** A `Disclosure` that continues the list of groups. */
-export function More(props: {
-  title: string
-  summary?: ReactNode
-  children: ReactNode
-}) {
+export function More(
+  props: Omit<React.ComponentProps<typeof Disclosure>, "className">
+) {
   return (
     <div className="border-t pt-2">
       <Disclosure className="space-y-4 pt-3" {...props} />
@@ -122,6 +120,10 @@ export function SwitchField({
   )
 }
 
+/** One option that can be chosen, with its radio hidden inside. */
+export const choiceTile =
+  "flex min-h-9 min-w-0 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-md border bg-input/10 p-1.5 text-center text-xs font-medium transition-colors hover:bg-accent has-checked:border-primary has-checked:bg-primary/20 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:cursor-not-allowed"
+
 /** One choice out of a few, always visible. Native radios keep arrow keys. */
 export function Choice<T extends string>({
   label,
@@ -145,10 +147,7 @@ export function Choice<T extends string>({
         style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
       >
         {options.map((option) => (
-          <label
-            key={option.value}
-            className="flex min-h-9 min-w-0 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-md border bg-input/10 p-1.5 text-center text-xs font-medium transition-colors hover:bg-accent has-checked:border-primary has-checked:bg-primary/20 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:cursor-not-allowed"
-          >
+          <label key={option.value} className={choiceTile}>
             <input
               type="radio"
               className="sr-only"

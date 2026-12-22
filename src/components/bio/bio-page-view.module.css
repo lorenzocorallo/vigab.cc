@@ -22,6 +22,29 @@
   --bio-card-shadow: none;
 }
 
+/* Follows the device of the visitor; dark until it asks for light. */
+.page[data-scheme="auto"] {
+  --bio-accent: var(--dark-accent);
+  --bio-on-accent: var(--dark-on-accent);
+  --bio-background: var(--dark-background);
+  --bio-surface: var(--dark-surface);
+  --bio-border: var(--dark-border);
+  --bio-text: var(--dark-text);
+  --bio-muted: var(--dark-muted);
+}
+
+@media (prefers-color-scheme: light) {
+  .page[data-scheme="auto"] {
+    --bio-accent: var(--light-accent);
+    --bio-on-accent: var(--light-on-accent);
+    --bio-background: var(--light-background);
+    --bio-surface: var(--light-surface);
+    --bio-border: var(--light-border);
+    --bio-text: var(--light-text);
+    --bio-muted: var(--light-muted);
+  }
+}
+
 /* Fonts */
 
 .page[data-font="grotesk"] {
@@ -190,6 +213,14 @@
   --c: oklch(from var(--bio-accent) 0.89 min(c, 0.08) calc(h - 75));
 }
 
+@media (prefers-color-scheme: light) {
+  .page[data-background="mesh"][data-scheme="auto"] {
+    --a: oklch(from var(--bio-accent) 0.87 min(c, 0.1) h);
+    --b: oklch(from var(--bio-accent) 0.9 min(c, 0.09) calc(h + 75));
+    --c: oklch(from var(--bio-accent) 0.89 min(c, 0.08) calc(h - 75));
+  }
+}
+
 .page[data-background="mesh"] .backdrop::before {
   inset: -30%;
   background:
@@ -246,6 +277,23 @@
       oklch(from var(--bio-accent) 0.9 min(c, 0.08) h) 66%,
       var(--bio-background) 66%
     );
+}
+
+@media (prefers-color-scheme: light) {
+  .page[data-background="horizon"][data-scheme="auto"] .backdrop::before {
+    background:
+      radial-gradient(
+        circle at 50% 66%,
+        color-mix(in srgb, var(--bio-accent) 45%, var(--bio-background)) 0
+          6.5rem,
+        transparent calc(6.5rem + 1px)
+      ),
+      linear-gradient(
+        var(--bio-background) 20%,
+        oklch(from var(--bio-accent) 0.9 min(c, 0.08) h) 66%,
+        var(--bio-background) 66%
+      );
+  }
 }
 
 /* The floor: a flat grid, tilted away from the viewer. */
@@ -995,6 +1043,69 @@
     .layout[data-layout="bento"][data-profile="side"]
     .profile {
     position: static;
+  }
+}
+
+/* Experience: the icon and when, then what. Side by side when wide. */
+
+.period {
+  color: var(--bio-muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.card[data-filled="true"] .period,
+.page[data-cards="fill"] .period {
+  color: inherit;
+}
+
+.layout[data-layout] .card[data-kind="experience"]:not([data-kind="image"]) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: space-between;
+  align-items: center;
+  gap: 14px 16px;
+
+  .meta {
+    margin: 0;
+    padding: 0;
+  }
+
+  .period {
+    grid-column: 2;
+    justify-self: end;
+    text-align: end;
+  }
+
+  .cardCopy {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .cardContent {
+    margin-block-start: 6px;
+  }
+
+  .arrow {
+    display: none;
+  }
+}
+
+@container bio-page (min-width: 640px) {
+  .layout[data-layout="bento"]
+    .card[data-kind="experience"][data-size="4x1"]:not([data-kind="image"]) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-content: center;
+
+    .cardCopy {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    .period {
+      grid-column: 3;
+      grid-row: 1;
+    }
   }
 }
 

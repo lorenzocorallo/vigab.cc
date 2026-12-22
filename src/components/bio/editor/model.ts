@@ -27,6 +27,7 @@ export type Block = Pick<
   | "url_id"
   | "direct_url"
   | "event_at"
+  | "period"
   | "translation"
 > & {
   /** Stable identity in the editor. New blocks have no database id yet. */
@@ -61,6 +62,7 @@ export function normalize(block: BioBlockApiResponse): Block {
     image_alt: block.image_alt,
     color: block.color,
     event_at: block.event_at,
+    period: block.period,
     translation: block.translation,
     direct_url: block.direct_url,
     url_id: "url_id" in block ? block.url_id : null,
@@ -85,6 +87,7 @@ export const emptyBlock: Omit<Block, "key"> = {
   image_alt: null,
   color: null,
   event_at: null,
+  period: null,
   translation: null,
   url_id: null,
   direct_url: null,
@@ -179,6 +182,8 @@ export function blockProblem(b: Block): string | null {
     return "Add the web address of a feed."
   if (b.block_type === "countdown" && !b.event_at) return "Choose a date."
   if (b.block_type === "image" && !b.image_url) return "Add an image."
+  if (b.block_type === "experience" && !b.title.trim() && !b.subtitle?.trim())
+    return "Add your role."
   if (b.block_type === "copy" && !b.content?.trim())
     return "Add the text to copy."
   if (

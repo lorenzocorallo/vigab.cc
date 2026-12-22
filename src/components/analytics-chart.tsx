@@ -1,6 +1,7 @@
 "use client"
 
 import type { AnalyticsBucketPoint } from "@/lib/schemas"
+import { cn } from "@/lib/utils"
 
 type BucketType = "hour" | "day" | "month"
 
@@ -34,7 +35,8 @@ function fullLabelFor(date: Date, type: BucketType): string {
 function densify(
   points: AnalyticsBucketPoint[],
   type: BucketType,
-  now: Date
+  now: Date,
+  days = 14
 ): AnalyticsBucketPoint[] {
   const byTime = new Map(points.map((p) => [p.bucketStart.getTime(), p]))
   const out: AnalyticsBucketPoint[] = []
@@ -52,7 +54,7 @@ function densify(
     return out
   }
 
-  const count = type === "hour" ? 24 : 14
+  const count = type === "hour" ? 24 : days
   const stepMs = type === "hour" ? 3_600_000 : 86_400_000
   const end =
     type === "hour"
@@ -77,25 +79,31 @@ export function BarChart({
   points,
   type,
   now = new Date(),
+  days,
+  unit = "clicks",
 }: {
   points: AnalyticsBucketPoint[]
   type: BucketType
   now?: Date
+  /** How many days a chart by day covers. */
+  days?: number
+  /** What is counted. */
+  unit?: "clicks" | "visits"
 }) {
-  const data = densify(points, type, now)
+  const data = densify(points, type, now, days)
   const max = Math.max(1, ...data.map((p) => p.clicks))
   const hasClicks = data.some((p) => p.clicks > 0)
 
   if (data.length === 0 || !hasClicks) {
     return (
       <p className="text-sm text-muted-foreground text-center py-8">
-        No clicks in this window yet.
+        No {unit} in this window yet.
       </p>
     )
   }
 
   // Show at most ~12 x-axis labels to avoid crowding.
-  const labelEvery = Math.ceil(data.length / 12)
+  const labelEvery = data.length > 24 ? 7 : Math.ceil(data.length / 12)
 
   return (
     <div className="flex flex-col gap-1 min-w-0 overflow-hidden">
@@ -110,7 +118,7 @@ export function BarChart({
             <div
               key={p.bucketStart.getTime()}
               className="flex-1 min-w-0 flex flex-col justify-end items-center h-full group"
-              title={`${fullLabelFor(p.bucketStart, type)} — ${p.clicks} clicks, ${p.unique} unique`}
+              title={`${fullLabelFor(p.bucketStart, type)} — ${p.clicks} ${unit}, ${p.unique} unique`}
             >
               <span className="text-[10px] tabular-nums text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity">
                 {p.clicks}
@@ -129,7 +137,11 @@ export function BarChart({
         {data.map((p, i) => (
           <div
             key={p.bucketStart.getTime()}
-            className="flex-1 text-center text-[9px] text-muted-foreground truncate"
+            className={cn(
+              "flex-1 text-[9px] text-muted-foreground",
+              // Few labels have room to run over the next bars.
+              labelEvery > 2 ? "w-0 whitespace-nowrap" : "truncate text-center"
+            )}
           >
             {i % labelEvery === 0 ? labelFor(p.bucketStart, type) : ""}
           </div>
@@ -141,11 +153,13 @@ export function BarChart({
           not a fixed height — doesn't create phantom scroll area in the dialog. */}
       <div className="sr-only">
         <table>
-          <caption>Clicks by {type}</caption>
+          <caption className="capitalize">
+            {unit} by {type}
+          </caption>
           <thead>
             <tr>
               <th>Period</th>
-              <th>Clicks</th>
+              <th className="capitalize">{unit}</th>
               <th>Unique</th>
             </tr>
           </thead>

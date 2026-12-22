@@ -12,6 +12,8 @@ import { localizeBio, pickLanguage } from "@/lib/bio-language"
 import { loadBioLiveData } from "@/lib/bio-live"
 import { bioMetadata, jsonLdScript, personJsonLd } from "@/lib/bio-seo"
 import { selectVisibleBlocks } from "@/lib/bio-visibility"
+import { visitSource } from "@/lib/click-dimensions"
+import { getCountryFromHeaders } from "@/lib/geo"
 import { extractIp, isVisit } from "@/lib/request-ip"
 
 export type SearchParams = Promise<
@@ -52,10 +54,13 @@ export async function PublicBioPage({
 
   const h = await headers()
   if (isVisit(h)) {
+    const { src, utm_source } = await searchParams
     const view = {
       pageId: data.page.id,
       ip: extractIp(h),
       userAgent: h.get("user-agent") ?? "",
+      source: visitSource([src, utm_source], h.get("referer")),
+      country: getCountryFromHeaders(h),
     }
     after(() => analyticsService.recordBioViewSafely(view))
   }

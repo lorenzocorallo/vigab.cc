@@ -15,18 +15,18 @@ export const BIO_LOOK_KEYS = [
   "font",
 ] as const
 export type BioLookKey = (typeof BIO_LOOK_KEYS)[number]
-type Theme = {
-  label: string
+type Palette = {
   accent: string
   background: string
   surface: string
   border: string
   text: string
   muted: string
+}
+type Theme = Palette & {
+  label: string
   /** What each "auto" style option means in this theme. */
   look: { [K in BioLookKey]: Exclude<BioStyle[K], "auto"> }
-  /** Bolder looks, listed on their own in the editor. */
-  showcase?: true
 }
 
 export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
@@ -160,7 +160,6 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   ember: {
     label: "Ember",
-    showcase: true,
     accent: "#ff3b5c",
     background: "#4a0412",
     surface: "#64091c",
@@ -177,7 +176,6 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   liquid: {
     label: "Liquid",
-    showcase: true,
     accent: "#8b7bff",
     background: "#0b0a1f",
     surface: "#262350",
@@ -194,7 +192,6 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   horizon: {
     label: "Horizon",
-    showcase: true,
     accent: "#ff8a4c",
     background: "#12071f",
     surface: "#1f0f33",
@@ -211,7 +208,6 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   headline: {
     label: "Headline",
-    showcase: true,
     accent: "#ff4a1c",
     background: "#f1eee6",
     surface: "#fbf9f4",
@@ -228,7 +224,6 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   pearl: {
     label: "Pearl",
-    showcase: true,
     accent: "#e2569b",
     background: "#fbf4f8",
     surface: "#ffffff",
@@ -245,7 +240,6 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
   ambient: {
     label: "Ambient",
-    showcase: true,
     accent: "#f0e6d8",
     background: "#0f0f12",
     surface: "#26262b",
@@ -262,6 +256,122 @@ export const BIO_THEME_DETAILS: Record<ThemeName, Theme> = {
   },
 }
 
+/** Each theme again, dark if it is light and light if it is dark. */
+export const BIO_OTHER_PALETTES: Record<ThemeName, Palette> = {
+  "minimal-dark": {
+    accent: "#1f7a5c",
+    background: "#f4f7f5",
+    surface: "#ffffff",
+    border: "#dde4df",
+    text: "#141816",
+    muted: "#566059",
+  },
+  "clean-light": {
+    accent: "#7d9bff",
+    background: "#0f1218",
+    surface: "#191d26",
+    border: "#2c3240",
+    text: "#f2f4f8",
+    muted: "#aab2c0",
+  },
+  "warm-editorial": {
+    accent: "#6cc5b3",
+    background: "#1c1712",
+    surface: "#28211a",
+    border: "#43382c",
+    text: "#f5ecdd",
+    muted: "#c9baa4",
+  },
+  "frosted-glass": {
+    accent: "#3f6be0",
+    background: "#eaf0ff",
+    surface: "#ffffff",
+    border: "#c9d5f2",
+    text: "#131a33",
+    muted: "#4d5878",
+  },
+  "neo-brutal": {
+    accent: "#ff6b4a",
+    background: "#17130c",
+    surface: "#262016",
+    border: "#fff1cf",
+    text: "#fff1cf",
+    muted: "#d3c7a8",
+  },
+  terminal: {
+    accent: "#167a3a",
+    background: "#f2f8f2",
+    surface: "#ffffff",
+    border: "#b5d3b9",
+    text: "#10311a",
+    muted: "#3e6246",
+  },
+  synthwave: {
+    accent: "#d42f85",
+    background: "#fbf0fb",
+    surface: "#ffffff",
+    border: "#e6c9ea",
+    text: "#2a1040",
+    muted: "#6a4c80",
+  },
+  forest: {
+    accent: "#9a7416",
+    background: "#f3f4ea",
+    surface: "#fdfdf6",
+    border: "#d3dac6",
+    text: "#16291f",
+    muted: "#4f6355",
+  },
+  ember: {
+    accent: "#d91f41",
+    background: "#ffe9e6",
+    surface: "#fff6f4",
+    border: "#f3c3bf",
+    text: "#43060f",
+    muted: "#853843",
+  },
+  liquid: {
+    accent: "#6a57f0",
+    background: "#f0eeff",
+    surface: "#ffffff",
+    border: "#d3cdf7",
+    text: "#17133a",
+    muted: "#524c7c",
+  },
+  horizon: {
+    accent: "#e2662a",
+    background: "#fff3ea",
+    surface: "#fffaf5",
+    border: "#f0d0bd",
+    text: "#2b1233",
+    muted: "#6d4f70",
+  },
+  headline: {
+    accent: "#ff5a30",
+    background: "#151412",
+    surface: "#201e1b",
+    border: "#f1eee6",
+    text: "#f6f3ea",
+    muted: "#b9b4a8",
+  },
+  pearl: {
+    accent: "#f07fb8",
+    background: "#1d121c",
+    surface: "#2c1c2a",
+    border: "#4e3549",
+    text: "#fbeff6",
+    muted: "#d2b7c9",
+  },
+  ambient: {
+    accent: "#7a6248",
+    background: "#f6f3ee",
+    surface: "#ffffff",
+    border: "#ddd6cb",
+    text: "#1d1b18",
+    muted: "#5f5a52",
+  },
+}
+
 export function resolveBioTheme(preset: ThemeName, accent: string | null) {
   const name = Object.hasOwn(BIO_THEME_DETAILS, preset)
     ? preset
@@ -275,9 +385,23 @@ export function resolveBioTheme(preset: ThemeName, accent: string | null) {
   }
 }
 
+const isDark = (background: string) =>
+  getAccentTextColor(background) === "#ffffff"
+
+const paletteVars = (colors: Palette) => ({
+  "--bio-accent": colors.accent,
+  "--bio-on-accent": getAccentTextColor(colors.accent),
+  "--bio-background": colors.background,
+  "--bio-surface": colors.surface,
+  "--bio-border": colors.border,
+  "--bio-text": colors.text,
+  "--bio-muted": colors.muted,
+})
+
 /** Colors and data attributes of a page, with every "auto" option settled. */
 export function resolveBioLook(
-  page: Pick<BioPage, "theme_preset" | "accent_color" | "style">
+  page: Pick<BioPage, "theme_preset" | "accent_color" | "style">,
+  side?: "light" | "dark"
 ) {
   const { name, accent } = resolveBioTheme(page.theme_preset, page.accent_color)
   const { look, ...theme }: Theme = BIO_THEME_DETAILS[name]
@@ -288,15 +412,40 @@ export function resolveBioLook(
   const mix = (amount: number) =>
     `color-mix(in srgb, ${text} ${amount}%, ${base})`
 
-  const vars = {
-    "--bio-accent": accent,
-    "--bio-on-accent": getAccentTextColor(accent),
-    "--bio-background": base ?? theme.background,
-    "--bio-surface": base ? mix(7) : theme.surface,
-    "--bio-border": base ? mix(20) : theme.border,
-    "--bio-text": text,
-    "--bio-muted": base ? mix(82) : theme.muted,
-  } as CSSProperties
+  const own = paletteVars({
+    accent,
+    text,
+    background: base ?? theme.background,
+    surface: base ? mix(7) : theme.surface,
+    border: base ? mix(20) : theme.border,
+    muted: base ? mix(82) : theme.muted,
+  })
+  const dark = isDark(base ?? theme.background)
+  // A custom background can already be on the theme's other side.
+  const other = paletteVars({
+    ...(dark === isDark(theme.background) ? BIO_OTHER_PALETTES[name] : theme),
+    ...(page.accent_color && { accent }),
+  })
+  // The stylesheet picks one of the two sides, unless the editor asks for one.
+  const auto = style.scheme === "auto" && !side
+  const flip = style.scheme === "auto" && !!side && (side === "dark") !== dark
+  const named = (prefix: string, colors: typeof own) =>
+    Object.fromEntries(
+      Object.entries(colors).map(([key, value]) => [
+        key.replace("--bio-", prefix),
+        value,
+      ])
+    )
+  const vars = (
+    auto
+      ? {
+          ...named(dark ? "--dark-" : "--light-", own),
+          ...named(dark ? "--light-" : "--dark-", other),
+        }
+      : flip
+        ? other
+        : own
+  ) as CSSProperties
 
   const pick = <K extends BioLookKey>(key: K) =>
     style[key] === "auto" ? look[key] : style[key]
@@ -306,10 +455,7 @@ export function resolveBioLook(
     vars,
     attributes: {
       // Gradients made from the accent are tuned for one or the other.
-      "data-scheme":
-        getAccentTextColor(base ?? theme.background) === "#ffffff"
-          ? "dark"
-          : "light",
+      "data-scheme": auto ? "auto" : dark !== flip ? "dark" : "light",
       "data-header": pick("header"),
       "data-background": pick("background"),
       "data-cards": pick("cards"),

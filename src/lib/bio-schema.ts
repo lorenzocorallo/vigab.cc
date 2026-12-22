@@ -1,7 +1,7 @@
 import { BIO_THEMES } from "./validations"
 
 const blockTypes = `'link', 'section', 'text', 'social', 'copy', 'image',
-       'embed', 'countdown', 'feed'`
+       'embed', 'countdown', 'feed', 'experience'`
 const themes = BIO_THEMES.map((name) => `'${name}'`).join(", ")
 
 export const BIO_SCHEMA_SQL = `
@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS bio_blocks (
   color       CHAR(7)
     CONSTRAINT bio_blocks_color_chk CHECK (color ~ '^#[0-9a-fA-F]{6}$'),
   event_at    TIMESTAMPTZ,
+  -- When an experience took place, in free words
+  period      VARCHAR(60),
   translation JSONB,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -101,6 +103,16 @@ CREATE TABLE IF NOT EXISTS bio_page_views (
   unique_estimated_count INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (page_id, bucket_date)
 );
+-- The same views by where they came from, kind of device and country
+CREATE TABLE IF NOT EXISTS bio_view_dimensions (
+  page_id      INTEGER NOT NULL REFERENCES bio_pages(id) ON DELETE CASCADE,
+  bucket_date  DATE NOT NULL,
+  dimension    VARCHAR(10) NOT NULL
+    CONSTRAINT bio_view_dimensions_chk CHECK (dimension IN ('source', 'device', 'country')),
+  value        VARCHAR(100) NOT NULL,
+  views_count  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (page_id, bucket_date, dimension, value)
+);
 CREATE TABLE IF NOT EXISTS bio_page_view_dedup (
   page_id      INTEGER NOT NULL REFERENCES bio_pages(id) ON DELETE CASCADE,
   bucket_date  DATE NOT NULL,
@@ -135,6 +147,7 @@ ALTER TABLE bio_pages ADD COLUMN IF NOT EXISTS slug VARCHAR(25);
 ALTER TABLE bio_pages ADD COLUMN IF NOT EXISTS translation JSONB;
 ALTER TABLE bio_blocks ADD COLUMN IF NOT EXISTS event_at TIMESTAMPTZ;
 ALTER TABLE bio_blocks ADD COLUMN IF NOT EXISTS translation JSONB;
+ALTER TABLE bio_blocks ADD COLUMN IF NOT EXISTS period VARCHAR(60);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bio_pages_slug ON bio_pages (slug);
 ALTER TABLE bio_pages DROP CONSTRAINT IF EXISTS bio_pages_slug_chk;
 ALTER TABLE bio_pages ADD CONSTRAINT bio_pages_slug_chk

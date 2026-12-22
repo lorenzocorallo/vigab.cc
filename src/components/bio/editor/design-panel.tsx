@@ -1,9 +1,8 @@
 import { ImagePlus, RotateCcw, Shuffle } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
-import { Segmented } from "@/components/ui/segmented"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { BioPagePutInput } from "@/lib/bio-contract"
+import { cn } from "@/lib/utils"
 import { BIO_THEMES, type BioStyle, bioStyleSchema } from "@/lib/validations"
 import {
   BIO_LOOK_KEYS,
@@ -11,7 +10,7 @@ import {
   type BioLookKey,
   resolveBioTheme,
 } from "../bio-presentation"
-import { Choice, ColorField, SwitchField } from "./fields"
+import { Choice, ColorField, choiceTile, More, SwitchField } from "./fields"
 import { MiniPage } from "./mini-page"
 import type { Block } from "./model"
 
@@ -76,14 +75,6 @@ const themeLook = {
 
 const cornerSizes = { sharp: 0, soft: 6, round: 12, extra: 20 }
 
-const sections = [
-  ["theme", "Theme"],
-  ["header", "Header"],
-  ["background", "Background"],
-  ["cards", "Cards"],
-  ["font", "Text"],
-] as const
-
 function random<T>(items: readonly T[]) {
   return items[Math.floor(Math.random() * items.length)]
 }
@@ -103,7 +94,6 @@ export function DesignPanel({
 }) {
   const { style } = page
   const theme = BIO_THEME_DETAILS[page.theme_preset]
-  const [showcase, setShowcase] = useState(!!theme.showcase)
 
   const setStyle = (change: Partial<BioStyle>, tag?: string) =>
     update({ style: { ...style, ...change } }, tag)
@@ -125,7 +115,6 @@ export function DesignPanel({
     const theme_preset = random(
       BIO_THEMES.filter((name) => name !== page.theme_preset)
     )
-    setShowcase(!!BIO_THEME_DETAILS[theme_preset].showcase)
     update({
       theme_preset,
       accent_color: null,
@@ -196,100 +185,53 @@ export function DesignPanel({
       </p>
     )
 
+  const named = (key: BioLookKey) =>
+    lookOptions[key].find(([value]) => value === current(key))?.[1]
+
   return (
-    <Tabs defaultValue="theme" className="gap-4">
-      <TabsList className="w-full justify-between gap-0 rounded-none border-b bg-transparent p-0">
-        {sections.map(([value, label]) => (
-          <TabsTrigger
-            key={value}
-            value={value}
-            className="-mb-px flex-none rounded-none border-b-2 border-transparent px-1.5 max-[359px]:px-1 max-[359px]:text-xs data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
-          >
-            {label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-
-      <TabsContent value="theme" className="space-y-4">
-        <Segmented
-          label="Kind of theme"
-          className="w-full"
-          value={showcase ? "showcase" : "standard"}
-          options={[
-            { value: "standard", label: "Standard" },
-            { value: "showcase", label: "Showcase" },
-          ]}
-          onChange={(value) => setShowcase(value === "showcase")}
-        />
-        <fieldset disabled={disabled} className="min-w-0 space-y-5">
-          {needsPhoto}
-          <Choice
-            label={
-              showcase
-                ? "Big photos, big names and moving backgrounds"
-                : "Clean looks that suit any page"
-            }
-            value={page.theme_preset}
-            columns={3}
-            options={BIO_THEMES.filter(
-              (name) => !!BIO_THEME_DETAILS[name].showcase === showcase
-            ).map((name) => ({
-              value: name,
-              label: BIO_THEME_DETAILS[name].label,
-              art: (
-                <MiniPage
-                  page={{
-                    ...page,
-                    theme_preset: name,
-                    accent_color: null,
-                    style: { ...style, ...themeLook },
-                  }}
-                  blocks={blocks}
-                  height={190}
-                />
-              ),
-            }))}
-            onChange={(theme_preset) =>
-              update({
-                theme_preset,
-                accent_color: null,
-                style: { ...style, ...themeLook },
-              })
-            }
-          />
-          <div className="grid grid-cols-2 gap-2">
-            <Button type="button" variant="outline" onClick={shuffle}>
-              <Shuffle /> Surprise me
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!customized}
-              onClick={() =>
-                update({
-                  accent_color: null,
-                  style: { ...style, ...themeLook },
-                })
-              }
-            >
-              <RotateCcw /> Reset to theme
-            </Button>
-          </div>
-          <ColorField
-            label="Accent color"
-            value={page.accent_color}
-            fallback={resolveBioTheme(page.theme_preset, null).accent}
-            resetLabel="Use the theme accent"
-            onChange={(accent_color) =>
-              update({ accent_color }, "accent_color")
-            }
-          />
-        </fieldset>
-      </TabsContent>
-
-      <TabsContent value="header">
-        <fieldset disabled={disabled} className="min-w-0 space-y-5">
-          {needsPhoto}
+    <fieldset disabled={disabled} className="min-w-0 space-y-5">
+      {needsPhoto}
+      <ThemeStrip
+        page={page}
+        blocks={blocks}
+        pick={(theme_preset) =>
+          update({
+            theme_preset,
+            accent_color: null,
+            style: { ...style, ...themeLook },
+          })
+        }
+      />
+      <div className="grid grid-cols-2 gap-2">
+        <Button type="button" variant="outline" onClick={shuffle}>
+          <Shuffle /> Surprise me
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!customized}
+          onClick={() =>
+            update({ accent_color: null, style: { ...style, ...themeLook } })
+          }
+        >
+          <RotateCcw /> Reset to theme
+        </Button>
+      </div>
+      <ColorField
+        label="Accent color"
+        value={page.accent_color}
+        fallback={resolveBioTheme(page.theme_preset, null).accent}
+        resetLabel="Use the theme accent"
+        onChange={(accent_color) => update({ accent_color }, "accent_color")}
+      />
+      <SwitchField
+        label="Light and dark version"
+        hint="The page follows the device of each visitor."
+        checked={style.scheme === "auto"}
+        onChange={(on) => setStyle({ scheme: on ? "auto" : "theme" })}
+      />
+      <div>
+        <Part title="Header" summary={named("header")}>
           {look("header", "Style", 3, (value) =>
             value === "hero" && !page.avatar_url ? (
               <span className="grid h-[170px] w-full place-content-center justify-items-center gap-2 rounded-md bg-muted text-muted-foreground">
@@ -331,12 +273,8 @@ export function DesignPanel({
               onChange={(profile) => setStyle({ profile })}
             />
           )}
-        </fieldset>
-      </TabsContent>
-
-      <TabsContent value="background">
-        <fieldset disabled={disabled} className="min-w-0 space-y-5">
-          {needsPhoto}
+        </Part>
+        <Part title="Background" summary={named("background")}>
           {look("background", "Style", 3, (value) =>
             mini("background", value, "header", 130)
           )}
@@ -354,11 +292,11 @@ export function DesignPanel({
             checked={style.motion}
             onChange={(motion) => setStyle({ motion })}
           />
-        </fieldset>
-      </TabsContent>
-
-      <TabsContent value="cards">
-        <fieldset disabled={disabled} className="min-w-0 space-y-5">
+        </Part>
+        <Part
+          title="Cards"
+          summary={`${page.layout_mode === "bento" ? "Grid" : "List"}, ${named("cards")}`}
+        >
           <Choice
             label="Layout"
             value={page.layout_mode}
@@ -389,11 +327,8 @@ export function DesignPanel({
               }}
             />
           ))}
-        </fieldset>
-      </TabsContent>
-
-      <TabsContent value="font">
-        <fieldset disabled={disabled} className="min-w-0 space-y-5">
+        </Part>
+        <Part title="Font" summary={named("font")}>
           {look("font", "Font", 3, (value) => (
             <span
               aria-hidden="true"
@@ -408,8 +343,87 @@ export function DesignPanel({
               Aa
             </span>
           ))}
-        </fieldset>
-      </TabsContent>
-    </Tabs>
+        </Part>
+      </div>
+    </fieldset>
+  )
+}
+
+/** A `More` whose previews are only drawn while it is open. */
+function Part({
+  children,
+  ...props
+}: Omit<React.ComponentProps<typeof More>, "onToggle">) {
+  const [open, setOpen] = useState(false)
+  return (
+    <More {...props} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      {open && children}
+    </More>
+  )
+}
+
+/** All themes in one row, drawn with this very page. */
+function ThemeStrip({
+  page,
+  blocks,
+  pick,
+}: {
+  page: BioPagePutInput
+  blocks: Block[]
+  pick: (theme: BioPagePutInput["theme_preset"]) => void
+}) {
+  const strip = useRef<HTMLFieldSetElement>(null)
+  const name = useId()
+  const { theme_preset } = page
+  // The chosen one can be off the edge, on opening or after "Surprise me".
+  useEffect(() => {
+    const row = strip.current
+    const tile = row?.querySelector<HTMLElement>(
+      `[data-theme="${theme_preset}"]`
+    )
+    if (!row || !tile) return
+    const left = tile.offsetLeft - row.offsetLeft
+    if (
+      left < row.scrollLeft ||
+      left + tile.offsetWidth > row.scrollLeft + row.clientWidth
+    )
+      row.scrollTo({ left: left - (row.clientWidth - tile.offsetWidth) / 2 })
+  }, [theme_preset])
+
+  return (
+    <fieldset
+      ref={strip}
+      className="relative -mx-1 flex min-w-0 gap-2 overflow-x-auto p-1 pb-3"
+    >
+      <legend className="mb-1.5 text-sm text-muted-foreground">
+        Theme: {BIO_THEME_DETAILS[theme_preset].label}
+      </legend>
+      {BIO_THEMES.map((theme) => (
+        <label
+          key={theme}
+          data-theme={theme}
+          className={cn(choiceTile, "w-28 shrink-0")}
+        >
+          <input
+            type="radio"
+            className="sr-only"
+            name={name}
+            checked={theme === theme_preset}
+            onChange={() => pick(theme)}
+          />
+          <MiniPage
+            page={{
+              ...page,
+              theme_preset: theme,
+              accent_color: null,
+              style: { ...page.style, ...themeLook },
+            }}
+            blocks={blocks}
+            height={180}
+          />
+          {BIO_THEME_DETAILS[theme].label}
+        </label>
+      ))}
+    </fieldset>
   )
 }

@@ -15,6 +15,7 @@ import {
 import { resolveBioTheme } from "../bio-presentation"
 import { request } from "./api"
 import { Destination } from "./destination"
+import { languageLabel } from "./extras"
 import {
   BlockGlyph,
   Choice,
@@ -28,7 +29,6 @@ import {
   SwitchField,
 } from "./fields"
 import { type Block, blockProblem, normalizeDestination } from "./model"
-import { languageLabel } from "./profile-panel"
 
 export const blockNames: Record<Block["block_type"], string> = {
   link: "Link",
@@ -40,6 +40,7 @@ export const blockNames: Record<Block["block_type"], string> = {
   embed: "Player or calendar",
   countdown: "Countdown",
   feed: "Latest post",
+  experience: "Experience",
 }
 
 const sizeNames: Record<Block["bento_size"], string> = {
@@ -105,7 +106,9 @@ function TranslationFields({
     ["title", "Title", 80, block.title],
     ["subtitle", "Subtitle", 140, block.subtitle],
   ]
-  if (["text", "countdown"].includes(block.block_type))
+  if (block.block_type === "experience")
+    fields.push(["period", "When", 60, block.period])
+  if (["text", "countdown", "experience"].includes(block.block_type))
     fields.push(["content", "Text", 1000, block.content])
   if (block.block_type === "image")
     fields.push(["image_alt", "Image description", 140, block.image_alt])
@@ -174,6 +177,7 @@ export function BlockPanel({
       : null
   const [settledFeed] = useDebounce(feedUrl, 700)
   const problem = blockProblem(block)
+  const isExperience = type === "experience"
   const isCard = type !== "section" && type !== "social"
   return (
     <div className="space-y-5">
@@ -324,7 +328,13 @@ export function BlockPanel({
           </Field>
         )}
         <Field
-          label={type === "feed" ? "Label" : "Title"}
+          label={
+            type === "feed"
+              ? "Label"
+              : isExperience
+                ? "Role or course"
+                : "Title"
+          }
           count={[block.title.length, 80]}
         >
           {(id) => (
@@ -336,7 +346,10 @@ export function BlockPanel({
             />
           )}
         </Field>
-        <Field label="Subtitle" count={[block.subtitle?.length ?? 0, 140]}>
+        <Field
+          label={isExperience ? "Company or school" : "Subtitle"}
+          count={[block.subtitle?.length ?? 0, 140]}
+        >
           {(id) => (
             <Input
               id={id}
@@ -348,8 +361,26 @@ export function BlockPanel({
             />
           )}
         </Field>
-        {type === "text" && (
-          <Field label="Text" count={[block.content?.length ?? 0, 1000]}>
+        {isExperience && (
+          <Field label="When">
+            {(id) => (
+              <Input
+                id={id}
+                maxLength={60}
+                placeholder="2024 – now"
+                value={block.period ?? ""}
+                onChange={(e) =>
+                  update({ period: e.target.value || null }, "period")
+                }
+              />
+            )}
+          </Field>
+        )}
+        {(type === "text" || isExperience) && (
+          <Field
+            label={isExperience ? "What you do there" : "Text"}
+            count={[block.content?.length ?? 0, 1000]}
+          >
             {(id) => (
               <Textarea
                 id={id}
@@ -362,7 +393,7 @@ export function BlockPanel({
             )}
           </Field>
         )}
-        {(type === "image" || type === "countdown") && (
+        {(type === "image" || type === "countdown" || isExperience) && (
           <Destination
             block={block}
             readUrls={readUrls}

@@ -23,6 +23,7 @@ function block(position: number, patch: Partial<Block>): Block {
     image_alt: null,
     color: null,
     event_at: null,
+    period: null,
     ...patch,
   }
 }
@@ -198,6 +199,28 @@ it("recognizes nested GitLab projects and excludes site and project navigation",
   expect(html.match(/data-kind="repository"/g)).toHaveLength(1)
   expect(html).toContain(`class="${styles.metaLabel}">team/sub/project</span>`)
   expect(html).toContain('role="img" aria-label="In evidenza"')
+})
+
+it("shows an experience with its period, and links it only when asked", () => {
+  const job = block(0, {
+    block_type: "experience",
+    title: "Engineer",
+    subtitle: "ACME",
+    period: "2024 – now",
+    content: "Rockets",
+  })
+  const plain = renderToStaticMarkup(<BioPageView page={page} blocks={[job]} />)
+  for (const text of ["Engineer", "ACME", "2024 – now", "Rockets"])
+    expect(plain).toContain(text)
+  expect(plain).not.toContain("<a ")
+  expect(
+    renderToStaticMarkup(
+      <BioPageView
+        page={page}
+        blocks={[{ ...job, direct_url: "https://acme.test" }]}
+      />
+    )
+  ).toContain('href="https://acme.test"')
 })
 
 it("renders image and copy cards, colors and icon-only socials", () => {

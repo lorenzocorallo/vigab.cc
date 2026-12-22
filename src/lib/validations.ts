@@ -310,6 +310,8 @@ export const bioStyleSchema = z.object({
   socials: z.enum(["labels", "icons"]).default("labels"),
   profile: z.enum(["side", "top"]).default("side"),
   motion: z.boolean().default(true),
+  /** "auto" turns light or dark with the device of the visitor. */
+  scheme: z.enum(["theme", "auto"]).default("theme"),
   /** Public "Share" button with a QR code of the page. */
   share: z.boolean().default(false),
 })
@@ -343,6 +345,7 @@ export const bioBlockTranslationSchema = z
     subtitle: z.string().max(140).default(""),
     content: z.string().max(1000).default(""),
     image_alt: z.string().max(140).default(""),
+    period: z.string().max(60).default(""),
   })
   .strict()
 export type BioBlockTranslation = z.infer<typeof bioBlockTranslationSchema>
@@ -394,6 +397,7 @@ const storedBioBlockFields = z
       "embed",
       "countdown",
       "feed",
+      "experience",
     ]),
     bento_size: z.enum(BIO_BENTO_SIZES).default("2x1"),
     is_active: z.boolean().default(true),
@@ -420,6 +424,8 @@ const storedBioBlockFields = z
     color: hexColor,
     /** The moment a countdown runs to. */
     event_at: timestamp.nullable().default(null),
+    /** When an experience took place, in free words: "2024 – now". */
+    period: z.string().max(60).nullable().default(null),
     translation: bioBlockTranslationSchema.nullable().default(null),
   })
   .strict()
@@ -438,8 +444,11 @@ export const bioFeedUrlSchema = z
     "Use the web address of a feed"
   )
 export function makeBioBlockSchema<T extends z.ZodRawShape>(metadata: T) {
-  const countdown = storedBioBlockFields.extend({ ...metadata, ...noImage })
-  const fields = storedBioBlockFields.extend({ event_at: unused })
+  const all = storedBioBlockFields.extend({ ...metadata, ...noImage })
+  const fields = storedBioBlockFields.extend({
+    event_at: unused,
+    period: unused,
+  })
   const clickable = fields.extend({ ...metadata, ...noImage, content: unused })
   const prose = fields.extend({ ...metadata, ...untargeted, ...noImage })
   return z
@@ -455,10 +464,12 @@ export function makeBioBlockSchema<T extends z.ZodRawShape>(metadata: T) {
         image_url: imageUrl,
         content: unused,
       }),
-      countdown.extend({
+      all.extend({
         block_type: z.literal("countdown"),
         event_at: timestamp,
+        period: unused,
       }),
+      all.extend({ block_type: z.literal("experience"), event_at: unused }),
       clickable.extend({
         block_type: z.literal("embed"),
         url_id: unused,

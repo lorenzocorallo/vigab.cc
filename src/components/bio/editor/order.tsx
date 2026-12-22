@@ -13,6 +13,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
 import {
+  Briefcase,
   CirclePlay,
   Copy,
   Eye,
@@ -52,6 +53,7 @@ const typeIcons = {
   embed: CirclePlay,
   countdown: Timer,
   feed: Rss,
+  experience: Briefcase,
 }
 
 /** Where a block leads, short enough for one line. */
@@ -93,8 +95,14 @@ function Row({
     // Hidden cards have a list of their own; icons do not.
     b.block_type === "social" && !b.is_active && "Hidden",
     schedule(b),
-    destination(b) ?? blockNames[b.block_type],
-    b.id && counts?.[b.id] !== undefined && `${counts[b.id]} clicks in 30 days`,
+    b.block_type === "experience" &&
+      [b.subtitle, b.period].filter(Boolean).join(", "),
+    destination(b) ??
+      (b.block_type !== "experience" && blockNames[b.block_type]),
+    b.id &&
+      (b.block_type !== "experience" || destination(b)) &&
+      counts?.[b.id] !== undefined &&
+      `${counts[b.id]} clicks in 30 days`,
   ].filter(Boolean)
 
   return (

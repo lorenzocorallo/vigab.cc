@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { AnalyticsService } from "./analytics-service"
 import { BioService } from "./bio-service"
+import { visitSource } from "./click-dimensions"
 import { isVisit } from "./request-ip"
 import { resetDatabase } from "./test-postgres"
 import { buildVcard } from "./vcard"
@@ -29,6 +30,65 @@ describe("bio extras", () => {
       direct_clicks: 0,
       clicks: 0,
     })
+  })
+
+  it("adds up where views come from, without keeping every made-up name", async () => {
+    const pool = await resetDatabase()
+    const page = await new BioService({ pool }).upsertBioPage({
+      display_name: "A",
+    })
+    const analytics = new AnalyticsService({ pool, secret: "test" })
+    const at = new Date("2026-05-10T12:00:00Z")
+    const view = (source?: string, date = at) =>
+      analytics.recordBioViewSafely({
+        pageId: page.id,
+        ip: "1.1.1.1",
+        userAgent: "Mozilla/5.0 (iPhone) Mobile",
+        country: "IT",
+        source,
+        at: date,
+      })
+    await view("cv")
+    await view("cv")
+    await view()
+    await view("old", new Date("2026-03-01T12:00:00Z"))
+    expect(await analytics.getBioTraffic(30, at)).toEqual({
+      days: [{ date: "2026-05-10", views: 3, unique_views: 1 }],
+      sources: [
+        { value: "cv", views: 2 },
+        { value: "Direct", views: 1 },
+      ],
+      devices: [{ value: "Mobile", views: 3 }],
+      countries: [{ value: "IT", views: 3 }],
+    })
+
+    for (let i = 0; i < 60; i++) await view(`spam${i}`)
+    await view("cv")
+    const { sources } = await analytics.getBioTraffic(30, at)
+    expect(sources).toHaveLength(51)
+    expect(sources).toContainEqual({ value: "cv", views: 3 })
+    expect(sources[0].value).toBe("Other")
+  })
+
+  it("prefers the name in the address, and refuses odd ones", () => {
+    const site = "https://www.linkedin.com/in/x?secret=1"
+    expect(visitSource(["CV", undefined], site)).toBe("cv")
+    expect(visitSource([undefined, "mail"], null)).toBe("mail")
+    expect(visitSource(["=1+1", ["a"]], site)).toBe("linkedin.com")
+    expect(visitSource([], null)).toBe("Direct")
+  })
+
+  it("stores an experience, and a period only there", async () => {
+    const pool = await resetDatabase()
+    const bio = new BioService({ pool })
+    await bio.upsertBioPage({ display_name: "A" })
+    const job = { title: "Lead", period: "2024 – now", content: "Events" }
+    expect(
+      await bio.createBlock({ block_type: "experience", ...job })
+    ).toMatchObject(job)
+    await expect(
+      bio.createBlock({ block_type: "text", ...job } as never)
+    ).rejects.toMatchObject({ status: 400 })
   })
 
   it("ignores prefetches and preview crawlers", () => {

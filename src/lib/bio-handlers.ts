@@ -40,8 +40,10 @@ export function serializeBioBlock(
   return {
     ...rest,
     direct_url: null,
-    // Only a countdown has words of its own here.
-    content: block.block_type === "countdown" ? block.content : null,
+    // Only these two have words of their own here.
+    content: ["countdown", "experience"].includes(block.block_type)
+      ? block.content
+      : null,
     hasShortLink: true,
   }
 }
@@ -58,6 +60,11 @@ export function createBioHandlers(service: BioService = bioService) {
           ? stats
           : { ...stats, clicks: null },
       }
+    },
+    traffic: async () => {
+      const auth = await authorizeApi(canReadBio)
+      if (!auth.ok) return auth.response
+      return { status: 200, body: await analyticsService.getBioTraffic() }
     },
     blockClicks: async () => {
       const auth = await authorizeApi(canReadBio)

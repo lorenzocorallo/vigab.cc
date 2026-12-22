@@ -315,12 +315,15 @@ export class AnalyticsService {
 
   /**
    * Count one view of the bio page. Like clicks, the IP and User-Agent are
-   * only used to derive a daily hash. Never throws.
+   * only used to derive a daily hash and the kind of device. Never throws.
    */
   async recordBioViewSafely(input: {
     pageId: number
     ip: string
     userAgent: string
+    /** Already reduced to a site or a short name, see `visitSource()`. */
+    source?: string
+    country?: string
     at?: Date
   }): Promise<void> {
     try {
@@ -335,6 +338,18 @@ export class AnalyticsService {
         `WITH fresh AS (
            INSERT INTO bio_page_view_dedup VALUES ($1, $2, $3)
            ON CONFLICT DO NOTHING RETURNING 1
+         ), dimensions AS (
+           INSERT INTO bio_view_dimensions
+           SELECT $1::int, $2::date, 'device', $4::text, 1
+           UNION ALL SELECT $1::int, $2::date, 'country', $5::text, 1
+           UNION ALL SELECT $1::int, $2::date, 'source',
+             CASE WHEN $6::text = '${NO_REFERRER}' OR COUNT(*) < ${MAX_REFERRERS}
+                    OR COALESCE(bool_or(value = $6::text), FALSE)
+                  THEN $6::text ELSE 'Other' END, 1
+           FROM bio_view_dimensions
+           WHERE page_id = $1 AND bucket_date = $2 AND dimension = 'source'
+           ON CONFLICT (page_id, bucket_date, dimension, value)
+           DO UPDATE SET views_count = bio_view_dimensions.views_count + 1
          )
          INSERT INTO bio_page_views
          SELECT $1, $2, 1, COUNT(*) FROM fresh
@@ -342,7 +357,14 @@ export class AnalyticsService {
            views_count = bio_page_views.views_count + 1,
            unique_estimated_count = bio_page_views.unique_estimated_count
              + EXCLUDED.unique_estimated_count`,
-        [input.pageId, dateStr, hash]
+        [
+          input.pageId,
+          dateStr,
+          hash,
+          deviceFromUserAgent(input.userAgent),
+          normalizeCountry(input.country),
+          input.source ?? NO_REFERRER,
+        ]
       )
       if (Math.random() < PURGE_PROBABILITY) {
         await this.purgeExpiredDedup({ at: input.at })
@@ -433,6 +455,38 @@ export class AnalyticsService {
       clicks: number
       /** On every other block. */
       direct_clicks: number
+    }
+  }
+
+  /** Views of all bio pages by day and by where they came from. */
+  async getBioTraffic(days = 30, at = new Date()) {
+    const since = utcDateString(
+      new Date(at.getTime() - (days - 1) * 86_400_000)
+    )
+    const [byDay, byValue] = await Promise.all([
+      this.pool.query<{ date: string; views: number; unique_views: number }>(
+        `SELECT bucket_date::text AS date, SUM(views_count)::int AS views,
+           SUM(unique_estimated_count)::int AS unique_views
+         FROM bio_page_views WHERE bucket_date >= $1
+         GROUP BY bucket_date ORDER BY bucket_date`,
+        [since]
+      ),
+      this.pool.query<{ dimension: string; value: string; views: number }>(
+        `SELECT dimension, value, SUM(views_count)::int AS views
+         FROM bio_view_dimensions WHERE bucket_date >= $1
+         GROUP BY dimension, value ORDER BY views DESC, value`,
+        [since]
+      ),
+    ])
+    const of = (name: string) =>
+      byValue.rows
+        .filter(({ dimension }) => dimension === name)
+        .map(({ value, views }) => ({ value, views }))
+    return {
+      days: byDay.rows,
+      sources: of("source"),
+      devices: of("device"),
+      countries: of("country"),
     }
   }
 

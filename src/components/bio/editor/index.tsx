@@ -599,6 +599,7 @@ function Editor({
                     page={page}
                     blocks={blocks}
                     add={startAdding}
+                    update={updatePage}
                     editProfile={() => setSelected(PROFILE)}
                   />
                 )}
@@ -627,7 +628,7 @@ function Editor({
             selected={tab === "content" ? selected : null}
             select={(key) => open(key)}
           >
-            <Stats />
+            <Stats slug={slug} />
           </Preview>
         </section>
       </div>

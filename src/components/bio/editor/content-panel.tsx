@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils"
 import { isAllowedImageUrl } from "@/lib/validations"
 import type { Placement } from "./add-dialog"
 import { request } from "./api"
+import { Extras } from "./extras"
 import { BlockGlyph } from "./fields"
 import { blockProblem } from "./model"
 import { Order } from "./order"
@@ -18,11 +19,13 @@ export function ContentPanel({
   blocks,
   add,
   editProfile,
+  update,
   ...order
 }: Omit<React.ComponentProps<typeof Order>, "counts" | "id"> & {
   page: BioPagePutInput
   add: (placement: Placement) => void
   editProfile: () => void
+  update: React.ComponentProps<typeof Extras>["update"]
 }) {
   const clicks = useQuery({
     queryKey: ["bio-block-clicks"],
@@ -146,6 +149,9 @@ export function ContentPanel({
           first link: the icon and the title are filled in for you.
         </p>
       )}
+      <div className="[&_summary]:mx-0">
+        <Extras page={page} update={update} />
+      </div>
       {clicks.error && (
         <p className="text-xs text-muted-foreground">
           Click counts are not available: {clicks.error.message}
