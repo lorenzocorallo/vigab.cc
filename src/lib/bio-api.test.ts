@@ -46,6 +46,7 @@ vi.mock("./db", async (importOriginal) => ({
 import { DELETE, GET, PATCH, POST, PUT } from "@/app/api/[...ts-rest]/route"
 import { GET as getAsset } from "@/app/bio-assets/[name]/route"
 import { GET as getOpenApi } from "@/app/openapi.json/route"
+import sitemap from "@/app/sitemap"
 import { BIO_CACHE_TAG } from "./bio-cache"
 import { BioPageWithBlocksResponse } from "./bio-contract"
 import { bioService } from "./bio-service"
@@ -553,6 +554,43 @@ describe("bio API validation, 404s, and service error mapping", () => {
       bioService.upsertBioPage({ display_name: "CV" }, "")
     ).rejects.toMatchObject({ status: 404 })
     expect(await bioService.getBioPage()).toEqual(before)
+  })
+
+  it("refuses languages browsers do not know, and still reads stored ones", async () => {
+    await callApi("PUT", "/bio/page", FULL_PAGE)
+    const words = { bio: "Hi", badge_text: "", avatar_alt: "" }
+    for (const lang of ["en_US", "it-", "x", "a&b", 'a"b<c>']) {
+      for (const body of [{ lang }, { translation: { lang, ...words } }]) {
+        const refused = await callApi("PATCH", "/bio/page", body)
+        expect(refused.status).toBe(400)
+        expect((await refused.json()).bodyErrors.issues[0].message).toMatch(
+          /language code/
+        )
+      }
+      const page = { ...FULL_PAGE, lang }
+      expect((await callApi("PUT", "/bio/page", page)).status).toBe(400)
+    }
+    for (const lang of ["en", "pt-BR", "zh-Hant"])
+      expect((await callApi("PATCH", "/bio/page", { lang })).status).toBe(200)
+
+    const pool = poolHolder.current as Pool
+    await pool.query(
+      `UPDATE bio_pages SET lang = 'en_US', translation = '{"lang":"a&b","bio":"Hi"}'`
+    )
+    expect(await sitemap()).toEqual([
+      expect.not.objectContaining({ alternates: expect.anything() }),
+    ])
+    expect((await callApi("GET", "/bio/page")).status).toBe(200)
+    expect((await callApi("POST", "/bio/pages", { slug: "cv" })).status).toBe(
+      201
+    )
+    expect((await callApi("PATCH", "/bio/page", { bio: "x" })).status).toBe(200)
+    const fixed = { lang: "it", translation: { lang: "en", ...words } }
+    expect((await callApi("PATCH", "/bio/page", fixed)).status).toBe(200)
+    expect((await sitemap())[0].alternates?.languages).toEqual({
+      it: expect.stringMatching(/\?lang=it$/),
+      en: expect.stringMatching(/\?lang=en$/),
+    })
   })
 
   it("refuses a second language that is the first one again", async () => {

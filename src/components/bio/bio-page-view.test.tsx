@@ -290,6 +290,30 @@ describe("blocks with content of other sites", () => {
     expect(render([feed])).toContain("Blog")
   })
 
+  it.each([
+    ["en", "Jan 2, 2026"],
+    ["en_US", "Jan 2, 2026"],
+    ["x", "Jan 2, 2026"],
+    ["it-", "2 gen 2026"],
+  ])("dates the newest entry of a page stored in %s", (lang, date) => {
+    const html = renderToStaticMarkup(
+      <BioPageView
+        page={{ ...page, lang, other_lang: "a&b" }}
+        blocks={[block(0, { block_type: "feed", title: "Blog" })]}
+        live={{
+          1: {
+            item: {
+              title: "Post",
+              url: "https://a.it/1",
+              published: "2026-01-02T10:00:00.000Z",
+            },
+          },
+        }}
+      />
+    )
+    expect(html).toContain(date)
+  })
+
   it("adds stars and language to a repository", () => {
     const repository = { stars: 12_300, language: "Rust" }
     const html = render([block(0, { direct_url: "https://github.com/a/b" })], {

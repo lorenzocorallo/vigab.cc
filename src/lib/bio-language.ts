@@ -11,6 +11,15 @@ type Block = Pick<
 
 const base = (lang: string) => lang.toLowerCase().split("-")[0]
 
+/** Whether browsers know what to do with it: "en" and "pt-BR", not "en_US". */
+export function isLanguageTag(lang: string) {
+  try {
+    return Intl.getCanonicalLocales(lang).length === 1
+  } catch {
+    return false
+  }
+}
+
 /** "en" and "en-US" are one language: visitors could only ever get the first. */
 export const sameLanguage = (a: string, b: string) => base(a) === base(b)
 

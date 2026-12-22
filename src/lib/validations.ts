@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { parseEmbed } from "./bio-embeds"
 import { BIO_ICON_KEYS } from "./bio-icon-keys"
+import { isLanguageTag } from "./bio-language"
 import type { Device } from "./click-dimensions"
 
 export const shortCodeValidator = z
@@ -328,10 +329,16 @@ export const bioVcardSchema = z
   .strict()
 export type BioVcard = z.infer<typeof bioVcardSchema>
 
+const languageTag = z
+  .string()
+  .min(1)
+  .max(8)
+  .refine(isLanguageTag, 'Use a language code like "en" or "pt-BR"')
+
 /** The words of the page in its second language. Empty ones fall back. */
 export const bioPageTranslationSchema = z
   .object({
-    lang: z.string().min(1).max(8),
+    lang: languageTag,
     bio: z.string().max(500).default(""),
     badge_text: z.string().max(80).default(""),
     avatar_alt: z.string().max(140).default(""),
@@ -357,7 +364,7 @@ export const bioPageSchema = z
     layout_mode: z.enum(["bento", "list"]).default("bento"),
     theme_preset: z.enum(BIO_THEMES).default("minimal-dark"),
     accent_color: hexColor,
-    lang: z.string().min(1).max(8).default("it"),
+    lang: languageTag.default("it"),
     badge_text: z.string().max(80).nullable().default(null),
     bio: z.string().max(500).default(""),
     avatar_url: imageUrl.nullable().default(null),
@@ -370,12 +377,18 @@ export const bioPageSchema = z
 
 /**
  * A page as it is stored. A newer release can already have added fields: they
- * are left out here, while input with unknown fields is refused.
+ * are left out here, while input with unknown fields is refused. Languages from
+ * before they were checked are kept, so the page still opens and can be fixed.
  */
 export const storedBioPageSchema = bioPageSchema
   .extend({
+    lang: z.string().default("it"),
     vcard: bioVcardSchema.strip().nullable().default(null),
-    translation: bioPageTranslationSchema.strip().nullable().default(null),
+    translation: bioPageTranslationSchema
+      .extend({ lang: z.string() })
+      .strip()
+      .nullable()
+      .default(null),
   })
   .strip()
 
