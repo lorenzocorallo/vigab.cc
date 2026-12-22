@@ -14,6 +14,18 @@ export function urlCodeCacheTag(code: string): string {
   return `url-code:${code}`
 }
 
+interface CachedTarget {
+  target: ClickTarget
+  /** When the database was asked, in milliseconds. */
+  readAt: number
+}
+
+async function readTarget(code: string): Promise<CachedTarget | null> {
+  const readAt = Date.now()
+  const target = await urlService.resolveClickTarget(code)
+  return target && { target, readAt }
+}
+
 /**
  * Cached hot-path lookup for `/<shortCode>` redirects.
  *
@@ -24,16 +36,17 @@ export function urlCodeCacheTag(code: string): string {
 export async function resolveClickTargetCached(
   code: string
 ): Promise<ClickTarget | null> {
+  let cached: CachedTarget
   // Avoid a persistent cache write for each random code requested by scanners.
   // Only successful callbacks are stored. Let database errors propagate.
   try {
-    return await unstable_cache(
+    cached = await unstable_cache(
       async () => {
-        const target = await urlService.resolveClickTarget(code)
-        if (!target) throw missingRedirect
-        return target
+        const read = await readTarget(code)
+        if (!read) throw missingRedirect
+        return read
       },
-      ["url-target-v4", code],
+      ["url-target-v5", code],
       {
         tags: [URL_CACHE_TAG_ALL, urlCodeCacheTag(code)],
         revalidate: URL_CACHE_REVALIDATE_SECONDS,
@@ -43,6 +56,21 @@ export async function resolveClickTargetCached(
     if (error === missingRedirect) return null
     throw error
   }
+  if (Date.now() - cached.readAt < URL_CACHE_REVALIDATE_SECONDS * 1000)
+    return cached.target
+
+  // Next answers with an expired entry while it refreshes it, and keeps it for
+  // good when the refresh throws, as it does for a deleted link. So an expired
+  // entry is only trusted while the database does not answer.
+  let fresh: CachedTarget | null
+  try {
+    fresh = await readTarget(code)
+  } catch (error) {
+    console.error("Using an expired redirect, the database failed:", error)
+    return cached.target
+  }
+  if (!fresh) revalidateTag(urlCodeCacheTag(code))
+  return fresh?.target ?? null
 }
 
 /**

@@ -1,0 +1,152 @@
+import type { Pool } from "pg"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { resetDatabase } from "./test-postgres"
+
+// The redirect route on a real database, with a cache that behaves like the
+// one of Next.js: an expired entry is still returned while it is refreshed in
+// the background, and it stays when the refresh throws.
+const { cache, background, afterCallbacks, poolHolder } = vi.hoisted(() => ({
+  cache: new Map<string, { body: string; storedAt: number; tags: string[] }>(),
+  background: [] as Promise<unknown>[],
+  afterCallbacks: [] as (() => Promise<void>)[],
+  poolHolder: { current: null as Pool | null, queries: 0 },
+}))
+
+vi.mock("next/cache", () => ({
+  revalidateTag: (tag: string) => {
+    for (const [key, { tags }] of cache)
+      if (tags.includes(tag)) cache.delete(key)
+  },
+  unstable_cache:
+    <A extends unknown[], T>(
+      callback: (...args: A) => Promise<T>,
+      keyParts: string[],
+      { tags, revalidate }: { tags: string[]; revalidate: number }
+    ) =>
+    async (...args: A): Promise<T> => {
+      const key = JSON.stringify([keyParts, args])
+      const fill = async () => {
+        const value = await callback(...args)
+        cache.set(key, {
+          body: JSON.stringify(value),
+          storedAt: Date.now(),
+          tags,
+        })
+        return value
+      }
+      const entry = cache.get(key)
+      if (!entry) return fill()
+      if (Date.now() - entry.storedAt > revalidate * 1000)
+        background.push(fill().catch(() => {}))
+      return JSON.parse(entry.body)
+    },
+}))
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: (callback: () => Promise<void>) => afterCallbacks.push(callback),
+}))
+vi.mock("./db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./db")>()),
+  getPool: () =>
+    ({
+      query: async (...args: Parameters<Pool["query"]>) => {
+        poolHolder.queries++
+        if (!poolHolder.current) throw new Error("Database is down")
+        return poolHolder.current.query(...args)
+      },
+      connect: () => poolHolder.current?.connect(),
+    }) as unknown as Pool,
+}))
+
+import { GET, HEAD } from "@/app/[shortCode]/route"
+import { URL_CACHE_REVALIDATE_SECONDS } from "./url-cache"
+import { urlService } from "./url-service"
+
+const browser = { "user-agent": "Mozilla/5.0 Firefox/130.0" }
+
+async function visit(code: string, method: "GET" | "HEAD" = "GET") {
+  const response = await (method === "HEAD" ? HEAD : GET)(
+    new Request(`https://example.org/${code}`, { method, headers: browser }),
+    { params: Promise.resolve({ shortCode: code }) }
+  )
+  await Promise.all(background.splice(0))
+  return response
+}
+const locationOf = async (code: string) =>
+  (await visit(code)).headers.get("location")
+const query = (sql: string) => (poolHolder.current as Pool).query(sql)
+const cachedCodes = () =>
+  [...cache.values()]
+    .flatMap(({ tags }) => tags)
+    .filter((tag) => tag.startsWith("url-code:"))
+
+function expireCache() {
+  vi.setSystemTime(Date.now() + (URL_CACHE_REVALIDATE_SECONDS + 1) * 1000)
+}
+
+beforeEach(async () => {
+  // Only the clock is fake: the database needs real timers.
+  vi.useFakeTimers({ toFake: ["Date"] })
+  cache.clear()
+  background.length = 0
+  afterCallbacks.length = 0
+  poolHolder.current = await resetDatabase()
+  await urlService.createShortUrl("https://example.org/v1", "code", ["alias"])
+  poolHolder.queries = 0
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe.each(["code", "alias"])("a cached redirect of /%s", (code) => {
+  beforeEach(async () => {
+    expect(await locationOf(code)).toBe("https://example.org/v1")
+  })
+
+  it("answers without the database until it expires", async () => {
+    poolHolder.queries = 0
+    expect(await locationOf(code)).toBe("https://example.org/v1")
+    expect(poolHolder.queries).toBe(0)
+  })
+
+  it("ends after the TTL when the link is gone", async () => {
+    await query("DELETE FROM urls")
+    expect(await locationOf(code)).toBe("https://example.org/v1")
+    expireCache()
+    expect(await locationOf(code)).toBe("/404")
+    expect(cachedCodes()).toEqual([])
+    expect((await visit(code, "HEAD")).status).toBe(404)
+  })
+
+  it("shows a change made outside the app on the first visit after the TTL", async () => {
+    await query("UPDATE urls SET original_url = 'https://example.org/v2'")
+    expireCache()
+    expect(await locationOf(code)).toBe("https://example.org/v2")
+    poolHolder.queries = 0
+    expect(await locationOf(code)).toBe("https://example.org/v2")
+    expect(poolHolder.queries).toBe(0)
+  })
+
+  it.each(["password_hash = 'x'", "max_clicks = 1"])(
+    "stops revealing the destination after the TTL with %s",
+    async (rule) => {
+      await query(`UPDATE urls SET ${rule}`)
+      // Each visit is the first one after its own TTL.
+      for (const open of [() => visit(code, "HEAD"), () => visit(`${code}+`)]) {
+        expireCache()
+        const response = await open()
+        expect(response.headers.get("location")).toBeNull()
+        expect(await response.text()).not.toContain("example.org/v1")
+      }
+    }
+  )
+
+  it("keeps working while the database is down", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    poolHolder.current = null
+    expireCache()
+    expect(await locationOf(code)).toBe("https://example.org/v1")
+    expect(log).toHaveBeenCalledOnce()
+  })
+})
