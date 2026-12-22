@@ -8,7 +8,12 @@ import { env } from "@/env"
 import { MAX_IMAGE_PIXELS } from "@/lib/bio-assets"
 import { BIO_CACHE_TAG, getBioPageCached } from "@/lib/bio-cache"
 import { localizeBio, pickLanguage } from "@/lib/bio-language"
-import { bioPath, PREVIEW_SIZE, PREVIEW_VERSION } from "@/lib/bio-seo"
+import {
+  bioPath,
+  PREVIEW_SIZE,
+  PREVIEW_VERSION,
+  previewVersion,
+} from "@/lib/bio-seo"
 import { bioService } from "@/lib/bio-service"
 import type { BioPage } from "@/lib/schemas"
 
@@ -56,33 +61,45 @@ const clamp = (lines: number) =>
   }) as const
 
 /** Link preview of a bio page; `null` is the main one. */
-export async function bioImage(slug: string | null, asked: string | null) {
+export async function bioImage(slug: string | null, request: Request) {
+  const params = new URL(request.url).searchParams
   const data = await getBioPageCached(slug)
   if (!data) return new Response("Not found", { status: 404 })
   // Only the languages of the page get here, so made-up ones share a drawing.
-  const lang = pickLanguage(data.page, null, asked)
-  const png = await drawCached(localizeBio(data, lang).page, lang)
-  return new Response(new Uint8Array(Buffer.from(png, "base64")), {
+  const lang = pickLanguage(data.page, null, params.get("lang"))
+  const drawing = await drawCached(localizeBio(data, lang).page, lang)
+  return new Response(new Uint8Array(Buffer.from(drawing.png, "base64")), {
     headers: {
       "Content-Type": "image/png",
-      "Cache-Control": "public, immutable, no-transform, max-age=31536000",
+      // Only the address of exactly this drawing never changes. Any other one,
+      // like a bare /preview.png, must follow edits and going offline.
+      "Cache-Control":
+        drawing.version && params.get("v") === drawing.version
+          ? "public, immutable, no-transform, max-age=31536000"
+          : "public, no-transform, max-age=0, s-maxage=300",
     },
   })
 }
 
 const photoFailed = new Error("The photo of a bio preview could not be read")
 
+interface Drawing {
+  png: string
+  /** `null` when the photo is missing, so the image can still change. */
+  version: string | null
+}
+
 /**
  * The PNG in base64, because the Data Cache only holds JSON. It is far below
  * the 2 MB an entry can have: flat colors and one small photo.
  */
-async function drawCached(page: BioPage, lang: string) {
+async function drawCached(page: BioPage, lang: string): Promise<Drawing> {
   let withoutPhoto = ""
   try {
     return await unstable_cache(
       async () => {
         const { png, complete } = await draw(page)
-        if (complete) return png
+        if (complete) return { png, version: previewVersion(page) }
         // A preview without the photo is better than none, but do not keep it.
         withoutPhoto = png
         throw photoFailed
@@ -91,7 +108,7 @@ async function drawCached(page: BioPage, lang: string) {
       { tags: [BIO_CACHE_TAG], revalidate: 3600 }
     )()
   } catch (error) {
-    if (error === photoFailed) return withoutPhoto
+    if (error === photoFailed) return { png: withoutPhoto, version: null }
     throw error
   }
 }

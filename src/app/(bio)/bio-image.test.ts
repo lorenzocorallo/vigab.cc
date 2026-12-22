@@ -32,6 +32,7 @@ vi.mock("@/lib/db", async (importOriginal) => ({
 }))
 
 import { revalidateBio } from "@/lib/bio-cache"
+import { previewVersion } from "@/lib/bio-seo"
 import { bioService } from "@/lib/bio-service"
 import { resetDatabase } from "@/lib/test-postgres"
 import { GET as getSlugPreview } from "./p/[slug]/preview.png/route"
@@ -138,4 +139,25 @@ it("leaves out photos over the size limit, and keeps that drawing", async () => 
   expect(without.equals(normal)).toBe(false)
   await preview()
   expect(readPhoto).toHaveBeenCalledTimes(1)
+})
+
+it("lets browsers keep only the address of the current version", async () => {
+  const kept = async (query: string) =>
+    (await preview(query)).headers.get("cache-control")?.includes("immutable")
+  const old = previewVersion(await publish())
+  expect(await kept(`?v=${old}`)).toBe(true)
+  expect(await kept(`?lang=it&v=${old}`)).toBe(true)
+  expect(await kept("")).toBe(false)
+  expect(await kept("?v=1")).toBe(false)
+  expect((await preview()).headers.get("cache-control")).toBe(
+    "public, no-transform, max-age=0, s-maxage=300"
+  )
+
+  const page = await bioService.patchBioPage({ display_name: "Grace" })
+  revalidateBio()
+  // The photo is missing from this one, so it can still change.
+  readPhoto.mockRejectedValueOnce(new Error("connection lost"))
+  expect(await kept(`?v=${previewVersion(page)}`)).toBe(false)
+  expect(await kept(`?v=${previewVersion(page)}`)).toBe(true)
+  expect(await kept(`?v=${old}`)).toBe(false)
 })
