@@ -6,14 +6,20 @@ export async function register() {
     !process.env.SKIP_ENV_VALIDATION
   ) {
     try {
-      const { initializeDatabaseWithRetry } = await import("@/lib/db")
-      await initializeDatabaseWithRetry()
+      const db = await import("@/lib/db")
+      await db.initializeDatabaseWithRetry().catch((error) => {
+        // Still start: redirects of existing links work on an initialized
+        // schema. The error is logged, and the retries go on.
+        console.error(
+          "DATABASE NOT INITIALIZED: starting anyway, but the schema may be outdated and features may fail. Retrying in the background.",
+          error
+        )
+        db.retryDatabaseInitialization()
+      })
+      const { startDailyPurge } = await import("@/lib/analytics-service")
+      startDailyPurge()
     } catch (error) {
-      // Still start: redirects of existing links work on an initialized
-      // schema, and the error is surfaced instead of silently ignored.
-      console.error("Database initialization failed after retries:", error)
+      console.error("Startup tasks failed:", error)
     }
-    const { startDailyPurge } = await import("@/lib/analytics-service")
-    startDailyPurge()
   }
 }

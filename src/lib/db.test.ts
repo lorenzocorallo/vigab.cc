@@ -1,9 +1,10 @@
-import type { Pool } from "pg"
-import { beforeEach, describe, expect, it } from "vitest"
+import type { Pool, QueryResult } from "pg"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   buildPoolConfig,
   ensureDatabaseInitialized,
   initializeDatabaseWithRetry,
+  retryDatabaseInitialization,
 } from "./db"
 import { DATABASE_BOOTSTRAP_SQL } from "./db-schema"
 import { resetDatabase } from "./test-postgres"
@@ -131,5 +132,48 @@ describe("DATABASE_BOOTSTRAP_SQL & ensureDatabaseInitialized", () => {
       })
     ).rejects.toThrow("down")
     expect(failures).toBe(2)
+  })
+
+  it("waits at most 5 seconds for a lock, only inside the bootstrap", async () => {
+    const pool = await resetDatabase()
+    const timeout = async () => (await pool.query("SHOW lock_timeout")).rows
+    expect(await timeout()).toEqual([{ lock_timeout: "0" }])
+    for (let run = 0; run < 2; run++) {
+      const results = (await pool.query(
+        `${DATABASE_BOOTSTRAP_SQL}; SHOW lock_timeout`
+      )) as unknown as QueryResult[]
+      expect(results.at(-1)?.rows).toEqual([{ lock_timeout: "5s" }])
+      expect(await timeout()).toEqual([{ lock_timeout: "0" }])
+    }
+  })
+
+  it("locks the first table of a click before all others", () => {
+    const altered = DATABASE_BOOTSTRAP_SQL.match(
+      /(?:ALTER|CREATE) TABLE (?:IF (?:NOT )?EXISTS )?\w+/
+    )
+    expect(altered?.[0]).toBe("ALTER TABLE IF EXISTS daily_unique_click_dedup")
+  })
+
+  it("keeps retrying in the background until the bootstrap succeeds", async () => {
+    vi.useFakeTimers()
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    let calls = 0
+    const pool = {
+      query: async () => {
+        calls += 1
+        if (calls < 3) throw new Error("lock timeout")
+        return { rows: [], rowCount: 0 }
+      },
+    } as unknown as Pool
+    retryDatabaseInitialization({ pool, delayMs: 60_000 })
+    expect(calls).toBe(0)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(calls).toBe(1)
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(calls).toBe(3)
+    expect(log).toHaveBeenCalledTimes(2)
+    expect(log.mock.calls[0][0]).toContain("DATABASE NOT INITIALIZED")
+    log.mockRestore()
+    vi.useRealTimers()
   })
 })

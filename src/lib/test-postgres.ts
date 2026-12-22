@@ -14,7 +14,8 @@ export async function resetDatabase(schema = DATABASE_BOOTSTRAP_SQL) {
   await db.exec(schema)
   const client = {
     query: async (sql: string, params?: unknown[]) => {
-      if (sql === DATABASE_BOOTSTRAP_SQL) return db.exec(sql)
+      // Several statements; answers with one result for each, like `pg`.
+      if (sql.startsWith(DATABASE_BOOTSTRAP_SQL)) return db.exec(sql)
       const result = await db.query(sql, params)
       return { ...result, rowCount: result.affectedRows ?? result.rows.length }
     },

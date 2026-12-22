@@ -11,6 +11,17 @@ import { BIO_SCHEMA_SQL } from "./bio-schema"
  * spin up the exact same schema.
  */
 export const DATABASE_BOOTSTRAP_SQL = `
+  -- Altering a table needs an exclusive lock. If that waits for a long read, such
+  -- as a pg_dump, every later query on the table waits behind it, so give up
+  -- instead: the script is one transaction and changes nothing when it fails.
+  SET LOCAL lock_timeout = '5s';
+
+  -- A click locks this table first and urls last. Lock it before urls here too, so
+  -- that clicks in progress can finish: in the opposite order the two deadlock,
+  -- and either the click or this script fails. Keep it first.
+  ALTER TABLE IF EXISTS daily_unique_click_dedup
+    DROP COLUMN IF EXISTS id, DROP COLUMN IF EXISTS created_at;
+
   CREATE TABLE IF NOT EXISTS urls (
     id SERIAL PRIMARY KEY,
     is_custom BOOLEAN NOT NULL DEFAULT FALSE,

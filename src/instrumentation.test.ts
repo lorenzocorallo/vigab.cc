@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { register } from "./instrumentation"
 
-const { initialize, startDailyPurge } = vi.hoisted(() => ({
+const { initialize, retry, startDailyPurge } = vi.hoisted(() => ({
   initialize: vi.fn(async () => {}),
+  retry: vi.fn(),
   startDailyPurge: vi.fn(),
 }))
-vi.mock("@/lib/db", () => ({ initializeDatabaseWithRetry: initialize }))
+vi.mock("@/lib/db", () => ({
+  initializeDatabaseWithRetry: initialize,
+  retryDatabaseInitialization: retry,
+}))
 vi.mock("@/lib/analytics-service", () => ({ startDailyPurge }))
 
 beforeEach(() => {
@@ -22,6 +26,21 @@ it("prepares the database and starts the daily purge on a server", async () => {
   await register()
   expect(initialize).toHaveBeenCalledTimes(1)
   expect(startDailyPurge).toHaveBeenCalledTimes(1)
+  expect(retry).not.toHaveBeenCalled()
+})
+
+it("starts anyway when the database is not ready, and keeps trying", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {})
+  const error = new Error("lock timeout")
+  initialize.mockRejectedValueOnce(error)
+  await register()
+  expect(log).toHaveBeenCalledWith(
+    expect.stringContaining("DATABASE NOT INITIALIZED"),
+    error
+  )
+  expect(retry).toHaveBeenCalledTimes(1)
+  expect(startDailyPurge).toHaveBeenCalledTimes(1)
+  log.mockRestore()
 })
 
 it.each([

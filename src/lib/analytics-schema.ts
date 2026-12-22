@@ -63,12 +63,11 @@ export const ANALYTICS_SCHEMA_SQL = `
   -- Columns of databases created before they were removed from the tables above.
   -- The 32-bit id sequences advanced on every click, also without a new row, and
   -- no click could be recorded once one of them ran out. created_at held the
-  -- exact time of a click, while only its bucket may be stored.
+  -- exact time of a click, while only its bucket may be stored. The ones of
+  -- daily_unique_click_dedup are dropped at the start of db-schema.ts.
   ALTER TABLE click_analytics_buckets
     DROP COLUMN IF EXISTS id, DROP COLUMN IF EXISTS created_at;
   ALTER TABLE click_country_analytics
-    DROP COLUMN IF EXISTS id, DROP COLUMN IF EXISTS created_at;
-  ALTER TABLE daily_unique_click_dedup
     DROP COLUMN IF EXISTS id, DROP COLUMN IF EXISTS created_at;
 
   -- TODO in the next release: DROP COLUMN updated_at on both tables, here and in
