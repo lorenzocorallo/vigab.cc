@@ -34,7 +34,7 @@ export function Stats() {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <div className="flex h-9 items-center gap-4 text-xs text-muted-foreground tabular-nums max-xl:hidden">
+        <div className="flex h-9 items-center gap-4 text-xs whitespace-nowrap text-muted-foreground tabular-nums lg:max-xl:hidden">
           <span>
             <span className="sr-only">All pages, last </span>30 days
           </span>

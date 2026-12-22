@@ -6,8 +6,6 @@ import { BROKEN_AFTER, type LinkAccess, resolveLinkWindow } from "./link-access"
 import type { LinkPreview } from "./link-pages"
 import { hashPassword, verifyPassword } from "./password"
 import {
-  AliasStatsResult,
-  type AliasStatsResult as AliasStatsResultType,
   type GetUrlsQueryParams,
   type PaginatedUrlsResponse,
   URLRecord,
@@ -39,6 +37,18 @@ const TARGET_COLUMNS = `u.original_url, u.active_from, u.expires_at,
   u.fallback_url, u.max_clicks IS NOT NULL AS limited,
   u.password_hash IS NOT NULL AS protected,
   u.og_title, u.og_description, u.og_image, u.targets`
+
+/** Joins `bio_blocks b` to its page `bp`. */
+const BIO_BLOCKS = "bio_blocks b JOIN bio_pages bp ON bp.id = b.page_id"
+/** Whether visitors see a block now; the same rules as `selectVisibleBlocks`. */
+const BIO_VISIBLE = `(bp.is_published AND b.is_active
+  AND (b.starts_at IS NULL OR b.starts_at <= now())
+  AND (b.ends_at IS NULL OR now() < b.ends_at))`
+const bioUses = (urlId: string) => `(
+  SELECT COALESCE(json_agg(
+    json_build_object('page', bp.slug, 'visible', ${BIO_VISIBLE})
+    ORDER BY ${BIO_VISIBLE} DESC, bp.is_root DESC, b.position), '[]')
+  FROM ${BIO_BLOCKS} WHERE b.url_id = ${urlId}) AS bio`
 
 /** Password attempts allowed in each 15-minute window. */
 export const PASSWORD_ATTEMPTS = { perVisitor: 5, perLink: 100 }
@@ -334,8 +344,16 @@ export class UrlService {
       conditions.push("u.is_starred = TRUE")
     }
     if (options.bio) {
-      const used = "EXISTS (SELECT 1 FROM bio_blocks b WHERE b.url_id = u.id)"
-      conditions.push(options.bio === "included" ? used : `NOT ${used}`)
+      const used = (rule = "TRUE") =>
+        `EXISTS (SELECT 1 FROM ${BIO_BLOCKS} WHERE b.url_id = u.id AND ${rule})`
+      const filters = {
+        included: used(),
+        excluded: `NOT ${used()}`,
+        visible: used(BIO_VISIBLE),
+        // Used, but nowhere that a visitor can see.
+        hidden: `(${used()} AND NOT ${used(BIO_VISIBLE)})`,
+      }
+      conditions.push(filters[options.bio])
     }
     if (brokenOnly) {
       conditions.push(`u.check_failures >= ${BROKEN_AFTER}`)
@@ -365,7 +383,7 @@ export class UrlService {
            ORDER BY u.${sb} ${dir}, u.id ${dir}
            LIMIT $${limitIdx} OFFSET $${offsetIdx}
          )
-         SELECT p.*, t.tags, a.aliases
+         SELECT p.*, t.tags, a.aliases, ${bioUses("p.id")}
          FROM page p
          LEFT JOIN (
            SELECT url_id, array_agg(tag_name ORDER BY tag_name) AS tags
@@ -947,24 +965,6 @@ export class UrlService {
     return result.rows.map((r: { alias_code: string }) => r.alias_code)
   }
 
-  async getAliasStats(urlId: number): Promise<AliasStatsResultType> {
-    const [urlRes, aliasRes] = await Promise.all([
-      this.pool.query(
-        "SELECT click_count, last_clicked_at FROM urls WHERE id = $1",
-        [urlId]
-      ),
-      this.pool.query(
-        "SELECT alias_code, click_count, last_clicked_at, created_at FROM url_aliases WHERE url_id = $1 ORDER BY created_at",
-        [urlId]
-      ),
-    ])
-    return AliasStatsResult.parse({
-      urlClickCount: urlRes.rows[0]?.click_count ?? 0,
-      urlLastClickedAt: urlRes.rows[0]?.last_clicked_at ?? null,
-      aliases: aliasRes.rows,
-    })
-  }
-
   /**
    * Apply every change made in the link editor in one transaction: either all
    * of them are saved or none is. Returns the saved record and each code whose
@@ -1222,7 +1222,8 @@ export class UrlService {
     const result = await db.query(
       `SELECT u.*,
         ARRAY(SELECT tag_name FROM url_tags WHERE url_id=u.id ORDER BY tag_name) AS tags,
-        ARRAY(SELECT alias_code FROM url_aliases WHERE url_id=u.id ORDER BY created_at,id) AS aliases
+        ARRAY(SELECT alias_code FROM url_aliases WHERE url_id=u.id ORDER BY created_at,id) AS aliases,
+        ${bioUses("u.id")}
        FROM urls u WHERE id=$1`,
       [id]
     )

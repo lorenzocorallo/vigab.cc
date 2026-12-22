@@ -5,7 +5,7 @@ import {
   LINK_SCOPE,
   PRIMARY_SCOPE,
 } from "@/lib/analytics-service"
-import { resetDatabase } from "@/lib/test-postgres"
+import { resetDatabase, storedClicks } from "@/lib/test-postgres"
 import { UrlService } from "@/lib/url-service"
 import { GET, HEAD, POST } from "./route"
 
@@ -149,7 +149,7 @@ it("counts a bio redirect once on the URL and alias and once per analytics scope
   expect(after).toHaveBeenCalledTimes(2)
   expect(countClick).toHaveBeenCalledTimes(2)
   expect(record).toHaveBeenCalledTimes(2)
-  const stats = await urls.getAliasStats(url.id)
+  const stats = await storedClicks(pool, url.id)
   expect(stats.urlClickCount).toBe(2)
   expect(stats.aliases[0].click_count).toBe(2)
   const analyticsAfter = await analytics.getAnalytics("valid")

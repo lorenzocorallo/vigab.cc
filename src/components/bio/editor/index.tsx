@@ -8,12 +8,17 @@ import {
 } from "@tanstack/react-query"
 import {
   Copy,
+  Ellipsis,
   ExternalLink,
-  Globe,
+  Eye,
+  EyeOff,
   Loader2,
   Palette,
+  Pencil,
+  Plus,
   Redo2,
   Rows3,
+  Trash2,
   Undo2,
 } from "lucide-react"
 import { useEffect, useReducer, useRef, useState } from "react"
@@ -22,8 +27,14 @@ import { bioFontVariables } from "@/app/bio-fonts"
 import type { DashboardProps } from "@/components/dashboard"
 import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Segmented } from "@/components/ui/segmented"
-import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   type BioPagePutInput,
@@ -53,7 +64,7 @@ import {
   startHistory,
   withIds,
 } from "./model"
-import { Pages } from "./pages"
+import { type PageStep, Pages } from "./pages"
 import { Preview } from "./preview"
 import { ProfilePanel } from "./profile-panel"
 import { BioEditorSkeleton, editorColumns, editorFrame } from "./skeleton"
@@ -61,6 +72,8 @@ import { Stats } from "./stats"
 
 type Saved = { doc: Doc; revision: string | null }
 type Tab = "content" | "design"
+/** A short link whose block should be opened. */
+export type BioTarget = { urlId: number; page: string | null }
 /** Selected in place of a block: the photo, name and bio. */
 const PROFILE = "profile"
 
@@ -94,8 +107,19 @@ export const bioQuery = (readUrls: boolean, slug: string | null = null) =>
     staleTime: 0,
   })
 
-export function BioEditor(props: DashboardProps) {
+export function BioEditor(
+  props: DashboardProps & { target?: BioTarget; targetDone: () => void }
+) {
   const [slug, setSlug] = useState<string | null>(null)
+  const unsaved = useRef(false)
+  const { target, targetDone } = props
+  useEffect(() => {
+    if (!target || target.page === slug) return
+    if (unsaved.current) {
+      toast.error("Save or undo your changes to this page first.")
+      targetDone()
+    } else setSlug(target.page)
+  }, [target, targetDone, slug])
   const query = useQuery(bioQuery(props.readUrls, slug))
   if (query.data === undefined) {
     if (!query.error) return <BioEditorSkeleton />
@@ -118,6 +142,7 @@ export function BioEditor(props: DashboardProps) {
       {...props}
       slug={slug}
       go={setSlug}
+      unsaved={unsaved}
       initial={toSaved(query.data)}
     />
   )
@@ -130,7 +155,14 @@ function Editor({
   writeBio,
   slug,
   go,
+  unsaved,
+  target,
+  targetDone,
 }: DashboardProps & {
+  /** Tells the parent whether leaving this page would lose changes. */
+  unsaved: React.RefObject<boolean>
+  target?: BioTarget
+  targetDone: () => void
   initial: Saved
   slug: string | null
   go: (slug: string | null) => void
@@ -149,11 +181,18 @@ function Editor({
   const [lastPlacement, setLastPlacement] = useState<Placement>("link")
   // Small screens show either the fields or the preview.
   const [showPreview, setShowPreview] = useState(false)
+  const [step, setStep] = useState<PageStep | null>(null)
   const root = useRef<HTMLDivElement>(null)
 
-  const { page, blocks } = history.present
+  // Publishing is an action of its own, never a pending change of the draft.
+  const online = saved.doc.page.is_published
+  const draft: Doc = {
+    ...history.present,
+    page: { ...history.present.page, is_published: online },
+  }
+  const { page, blocks } = draft
   const block = blocks.find((b) => b.key === selected)
-  const dirty = fingerprint(history.present) !== fingerprint(saved.doc)
+  const dirty = fingerprint(draft) !== fingerprint(saved.doc)
 
   const change = (doc: (doc: Doc) => Doc, tag?: string) =>
     dispatch({ type: "change", doc, tag, at: Date.now() })
@@ -175,13 +214,13 @@ function Editor({
         ? doc
         : { ...doc, blocks: doc.blocks.toSpliced(index, 0, added) }
     )
-  const remove = (removed: Block, next: string | null = null) => {
+  const remove = (removed: Block) => {
     const index = blocks.findIndex((b) => b.key === removed.key)
     change((doc) => ({
       ...doc,
       blocks: doc.blocks.filter((b) => b.key !== removed.key),
     }))
-    setSelected(next)
+    setSelected(removed.block_type === "social" ? PROFILE : null)
     toast("Block deleted", {
       action: { label: "Undo", onClick: () => insert(removed, index) },
     })
@@ -207,7 +246,14 @@ function Editor({
   const listActions = {
     disabled: !writeBio,
     edit: (b: Block) => setSelected(b.key),
-    toggle: (b: Block) => updateBlock(b.key, { is_active: !b.is_active }),
+    toggle: (b: Block) => {
+      const is_active = !b.is_active
+      updateBlock(b.key, { is_active })
+      const name = b.title || "Block"
+      toast(is_active ? `${name} is back on the page` : `${name} is hidden`, {
+        description: "Save to update your page.",
+      })
+    },
     move: (from: string, to: string) =>
       change((doc) => ({ ...doc, blocks: moveBlock(doc.blocks, from, to) })),
   }
@@ -248,7 +294,13 @@ function Editor({
       // The short links can be filtered by whether the bio uses them.
       void client.invalidateQueries({ queryKey: ["urls"] })
       toast.success(
-        doc.page.is_published ? "Saved. Your page is updated." : "Draft saved."
+        doc.page.is_published
+          ? online
+            ? "Saved. Your page is updated."
+            : "Your page is online."
+          : online
+            ? "Your page is a draft again. Only you can see it."
+            : "Draft saved."
       )
     },
     onError: (error) =>
@@ -272,9 +324,27 @@ function Editor({
     dispatch({ type: "reset", doc: initial.doc })
   }, [initial, saved.revision, dirty, saving.isPending])
 
-  const online = saved.doc.page.is_published
-  const save = () => {
-    if (!writeBio || !dirty || saving.isPending) return
+  useEffect(() => {
+    unsaved.current = dirty
+  }, [dirty, unsaved])
+
+  // Coming from the short links: open the block of that link, once.
+  useEffect(() => {
+    if (!target || target.page !== slug) return
+    const block =
+      blocks.find((b) => b.url_id === target.urlId && b.is_active) ??
+      blocks.find((b) => b.url_id === target.urlId)
+    if (block) {
+      setSelected(block.key)
+      setTab("content")
+      setShowPreview(false)
+    }
+    targetDone()
+  }, [target, targetDone, slug, blocks])
+
+  const save = (is_published = online) => {
+    if (!writeBio || saving.isPending) return
+    if (!dirty && is_published === online) return
     const pageError = pageProblem(page)
     const broken = blocks.find(blockProblem)
     if (pageError || broken) {
@@ -282,7 +352,7 @@ function Editor({
       toast.error(pageError ?? (broken && blockProblem(broken)))
       return
     }
-    saving.mutate(history.present)
+    saving.mutate({ ...draft, page: { ...page, is_published } })
   }
 
   useEffect(() => {
@@ -316,17 +386,37 @@ function Editor({
 
   return (
     <div ref={root} className={cn(editorFrame, bioFontVariables)}>
-      <div className="relative flex flex-wrap items-center gap-2 max-sm:gap-x-1.5">
-        <Pages slug={slug} dirty={dirty} writeBio={writeBio} go={go} />
-        {writeBio ? (
-          <>
-            <span
-              aria-hidden="true"
-              className="mx-1 h-5 w-px bg-border max-sm:hidden"
-            />
-            <div className="flex gap-2 max-sm:gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <Pages
+          slug={slug}
+          dirty={dirty}
+          step={step}
+          setStep={setStep}
+          go={go}
+        />
+        <output className="flex items-center gap-2 text-xs text-muted-foreground sm:ml-1">
+          <span
+            className={cn(
+              "size-1.5 rounded-full",
+              dirty
+                ? "bg-amber-400"
+                : online
+                  ? "bg-emerald-500"
+                  : "bg-muted-foreground"
+            )}
+          />
+          {!writeBio
+            ? "Read-only"
+            : dirty
+              ? "Unsaved changes"
+              : online
+                ? "Online"
+                : "Draft"}
+        </output>
+        <div className="ml-auto flex items-center gap-2 max-sm:w-full">
+          {writeBio && (
+            <div className="flex gap-1 text-muted-foreground max-sm:mr-auto">
               <IconButton
-                variant="outline"
                 size="icon"
                 label="Undo (Ctrl/⌘ Z)"
                 disabled={!history.past.length}
@@ -335,7 +425,6 @@ function Editor({
                 <Undo2 />
               </IconButton>
               <IconButton
-                variant="outline"
                 size="icon"
                 label="Redo (Ctrl/⌘ Shift Z)"
                 disabled={!history.future.length}
@@ -344,94 +433,115 @@ function Editor({
                 <Redo2 />
               </IconButton>
             </div>
-            <output className="ml-1 flex items-center gap-2 text-xs text-muted-foreground max-xl:sr-only">
-              <span
-                className={cn(
-                  "size-1.5 rounded-full",
-                  dirty ? "bg-amber-400" : "bg-emerald-500"
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton
+                size="icon"
+                className="text-muted-foreground"
+                label="Page options"
+              >
+                <Ellipsis />
+              </IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem disabled={!online} asChild={online}>
+                {online ? (
+                  <a href={bioPath(slug)} target="_blank" rel="noopener">
+                    <ExternalLink /> View page
+                  </a>
+                ) : (
+                  <>
+                    <ExternalLink /> View page
+                  </>
                 )}
-              />
-              {dirty ? "Unsaved changes" : "All changes saved"}
-            </output>
-          </>
-        ) : (
-          <span className="text-xs text-muted-foreground">Read-only</span>
-        )}
-        <div className="ml-auto flex items-center gap-2 max-sm:gap-1.5">
-          <label
-            htmlFor="bio-published"
-            className="flex h-9 items-center gap-2 rounded-md border bg-input/30 px-3 text-sm font-medium max-sm:px-2"
-          >
-            {/* Small screens have no room for the word. */}
-            <Globe
-              aria-hidden="true"
-              className={cn(
-                "size-4 sm:hidden",
-                !page.is_published && "opacity-40"
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!online}
+                onSelect={() =>
+                  copyToClipboard(`${window.location.origin}/${slug ?? ""}`)
+                }
+              >
+                <Copy /> Copy link
+              </DropdownMenuItem>
+              {writeBio && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    disabled={dirty || !saved.revision}
+                    onSelect={() => setStep("create")}
+                  >
+                    <Plus /> New page
+                  </DropdownMenuItem>
+                  {slug && (
+                    <DropdownMenuItem
+                      disabled={dirty}
+                      onSelect={() => setStep("rename")}
+                    >
+                      <Pencil /> Change address
+                    </DropdownMenuItem>
+                  )}
+                  {online && (
+                    <DropdownMenuItem
+                      disabled={dirty}
+                      onSelect={() => save(false)}
+                    >
+                      <EyeOff /> Take offline
+                    </DropdownMenuItem>
+                  )}
+                  {slug && (
+                    <DropdownMenuItem onSelect={() => setStep("delete")}>
+                      <Trash2 /> Delete page
+                    </DropdownMenuItem>
+                  )}
+                </>
               )}
-            />
-            <span className="w-11 max-sm:sr-only">
-              {page.is_published ? "Public" : "Draft"}
-            </span>
-            <Switch
-              id="bio-published"
-              aria-label="Public"
-              disabled={!writeBio}
-              checked={page.is_published}
-              onCheckedChange={(is_published) => updatePage({ is_published })}
-            />
-          </label>
-          <IconButton
-            variant="outline"
-            size="icon"
-            label="Copy link"
-            disabled={!online}
-            onClick={() =>
-              copyToClipboard(`${window.location.origin}/${slug ?? ""}`)
-            }
-          >
-            <Copy />
-          </IconButton>
-          {online ? (
-            <IconButton asChild variant="outline" size="icon" label="View page">
-              <a href={bioPath(slug)} target="_blank" rel="noopener">
-                <ExternalLink />
-              </a>
-            </IconButton>
-          ) : (
-            <IconButton
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {writeBio && !online && (
+            <Button
               variant="outline"
-              size="icon"
-              label="View page"
-              disabled
+              disabled={!dirty || saving.isPending}
+              onClick={() => save()}
             >
-              <ExternalLink />
-            </IconButton>
+              Save draft
+            </Button>
           )}
           {writeBio && (
             <Button
-              className="w-20 max-sm:w-14"
-              aria-label="Save"
+              className="w-20"
+              aria-label={online ? "Save" : "Publish"}
               aria-busy={saving.isPending}
-              title="Save (Ctrl/⌘ S)"
-              disabled={!dirty || saving.isPending}
-              onClick={save}
+              title={online ? "Save (Ctrl/⌘ S)" : "Put this page online"}
+              disabled={saving.isPending || (online && !dirty)}
+              onClick={() => save(true)}
             >
-              {saving.isPending ? <Loader2 className="animate-spin" /> : "Save"}
+              {saving.isPending ? (
+                <Loader2 className="animate-spin" />
+              ) : online ? (
+                "Save"
+              ) : (
+                "Publish"
+              )}
             </Button>
           )}
         </div>
       </div>
 
+      {/* On large screens the preview is always there, beside the two tabs. */}
       <Segmented
-        label="Edit or preview"
+        label="What to show"
         className="w-full lg:hidden"
-        value={showPreview ? "preview" : "edit"}
+        value={showPreview ? "preview" : tab}
         options={[
-          { value: "edit", label: "Edit" },
-          { value: "preview", label: "Preview" },
+          { value: "content", label: "Content", icon: <Rows3 /> },
+          { value: "design", label: "Design", icon: <Palette /> },
+          { value: "preview", label: "Preview", icon: <Eye /> },
         ]}
-        onChange={(value) => setShowPreview(value === "preview")}
+        onChange={(value) => {
+          setShowPreview(value === "preview")
+          if (value !== "preview") setTab(value)
+        }}
       />
 
       <div className={editorColumns}>
@@ -443,7 +553,7 @@ function Editor({
             showPreview && "max-lg:hidden"
           )}
         >
-          <TabsList className="w-full shrink-0">
+          <TabsList className="w-full shrink-0 max-lg:hidden">
             <TabsTrigger value="content">
               <Rows3 /> Content
             </TabsTrigger>
@@ -482,7 +592,6 @@ function Editor({
                     close={() => setSelected(null)}
                     addIcon={() => startAdding("social")}
                     blocks={blocks.filter((b) => b.block_type === "social")}
-                    remove={(b) => remove(b, PROFILE)}
                   />
                 ) : (
                   <ContentPanel
@@ -491,7 +600,6 @@ function Editor({
                     blocks={blocks}
                     add={startAdding}
                     editProfile={() => setSelected(PROFILE)}
-                    remove={remove}
                   />
                 )}
               </fieldset>
@@ -515,7 +623,7 @@ function Editor({
           )}
         >
           <Preview
-            doc={history.present}
+            doc={draft}
             selected={tab === "content" ? selected : null}
             select={(key) => open(key)}
           >

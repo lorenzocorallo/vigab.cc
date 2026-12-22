@@ -446,6 +446,11 @@ function ShortLinks({
             <span className="min-w-0">
               <span className="block truncate font-medium">
                 /{url.short_code}
+                {url.bio.length > 0 && (
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">
+                    Already in your bio
+                  </span>
+                )}
               </span>
               <span className="block truncate text-xs text-muted-foreground">
                 {url.original_url}

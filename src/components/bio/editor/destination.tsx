@@ -1,12 +1,14 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ChartNoAxesColumn, Link2, Loader2, Unlink } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { useDebounce } from "use-debounce"
+import { AnalyticsDialog } from "@/components/analytics-dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useUrls } from "@/hooks/urls"
 import { URLRecord } from "@/lib/schemas"
+import { displayUrl } from "@/lib/utils"
 import { request } from "./api"
 import { Field } from "./fields"
 import { type Block, normalizeDestination } from "./model"
@@ -66,6 +68,47 @@ function Picker({
   )
 }
 
+/** Where a short link leads, its other addresses, and its statistics. */
+function ShortLinkDetails({ code }: { code: string }) {
+  const [open, setOpen] = useState(false)
+  const { data } = useQuery({
+    queryKey: ["urls", "one", code],
+    queryFn: async () =>
+      URLRecord.parse(await request(`urls/${encodeURIComponent(code)}`)),
+    staleTime: 60_000,
+    retry: false,
+  })
+  return (
+    <div className="flex items-start gap-3 text-xs text-muted-foreground">
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <p className="truncate" title={data?.original_url}>
+          {data ? `Opens ${displayUrl(data.original_url)}` : "\u00a0"}
+        </p>
+        {!!data?.aliases.length && (
+          <p>
+            Its aliases ({data.aliases.map((alias) => `/${alias}`).join(", ")})
+            lead there too.
+          </p>
+        )}
+      </div>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="-mt-1"
+        onClick={() => setOpen(true)}
+      >
+        <ChartNoAxesColumn /> Statistics
+      </Button>
+      <AnalyticsDialog
+        open={open}
+        shortCode={code}
+        onClose={() => setOpen(false)}
+      />
+    </div>
+  )
+}
+
 export function Destination({
   block,
   readUrls,
@@ -77,9 +120,7 @@ export function Destination({
   const [picking, setPicking] = useState(!optional && !block.direct_url)
   const shorten = useMutation({
     mutationFn: async (url: string) =>
-      URLRecord.parse(
-        await request("urls", "POST", { url: url, tags: ["bio"] })
-      ),
+      URLRecord.parse(await request("urls", "POST", { url })),
     onSuccess: (url) => {
       onChange({
         url_id: url.id,
@@ -119,9 +160,9 @@ export function Destination({
             <Unlink /> Change
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">
-          The short link also counts countries, sites and devices.
-        </p>
+        {readUrls && block.short_code && (
+          <ShortLinkDetails code={block.short_code} />
+        )}
       </div>
     )
 

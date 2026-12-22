@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
-import { ChevronRight, Plus, UserRound } from "lucide-react"
+import { ChevronRight, EyeOff, Plus, UserRound } from "lucide-react"
 import Image from "next/image"
 import { Button } from "@/components/ui/button"
+import { Disclosure } from "@/components/ui/disclosure"
 import { type BioPagePutInput, bioContract } from "@/lib/bio-contract"
 import { cn } from "@/lib/utils"
 import { isAllowedImageUrl } from "@/lib/validations"
@@ -18,7 +19,7 @@ export function ContentPanel({
   add,
   editProfile,
   ...order
-}: Omit<React.ComponentProps<typeof Order>, "counts"> & {
+}: Omit<React.ComponentProps<typeof Order>, "counts" | "id"> & {
   page: BioPagePutInput
   add: (placement: Placement) => void
   editProfile: () => void
@@ -32,6 +33,8 @@ export function ContentPanel({
   })
   const icons = blocks.filter((b) => b.block_type === "social")
   const cards = blocks.filter((b) => b.block_type !== "social")
+  const shown = cards.filter((b) => b.is_active)
+  const hidden = cards.filter((b) => !b.is_active)
 
   return (
     <div className="space-y-4">
@@ -69,9 +72,10 @@ export function ContentPanel({
             <button
               key={b.key}
               type="button"
-              aria-label={`Edit ${b.title || "icon"}`}
+              aria-label={`Edit ${b.title || "icon"}${b.is_active ? "" : " (hidden)"}`}
               title={[
                 b.title,
+                !b.is_active && "Hidden",
                 b.id &&
                   clicks.data?.[b.id] !== undefined &&
                   `${clicks.data[b.id]} clicks in 30 days`,
@@ -79,8 +83,8 @@ export function ContentPanel({
                 .filter(Boolean)
                 .join(" · ")}
               className={cn(
-                "grid size-9 place-items-center rounded-md bg-muted outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                !b.is_active && "opacity-40",
+                "relative grid size-9 place-items-center rounded-md bg-muted outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                !b.is_active && "text-muted-foreground/60",
                 blockProblem(b) && "ring-1 ring-amber-300"
               )}
               onClick={() => order.edit(b)}
@@ -89,6 +93,11 @@ export function ContentPanel({
                 <BlockGlyph name={b.icon_key} />
               ) : (
                 <span className="text-xs">{b.title.slice(0, 2) || "?"}</span>
+              )}
+              {!b.is_active && (
+                <span className="absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full border bg-card text-muted-foreground">
+                  <EyeOff className="size-2.5" />
+                </span>
               )}
             </button>
           ))}
@@ -109,9 +118,29 @@ export function ContentPanel({
         <Plus /> Add to your page
       </Button>
 
-      {cards.length ? (
-        <Order {...order} blocks={cards} counts={clicks.data} />
-      ) : (
+      {shown.length > 0 && (
+        <Order {...order} id="bio-blocks" blocks={shown} counts={clicks.data} />
+      )}
+      {hidden.length > 0 && (
+        // Its header usually sticks out, which this scrolling list would cut.
+        <div className="[&_summary]:mx-0">
+          <Disclosure
+            title={`Hidden from the page (${hidden.length})`}
+            className="space-y-3"
+          >
+            <p className="text-xs text-muted-foreground">
+              Visitors do not see these. Press the eye to put one back.
+            </p>
+            <Order
+              {...order}
+              id="bio-hidden"
+              blocks={hidden}
+              counts={clicks.data}
+            />
+          </Disclosure>
+        </div>
+      )}
+      {!cards.length && (
         <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
           Your page has no cards yet. Press the button above and paste your
           first link: the icon and the title are filled in for you.

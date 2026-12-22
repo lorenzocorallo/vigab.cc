@@ -4,6 +4,8 @@ import {
   Copy,
   CornerDownRight,
   Edit,
+  Eye,
+  EyeOff,
   Lock,
   Pointer,
   QrCode,
@@ -51,7 +53,8 @@ export type UrlRecordRowProps = {
   onEdit: (url: UrlRecord) => void
   onQrCode: (url: UrlRecord) => void
   onToggleStar: (url: UrlRecord) => void
-  onAliases: (url: UrlRecord) => void
+  /** Opens the bio editor on the block that uses the link. */
+  onBio?: (url: UrlRecord) => void
   onAnalytics: (url: UrlRecord) => void
   onTag: (tag: string) => void
 }
@@ -132,16 +135,46 @@ function StarButton({
   )
 }
 
-function Tags({ url, onTag }: UrlRecordRowProps) {
+/** Read from the bio itself, unlike a tag, so it is always true. */
+function BioBadge({ url, onBio }: Pick<UrlRecordRowProps, "url" | "onBio">) {
+  if (!url.bio.length) return null
+  const visible = url.bio.some((use) => use.visible)
+  const content = (
+    <>
+      {visible ? <Eye /> : <EyeOff />}
+      {visible ? "On your bio" : "Hidden in bio"}
+    </>
+  )
+  if (!onBio) return <Badge variant="outline">{content}</Badge>
+  return (
+    <Badge
+      asChild
+      variant="outline"
+      className={visible ? undefined : "text-muted-foreground"}
+    >
+      <button
+        type="button"
+        title="Open it in the bio editor"
+        className="transition-colors hover:bg-accent"
+        onClick={() => onBio(url)}
+      >
+        {content}
+      </button>
+    </Badge>
+  )
+}
+
+function Tags({ url, onTag, onBio }: UrlRecordRowProps) {
   return (
     <div className="flex flex-wrap gap-1 empty:hidden [&>button]:max-w-full">
+      <BioBadge url={url} onBio={onBio} />
       {url.tags.map((tag) => (
         <TagChip key={tag} tag={tag} onClick={() => onTag(tag)} />
       ))}
     </div>
   )
 }
-function ShortLink({ url, search, onAliases }: UrlRecordRowProps) {
+function ShortLink({ url, search, onAnalytics }: UrlRecordRowProps) {
   const query = search?.toLowerCase()
   const matches = (alias: string) =>
     Number(Boolean(query) && alias.toLowerCase().includes(query as string))
@@ -170,8 +203,8 @@ function ShortLink({ url, search, onAliases }: UrlRecordRowProps) {
       {aliases.length > 0 && (
         <button
           type="button"
-          onClick={() => onAliases(url)}
-          title="See, copy and compare every alias"
+          onClick={() => onAnalytics(url)}
+          title="Clicks, copy and QR code of every alias"
           className="flex w-fit max-w-full items-center gap-1.5 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2"
         >
           <CornerDownRight className="size-3 shrink-0" />
@@ -226,7 +259,10 @@ function Actions({
 }: UrlRecordRowProps) {
   return (
     <div className="flex items-center justify-end gap-1">
-      <IconButton label="Analytics" onClick={() => onAnalytics(url)}>
+      <IconButton
+        label="Clicks and statistics"
+        onClick={() => onAnalytics(url)}
+      >
         <ChartColumn />
       </IconButton>
       <IconButton label="QR code" onClick={() => onQrCode(url)}>
@@ -260,9 +296,15 @@ export function MobileRow(props: UrlRecordRowProps) {
       <Destination url={url} />
       <div className="flex flex-wrap items-center justify-between gap-x-2 border-t pt-2">
         <span className="flex items-center gap-1 text-xs text-muted-foreground">
-          <Pointer className="size-3" />
-          {url.click_count} {url.click_count === 1 ? "click" : "clicks"} ·{" "}
-          {url.created_at.toLocaleDateString()}
+          <button
+            type="button"
+            className="flex items-center gap-1 rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2"
+            onClick={() => props.onAnalytics(url)}
+          >
+            <Pointer className="size-3" />
+            {url.click_count} {url.click_count === 1 ? "click" : "clicks"}
+          </button>
+          · {url.created_at.toLocaleDateString()}
         </span>
         <Actions {...props} />
       </div>
@@ -292,12 +334,14 @@ export function UrlRecordRow(props: UrlRecordRowProps) {
         </span>
       </TableCell>
       <TableCell className="text-right">
-        <span
-          className="font-medium tabular-nums"
-          title={`Last click: ${relativeTime(url.last_clicked_at)}`}
+        <button
+          type="button"
+          className="rounded-sm font-medium tabular-nums underline-offset-4 hover:underline focus-visible:outline-2"
+          title={`See the statistics. Last click: ${relativeTime(url.last_clicked_at)}`}
+          onClick={() => props.onAnalytics(url)}
         >
           {url.click_count}
-        </span>
+        </button>
       </TableCell>
       <TableCell>
         <Actions {...props} />

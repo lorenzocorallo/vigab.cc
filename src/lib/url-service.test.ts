@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import { AnalyticsService, BIO_SCOPE } from "./analytics-service"
 import { BioError, BioService } from "./bio-service"
 import { GetUrlsQueryParams } from "./schemas"
-import { resetDatabase } from "./test-postgres"
+import { resetDatabase, storedClicks } from "./test-postgres"
 import { UrlService } from "./url-service"
 
 async function setup() {
@@ -133,7 +133,7 @@ describe("UrlService (PostgreSQL)", () => {
       await ctx.service.incrementClickCountByTarget("al1", aliasTarget)
     ).toBe(true)
 
-    const stats = await ctx.service.getAliasStats(created.id)
+    const stats = await storedClicks(ctx.pool, created.id)
     expect(stats.urlClickCount).toBe(2)
     expect(stats.urlLastClickedAt).toBeInstanceOf(Date)
 
@@ -203,6 +203,19 @@ describe("UrlService (PostgreSQL)", () => {
       expect(result.urls.map((u) => u.short_code)).toEqual([code])
       expect(result.pagination.total).toBe(1)
     }
+    // The draft page hides the block; publishing the page shows it.
+    const codes = async (bio: "visible" | "hidden") =>
+      (await ctx.service.getAllUrls({ bio })).urls.map((u) => u.short_code)
+    expect(await codes("hidden")).toEqual(["alpha"])
+    expect(await codes("visible")).toEqual([])
+    await ctx.pool.query("UPDATE bio_pages SET is_published = TRUE")
+    expect(await codes("hidden")).toEqual([])
+    expect(await codes("visible")).toEqual(["alpha"])
+    const [alpha] = (await ctx.service.getAllUrls({ search: "alpha" })).urls
+    expect(alpha.bio).toEqual([{ page: null, visible: true }])
+    await ctx.pool.query("UPDATE bio_blocks SET ends_at = now()")
+    expect(await codes("hidden")).toEqual(["alpha"])
+
     const byTag = await ctx.service.getAllUrls({ tag: "infra" })
     expect(byTag.urls.map((u) => u.short_code)).toEqual(["alpha"])
 
@@ -231,12 +244,12 @@ describe("UrlService (PostgreSQL)", () => {
     expect(
       await ctx.service.incrementClickCountByTarget("first", stalePrimary)
     ).toBe(false)
-    expect((await ctx.service.getAliasStats(created.id)).urlClickCount).toBe(0)
+    expect((await storedClicks(ctx.pool, created.id)).urlClickCount).toBe(0)
 
     // countClick re-resolves and credits the code's current route
     const credited = await ctx.service.countClick("first", stalePrimary)
     expect(credited?.aliasId).toBeGreaterThan(0)
-    const stats = await ctx.service.getAliasStats(created.id)
+    const stats = await storedClicks(ctx.pool, created.id)
     expect(stats.urlClickCount).toBe(1)
     expect(
       stats.aliases.find((a) => a.alias_code === "first")?.click_count
@@ -537,7 +550,7 @@ describe("UrlService (PostgreSQL)", () => {
       "main",
       "second",
     ])
-    const stats = await ctx.service.getAliasStats(created.id)
+    const stats = await storedClicks(ctx.pool, created.id)
     expect(
       stats.aliases.find((alias) => alias.alias_code === "main")?.click_count
     ).toBe(1)

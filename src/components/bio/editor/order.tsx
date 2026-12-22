@@ -24,7 +24,6 @@ import {
   Rss,
   Star,
   Timer,
-  Trash2,
   TriangleAlert,
   Type,
 } from "lucide-react"
@@ -40,7 +39,6 @@ type Props = {
   move: (from: string, to: string) => void
   edit: (b: Block) => void
   toggle: (b: Block) => void
-  remove: (b: Block) => void
   counts?: Record<string, number>
 }
 
@@ -77,7 +75,6 @@ function Row({
   disabled,
   edit,
   toggle,
-  remove,
   counts,
 }: Omit<Props, "blocks" | "move"> & { block: Block }) {
   const {
@@ -93,7 +90,8 @@ function Row({
   const TypeIcon = typeIcons[b.block_type]
   const isHeading = b.block_type === "section"
   const details = [
-    !b.is_active && "Hidden",
+    // Hidden cards have a list of their own; icons do not.
+    b.block_type === "social" && !b.is_active && "Hidden",
     schedule(b),
     destination(b) ?? blockNames[b.block_type],
     b.id && counts?.[b.id] !== undefined && `${counts[b.id]} clicks in 30 days`,
@@ -181,29 +179,17 @@ function Row({
         size="icon-sm"
         className="text-muted-foreground"
         aria-label={b.is_active ? `Hide ${name}` : `Show ${name}`}
-        title={b.is_active ? "Hide" : "Show"}
+        title={b.is_active ? "Hide from the page" : "Show on the page"}
         disabled={disabled}
         onClick={() => toggle(b)}
       >
         {b.is_active ? <Eye /> : <EyeOff />}
       </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className="text-muted-foreground"
-        aria-label={`Delete ${name}`}
-        title="Delete"
-        disabled={disabled}
-        onClick={() => remove(b)}
-      >
-        <Trash2 />
-      </Button>
     </li>
   )
 }
 
-export function Order({ blocks, move, ...row }: Props) {
+export function Order({ id, blocks, move, ...row }: Props & { id: string }) {
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
@@ -211,7 +197,7 @@ export function Order({ blocks, move, ...row }: Props) {
   const keys = blocks.map((b) => b.key)
   return (
     <DndContext
-      id="bio-blocks"
+      id={id}
       sensors={sensors}
       collisionDetection={closestCenter}
       onDragEnd={({ active, over }) => {
