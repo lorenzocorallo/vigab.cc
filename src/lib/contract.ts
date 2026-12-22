@@ -43,7 +43,7 @@ export const contract = c.router(
       method: "POST",
       path: "/urls",
       body: createUrlSchema,
-      responses: { 201: URLRecord, 400: APIError },
+      responses: { 201: URLRecord, 400: APIError, 500: APIError },
       summary: "Create a new short URL",
     },
     updateUrl: {
@@ -57,7 +57,12 @@ export const contract = c.router(
       method: "PATCH",
       path: "/urls/:shortCode",
       body: patchUrlSchema,
-      responses: { 200: URLRecord, 400: APIError, 404: APIError },
+      responses: {
+        200: URLRecord,
+        400: APIError,
+        404: APIError,
+        500: APIError,
+      },
       summary:
         "Update the star, access rules, social preview or destination rules",
     },
@@ -77,7 +82,12 @@ export const contract = c.router(
       method: "POST",
       path: "/urls/:shortCode/tags",
       body: tagSchema,
-      responses: { 201: z.void(), 400: APIError, 404: APIError },
+      responses: {
+        201: z.void(),
+        400: APIError,
+        404: APIError,
+        500: APIError,
+      },
       summary: "Add a tag to a URL",
     },
     removeTag: {
@@ -90,7 +100,12 @@ export const contract = c.router(
       method: "POST",
       path: "/urls/:shortCode/aliases",
       body: aliasSchema,
-      responses: { 201: AliasRecord, 400: APIError, 404: APIError },
+      responses: {
+        201: AliasRecord,
+        400: APIError,
+        404: APIError,
+        500: APIError,
+      },
       summary: "Add an alias to a short URL",
     },
     removeAlias: {
@@ -103,7 +118,12 @@ export const contract = c.router(
       method: "POST",
       path: "/urls/:shortCode/aliases/:aliasCode/promote",
       body: z.object({}),
-      responses: { 200: URLRecord, 400: APIError, 404: APIError },
+      responses: {
+        200: URLRecord,
+        400: APIError,
+        404: APIError,
+        500: APIError,
+      },
       summary: "Promote an alias to be the primary short code",
     },
     getAnalytics: {
@@ -134,7 +154,7 @@ export const contract = c.router(
       method: "POST",
       path: "/import/links",
       body: z.object({ csv: z.string().max(1_000_000) }),
-      responses: { 200: ImportResult, 400: APIError },
+      responses: { 200: ImportResult, 400: APIError, 500: APIError },
       summary: "Create up to 500 links from a CSV; invalid rows are reported",
     },
     listTokens: {

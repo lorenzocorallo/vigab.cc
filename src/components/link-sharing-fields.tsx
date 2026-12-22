@@ -3,7 +3,6 @@
 import { ArrowUp, ImagePlus, Loader2, Plus, X } from "lucide-react"
 import { useId, useState } from "react"
 import { toast } from "sonner"
-import { env } from "@/env"
 import {
   type LinkSettingsDraft,
   type TargetDraft,
@@ -11,6 +10,7 @@ import {
 } from "@/lib/link-access-draft"
 import { TARGET_DEVICES } from "@/lib/validations"
 import { uploadImage } from "./bio/editor/api"
+import { useDomain } from "./domain-provider"
 import { Button } from "./ui/button"
 import { Input } from "./ui/input"
 import { Label } from "./ui/label"
@@ -24,6 +24,7 @@ type Props = {
 
 /** Title, description and image shown when the link is shared. */
 export function LinkPreviewFields({ draft, onChange }: Props) {
+  const domain = useDomain()
   const id = useId()
   const [uploading, setUploading] = useState(false)
   const set = (patch: Partial<LinkSettingsDraft>) =>
@@ -109,12 +110,8 @@ export function LinkPreviewFields({ draft, onChange }: Props) {
             />
           )}
           <div className="p-3">
-            <p className="text-xs text-muted-foreground">
-              {env.NEXT_PUBLIC_DOMAIN}
-            </p>
-            <p className="font-medium break-words">
-              {draft.ogTitle || env.NEXT_PUBLIC_DOMAIN}
-            </p>
+            <p className="text-xs text-muted-foreground">{domain}</p>
+            <p className="font-medium break-words">{draft.ogTitle || domain}</p>
             <p className="text-muted-foreground break-words">
               {draft.ogDescription}
             </p>

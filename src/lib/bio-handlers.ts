@@ -8,6 +8,7 @@ import { BioError, type BioService, bioService } from "./bio-service"
 import { contract } from "./contract"
 import { FeedError, fetchLatestItem } from "./feed"
 import type { BioBlock } from "./schemas"
+import { revalidateUrlCodes } from "./url-cache"
 
 function mapBioError<S extends 400 | 404 | 409>(
   error: unknown,
@@ -97,6 +98,7 @@ export function createBioHandlers(service: BioService = bioService) {
       if (!auth.ok) return auth.response
       try {
         const page = await service.createPage(body.slug)
+        revalidateUrlCodes([body.slug])
         revalidateBio()
         return { status: 201, body: page }
       } catch (error) {
@@ -109,6 +111,7 @@ export function createBioHandlers(service: BioService = bioService) {
       if (!auth.ok) return auth.response
       try {
         const page = await service.renamePage(params.slug, body.slug)
+        revalidateUrlCodes([params.slug, body.slug])
         revalidateBio()
         return { status: 200, body: page }
       } catch (error) {
@@ -121,6 +124,7 @@ export function createBioHandlers(service: BioService = bioService) {
       if (!auth.ok) return auth.response
       try {
         await service.deletePage(params.slug)
+        revalidateUrlCodes([params.slug])
         revalidateBio()
         return { status: 204, body: undefined }
       } catch (error) {

@@ -19,6 +19,7 @@ import { copyToClipboard } from "@/lib/clipboard"
 import type { AnalyticsScope } from "@/lib/schemas"
 import { cn, makeAliasUrl } from "@/lib/utils"
 import { BarChart, countryName, Sparkline } from "./analytics-chart"
+import { useDomain } from "./domain-provider"
 import { IconButton } from "./icon-button"
 import { Badge } from "./ui/badge"
 import { Button } from "./ui/button"
@@ -41,29 +42,35 @@ interface AnalyticsDialogProps {
   onEdit?: () => void
 }
 
-/** Every address with its clicks; choosing one filters the charts below. */
-function Addresses({
+/**
+ * Every address with its clicks; choosing one filters the charts below. Scopes
+ * are told apart by `aliasId`: an alias can be called "link" or "primary" too,
+ * so `key` is not unique.
+ */
+export function Addresses({
   scopes,
   selected,
   select,
   onQrCode,
 }: {
   scopes: AnalyticsScope[]
-  selected: string
-  select: (key: string) => void
+  selected: number
+  select: (aliasId: number) => void
   onQrCode?: (aliasCode?: string) => void
 }) {
+  const domain = useDomain()
   const total = Math.max(1, scopes[0].lifetimeClicks)
   const row = (scope: AnalyticsScope) => {
     const isAddress = scope.aliasId >= 0
+    const isPrimary = scope.aliasId === 0
     const code = scope.label.slice(1)
-    const current = scope.key === selected
+    const current = scope.aliasId === selected
     return (
-      <li key={scope.key} className="flex items-center gap-1 pr-1">
+      <li key={scope.aliasId} className="flex items-center gap-1 pr-1">
         <button
           type="button"
           aria-pressed={current}
-          onClick={() => select(scope.key)}
+          onClick={() => select(scope.aliasId)}
           className={cn(
             "flex min-w-0 flex-1 items-center gap-3 rounded-md px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
             current && "bg-accent"
@@ -73,9 +80,7 @@ function Addresses({
             <span className={cn("truncate", isAddress && "font-mono")}>
               {scope.label}
             </span>
-            {scope.key === "primary" && (
-              <Badge variant="secondary">Primary</Badge>
-            )}
+            {isPrimary && <Badge variant="secondary">Primary</Badge>}
           </span>
           <span
             aria-hidden="true"
@@ -96,16 +101,14 @@ function Addresses({
             <>
               <IconButton
                 label={`Copy /${code}`}
-                onClick={() => copyToClipboard(makeAliasUrl(code))}
+                onClick={() => copyToClipboard(makeAliasUrl(domain, code))}
               >
                 <Copy />
               </IconButton>
               {onQrCode && (
                 <IconButton
                   label={`QR code for /${code}`}
-                  onClick={() =>
-                    onQrCode(scope.key === "primary" ? undefined : code)
-                  }
+                  onClick={() => onQrCode(isPrimary ? undefined : code)}
                 >
                   <QrCode />
                 </IconButton>
@@ -206,11 +209,12 @@ export function AnalyticsDialog({
   onEdit,
 }: AnalyticsDialogProps) {
   const { analytics, loading, error } = useAnalytics(shortCode, open)
-  const [scopeKey, setScopeKey] = useState("link")
+  // Null shows the first scope, which covers the whole link.
+  const [scopeId, setScopeId] = useState<number | null>(null)
 
   // Reset the scope selector each time a different URL's dialog opens.
   useEffect(() => {
-    if (open) setScopeKey("link")
+    if (open) setScopeId(null)
   }, [open])
 
   useEffect(() => {
@@ -220,7 +224,7 @@ export function AnalyticsDialog({
   if (!shortCode) return null
 
   const scopes = analytics?.scopes ?? []
-  const scope = scopes.find((s) => s.key === scopeKey) ?? scopes[0]
+  const scope = scopes.find((s) => s.aliasId === scopeId) ?? scopes[0]
   const topCountries = scope?.countries.slice(0, 3) ?? []
 
   return (
@@ -252,8 +256,8 @@ export function AnalyticsDialog({
           <div className="flex flex-col gap-4">
             <Addresses
               scopes={scopes}
-              selected={scope.key}
-              select={setScopeKey}
+              selected={scope.aliasId}
+              select={setScopeId}
               onQrCode={onQrCode}
             />
 

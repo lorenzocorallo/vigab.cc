@@ -12,12 +12,11 @@ const domainSchema = z
 
 // coerce is needed for non-string values, because k8s supports only string env
 export const env = createEnv({
-  client: {
-    NEXT_PUBLIC_DOMAIN: domainSchema,
-  },
   server: {
     PORT: z.coerce.number().min(1).max(65535).default(PORT),
     NODE_ENV: z.enum(["development", "production"]).default("development"),
+    // Server only, like everything here: reading it in the browser throws.
+    // Client components get it from `useDomain()`.
     DOMAIN: domainSchema,
     DB_HOST: z.string().optional(),
     DB_PORT: z.coerce.number().min(1).max(65535).default(5432),
@@ -94,7 +93,6 @@ export const env = createEnv({
   runtimeEnv: {
     PORT: process.env.PORT,
     DOMAIN: process.env.DOMAIN,
-    NEXT_PUBLIC_DOMAIN: process.env.DOMAIN,
     DB_HOST: process.env.DB_HOST,
     DB_PORT: process.env.DB_PORT,
     DB_USER: process.env.DB_USER,
