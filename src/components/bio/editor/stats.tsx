@@ -32,10 +32,11 @@ import { Field } from "./fields"
 
 const DAYS = 30
 
-const sourceNames: Record<string, string> = {
-  qr: "QR code of the page",
-  [NO_REFERRER]: "Direct or unknown",
-}
+// A Map, because visitors choose these names: "constructor" is one too.
+const sourceNames = new Map([
+  ["qr", "QR code of the page"],
+  [NO_REFERRER, "Direct or unknown"],
+])
 
 /** Traffic of all public pages; opens the details. */
 export function Stats({ slug }: { slug: string | null }) {
@@ -139,7 +140,7 @@ function Traffic({ views }: { views: number }) {
       <Breakdown
         title="Where visits come from"
         icon={<Link2 />}
-        rows={rows(data.sources, (value) => sourceNames[value] ?? value)}
+        rows={rows(data.sources, (value) => sourceNames.get(value) ?? value)}
       />
       {known < views && (
         <p className="text-xs text-muted-foreground">
