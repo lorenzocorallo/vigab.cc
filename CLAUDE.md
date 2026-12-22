@@ -48,6 +48,8 @@ src/app/(bio)/public-page.tsx        what every public bio page shares
 src/app/sitemap.ts, robots.ts        published bio pages only
 ```
 
+The script of the `/api` docs page is pinned to an exact version with Subresource Integrity: to update it, change `SCALAR_VERSION` and `SCALAR_INTEGRITY` in `route.tsx` together, as its comment explains.
+
 ### Library
 
 ```text
