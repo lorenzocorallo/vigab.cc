@@ -2,7 +2,6 @@
 
 import { ArrowUpToLine, Plus, TriangleAlert, X } from "lucide-react"
 import { useId, useState } from "react"
-import { env } from "@/env"
 import {
   accessChanges,
   accessDraft,
@@ -15,6 +14,7 @@ import {
   newShortCodeValidator,
   tagSchema,
 } from "@/lib/validations"
+import { useDomain } from "./domain-provider"
 import { IconButton } from "./icon-button"
 import { LinkAccessFields } from "./link-access-fields"
 import { LinkPreviewFields, LinkTargetFields } from "./link-sharing-fields"
@@ -50,10 +50,11 @@ function FieldError({ id, error }: { id: string; error?: string }) {
 
 /** Input for a short code, with the domain shown as a fixed prefix. */
 function CodeInput(props: React.ComponentProps<typeof Input>) {
+  const domain = useDomain()
   return (
     <div className="flex min-w-0 flex-1 items-center rounded-md border bg-input/30 focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 has-aria-invalid:border-destructive">
       <span className="shrink-0 pl-3 font-mono text-sm text-muted-foreground">
-        {env.NEXT_PUBLIC_DOMAIN}/
+        {domain}/
       </span>
       <Input
         autoCapitalize="none"
@@ -88,6 +89,7 @@ export function LinkForm({
   onSubmit: (values: LinkFormValues) => Promise<string | null>
   onCancel: () => void
 }) {
+  const domain = useDomain()
   const id = useId()
   const [url, setUrl] = useState(initial?.original_url ?? "")
   const [shortCode, setShortCode] = useState(initial?.short_code ?? "")
@@ -310,9 +312,7 @@ export function LinkForm({
                 className="flex min-w-0 items-center gap-1 py-1 pr-1 pl-3"
               >
                 <span className="min-w-0 flex-1 truncate font-mono text-sm">
-                  <span className="text-muted-foreground">
-                    {env.NEXT_PUBLIC_DOMAIN}/
-                  </span>
+                  <span className="text-muted-foreground">{domain}/</span>
                   {alias}
                 </span>
                 {initial && (

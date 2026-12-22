@@ -138,9 +138,9 @@ In production, `/admin`, all Server Actions in `src/lib/actions.ts`, and all
   `src/app/page.tsx`; preserve/adjust it deliberately when changing root
   behavior.
 - Short URLs displayed and encoded by the UI are always
-  `https://${env.NEXT_PUBLIC_DOMAIN}/${short_code}`. In `src/env.ts`, the
-  runtime value exposed as `NEXT_PUBLIC_DOMAIN` is read from `process.env.DOMAIN`;
-  setting only `NEXT_PUBLIC_DOMAIN` is not effective in this configuration.
+  `https://${DOMAIN}/${short_code}`. `DOMAIN` is known only to the server and
+  only at runtime: server code reads `env.DOMAIN`, client components call
+  `useDomain()` (`src/components/domain-provider.tsx`) and never import `@/env`.
 - A custom code must be 2–25 characters of `[a-zA-Z0-9_-]`. Generated primary
   codes are eight-character `nanoid`s. Aliases use the same validation and are
   checked against both primary codes and other aliases. Database unique

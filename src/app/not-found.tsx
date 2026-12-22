@@ -7,6 +7,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { env } from "@/env"
 
 export default function NotFound() {
   return (
@@ -29,7 +30,7 @@ export default function NotFound() {
             <Link href="/admin">Go to Admin Dashboard</Link>
           </Button>
           <Button asChild className="w-full">
-            <Link href="/">Go to vigab.cc</Link>
+            <Link href="/">Go to {env.DOMAIN}</Link>
           </Button>
         </CardContent>
       </Card>
