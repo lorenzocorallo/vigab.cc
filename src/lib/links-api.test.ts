@@ -222,3 +222,12 @@ describe("errors of link changes", () => {
     log.mockRestore()
   })
 })
+
+it("answers 404 for a tag path with a malformed %", async () => {
+  await urlService.createShortUrl("https://a.test/", "one", undefined, ["100%"])
+  expect(await api("DELETE", "/urls/one/tags/100%")).toEqual({
+    status: 404,
+    body: { error: "Tag not found" },
+  })
+  expect((await api("DELETE", "/urls/one/tags/100%25")).status).toBe(204)
+})
