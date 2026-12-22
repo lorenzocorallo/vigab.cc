@@ -149,10 +149,7 @@ export function Dashboard(props: DashboardProps) {
       <CreateUrlDialog
         open={creating}
         onOpenChange={setCreating}
-        onSuccess={() => {
-          refreshLinks(client)
-          setCreating(false)
-        }}
+        onSuccess={() => refreshLinks(client)}
       />
     </div>
   )
